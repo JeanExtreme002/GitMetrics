@@ -21,6 +21,7 @@ import {
   UnstyledButton,
   useComputedColorScheme,
   useMantineColorScheme,
+  useMatches,
 } from '@mantine/core';
 import { useDebouncedValue, useDisclosure, useElementSize, useLocalStorage } from '@mantine/hooks';
 import { Spotlight, spotlight, type SpotlightActionData } from '@mantine/spotlight';
@@ -597,7 +598,7 @@ function SearchButton({ scope, onClear }: { scope: SearchScope | null; onClear: 
     >
       <Group gap="xs" wrap="nowrap">
         <IconSearch size={16} stroke={1.6} style={{ flex: 'none' }} />
-        {scope && <ScopeChip scope={scope} onClear={onClear} />}
+        {scope && <ScopeChip scope={scope} onClear={onClear} maxWidth={130} />}
         {/* What the search finds: repositories, accounts and pull requests, by name or by link. */}
         <Text size="sm" c="dimmed" truncate style={{ flex: 1 }}>
           {scope ? scopePlaceholder(scope) : 'Search repositories, accounts and PRs'}
@@ -715,8 +716,9 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const scoped = useScopedActions(scope, query, navigate, stars, REPO_PAGES);
-  // The chip's width, so the typed text starts after it.
+  // The chip's width, so the typed text starts after it; on a phone, a shorter chip and a word.
   const { ref: chipRef, width: chipWidth } = useElementSize();
+  const narrow = useMatches({ base: true, sm: false });
   const text = parseRepoQuery(query);
   const [debounced] = useDebouncedValue(text, 300);
   // A pull request opens its own page, before anything else, with no search.
@@ -907,14 +909,16 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
         leftSection: scope ? (
           <Group gap={8} wrap="nowrap" ref={chipRef} pl={12}>
             <IconSearch size={18} stroke={1.5} style={{ flex: 'none' }} />
-            <ScopeChip scope={scope} onClear={onClear} />
+            <ScopeChip scope={scope} onClear={onClear} maxWidth={narrow ? 140 : 180} />
           </Group>
         ) : (
           <IconSearch size={18} stroke={1.5} />
         ),
         leftSectionWidth: scope ? chipWidth + 20 : undefined,
         placeholder: scope
-          ? scopePlaceholder(scope)
+          ? narrow
+            ? 'Search…'
+            : scopePlaceholder(scope)
           : 'Jump to a repository or account, search GitHub, or paste a link…',
         // As on GitHub: Backspace in an empty search lets go of the scope.
         onKeyDown: (event) => {

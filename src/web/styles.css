@@ -1905,3 +1905,8 @@ a.pull-row {
 .monitor-row:hover {
   background: var(--mantine-color-default-hover);
 }
+
+/* The search's field beside a scope chip: what doesn't fit ends in an ellipsis, not mid-letter. */
+input.mantine-Spotlight-search {
+  text-overflow: ellipsis;
+}

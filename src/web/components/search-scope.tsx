@@ -33,16 +33,25 @@ export type SearchScope =
 export const scopeLabel = (scope: SearchScope) =>
   scope.kind === 'repo' ? `${scope.owner}/${scope.name}` : scope.login;
 
-/** What the search bar says beside the chip. */
+/** What the search bar says beside the chip: short, so a long name beside it leaves it room. */
 export const scopePlaceholder = (scope: SearchScope) =>
   scope.kind === 'repo'
-    ? 'Search pages, pull requests and issues'
+    ? 'Search pages, PRs and issues'
     : scope.organization
-      ? 'Search pages, repositories and people'
-      : 'Search pages and their repositories';
+      ? 'Search pages, repos and people'
+      : 'Search pages and repos';
 
 /** The scope in the search bar: what it is, and an X to search everywhere instead. */
-export function ScopeChip({ scope, onClear }: { scope: SearchScope; onClear: () => void }) {
+export function ScopeChip({
+  scope,
+  onClear,
+  maxWidth = 180,
+}: {
+  scope: SearchScope;
+  onClear: () => void;
+  /** How wide the name may get before it ends in an ellipsis: less in the narrow bar. */
+  maxWidth?: number;
+}) {
   const clear = (event: MouseEvent) => {
     // Inside the search button: clearing mustn't open the search too.
     event.stopPropagation();
@@ -86,7 +95,7 @@ export function ScopeChip({ scope, onClear }: { scope: SearchScope; onClear: () 
         </Tooltip>
       }
     >
-      <Text span size="sm" truncate maw={180} style={{ display: 'block' }}>
+      <Text span size="sm" truncate maw={maxWidth} style={{ display: 'block' }}>
         {scopeLabel(scope)}
       </Text>
     </Badge>
