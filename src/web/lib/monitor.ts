@@ -2,13 +2,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MonitorKind, MonitorResponse } from '../../shared/types';
 import { api, post, put } from './api';
 
-/** Who you monitor and what they did: asked again every minute, as the server checks. */
+/**
+ * Who you monitor and what they did. Asked of the local server only, so it's free to ask often: every
+ * 15 seconds, even with GitMetrics behind another window, and again on coming back to it, so the bell
+ * shows a find soon after the server's minutely check makes it.
+ */
 export const useMonitor = () =>
   useQuery({
     queryKey: ['monitor'],
     queryFn: () => api<MonitorResponse>('/monitor'),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
   });
 
 export function useMonitorActions() {
