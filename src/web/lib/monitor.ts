@@ -44,25 +44,25 @@ export const KIND_GROUPS: { title: string; note?: string; kinds: { kind: Monitor
     {
       title: 'Pull requests',
       kinds: [
-        { kind: 'pr-opened', label: 'Opened a pull request' },
-        { kind: 'pr-pushed', label: 'Pushed to their pull request' },
-        { kind: 'pr-merged', label: 'Merged a pull request' },
-        { kind: 'pr-closed', label: 'Closed a pull request without merging' },
-        { kind: 'pr-reviewed', label: 'Reviewed a pull request' },
-        { kind: 'pr-commented', label: 'Commented on a pull request' },
+        { kind: 'pr-opened', label: 'Opened' },
+        { kind: 'pr-pushed', label: 'Pushed commits' },
+        { kind: 'pr-merged', label: 'Merged' },
+        { kind: 'pr-closed', label: 'Closed without merging' },
+        { kind: 'pr-reviewed', label: 'Reviewed' },
+        { kind: 'pr-commented', label: 'Commented on' },
       ],
     },
     {
       title: 'Issues',
       kinds: [
-        { kind: 'issue-opened', label: 'Opened an issue' },
-        { kind: 'issue-closed', label: 'Closed an issue' },
-        { kind: 'issue-commented', label: 'Commented on an issue' },
+        { kind: 'issue-opened', label: 'Opened' },
+        { kind: 'issue-closed', label: 'Closed' },
+        { kind: 'issue-commented', label: 'Commented on' },
       ],
     },
     {
       title: 'Code',
-      note: 'Only in public repositories, and these can arrive from minutes to a few hours late: GitHub is slow to show them.',
+      note: 'Public repositories only, and GitHub can show these hours late.',
       kinds: [
         { kind: 'created-ref', label: 'Created a branch or tag' },
         { kind: 'released', label: 'Published a release' },

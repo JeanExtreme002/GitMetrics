@@ -940,7 +940,7 @@ export function Layout() {
             <UnstyledButton component={NavLink} to="/">
               <Group gap={10} wrap="nowrap">
                 <Logo />
-                <Text fw={700} fz={17} style={{ letterSpacing: -0.3 }}>
+                <Text fw={700} fz={17} style={{ letterSpacing: -0.3 }} className="brand-name">
                   GitMetrics
                 </Text>
               </Group>

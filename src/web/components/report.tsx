@@ -34,8 +34,8 @@ import {
   type ReportOptions,
 } from '../lib/report';
 
-/** A heading over a few choices. */
-function Heading({ children }: { children: ReactNode }) {
+/** A heading over a few choices; the monitor's dialog has them too. */
+export function Heading({ children }: { children: ReactNode }) {
   return (
     <Text size="sm" fw={600} className="report-heading">
       {children}
@@ -44,7 +44,7 @@ function Heading({ children }: { children: ReactNode }) {
 }
 
 /** One choice: a box, what it is, and how many it holds on the right. */
-function Choice({
+export function Choice({
   label,
   count,
   checked,

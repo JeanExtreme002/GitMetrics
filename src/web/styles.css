@@ -2074,6 +2074,19 @@ a.pull-row {
   color: var(--mantine-color-text);
 }
 
+/* On the narrowest phones the logo stands alone, so the top bar's buttons and your picture fit. */
+@media (max-width: 359px) {
+  .brand-name {
+    display: none;
+  }
+}
+
+/* The bell's list: as wide as the box, so a long title wraps and ends in an ellipsis rather than
+   running past the edge (Mantine sizes a scroll area's content to its widest line). */
+.monitor-scroll {
+  min-width: 0 !important;
+}
+
 /* The bell's list: hairline rows, what's new a shade apart until the list is closed. */
 .monitor-list {
   border-top: 1px solid var(--mantine-color-default-border);
