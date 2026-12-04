@@ -1,5 +1,5 @@
 import { useComputedColorScheme } from '@mantine/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 /*
  * The sign-in screen's backdrop: a contribution calendar laid out as a floor, running to a horizon
@@ -50,7 +50,13 @@ function hash(x: number, y: number, seed = 0) {
   return (h >>> 0) / 4294967296;
 }
 
-export function LoginBackdrop() {
+/** The space kept between what's on the screen and the horizon under it. */
+const CLEAR = 32;
+/** The least floor shown, in pixels, however tall what's above it. */
+const LEAST_FLOOR = 72;
+
+/** The backdrop; `above` is what the horizon keeps under, so it never runs through it. */
+export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null> }) {
   const scheme = useComputedColorScheme('dark');
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -84,7 +90,11 @@ export function LoginBackdrop() {
       const eye = 4;
       // The horizon as the eye meets it, under the card, where the floor's rows get too thin to
       // see; the point they run to lies a little above it.
-      const edge = height * (narrow ? 0.8 : 0.74);
+      // Under what's on the screen, wherever it ends: a short window or an opened field pushes it down.
+      const content = above?.current?.getBoundingClientRect();
+      const top = canvas.getBoundingClientRect().top;
+      const under = content ? content.bottom - top + CLEAR : 0;
+      const edge = Math.min(height - LEAST_FLOOR, Math.max(height * (narrow ? 0.8 : 0.74), under));
       const horizon = edge - Math.sqrt(focal * eye * THINNEST);
       const farthest = (focal * eye) / (edge - horizon);
       const seconds = still ? 0 : time / 1000;
@@ -204,13 +214,14 @@ export function LoginBackdrop() {
       if (still) draw(0);
     });
     observer.observe(canvas);
+    if (above?.current) observer.observe(above.current);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [scheme]);
+  }, [scheme, above]);
 
   return <canvas ref={ref} className="login-backdrop" aria-hidden />;
 }

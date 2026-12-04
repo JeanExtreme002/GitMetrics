@@ -76,6 +76,8 @@ export function Login() {
   const [flow, setFlow] = useState<DeviceStart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'device' | 'gh' | 'token' | null>(null);
+  // What the horizon keeps under.
+  const content = useRef<HTMLDivElement>(null);
   const [showToken, setShowToken] = useState(false);
   const [token, setToken] = useState('');
   const timer = useRef<number | undefined>(undefined);
@@ -149,8 +151,8 @@ export function Login() {
 
   return (
     <Center className="login-page" p="md">
-      <LoginBackdrop />
-      <Box w="100%" maw={420}>
+      <LoginBackdrop above={content} />
+      <Box w="100%" maw={420} ref={content}>
         <Stack align="center" gap={6} mb="xl" ta="center">
           <Logo size={52} />
           <Title order={1} fz={28} mt="sm">
