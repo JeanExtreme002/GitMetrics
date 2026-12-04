@@ -61,7 +61,7 @@ export const KIND_GROUPS: { title: string; note?: string; kinds: { kind: Monitor
     },
     {
       title: 'Code',
-      note: 'Public repositories only: GitHub shows these only for them.',
+      note: 'Public repositories only, and GitHub can take from minutes to a few hours to show them.',
       kinds: [
         { kind: 'pushed', label: 'Pushed commits' },
         { kind: 'created-ref', label: 'Created a branch or tag' },
