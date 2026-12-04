@@ -550,6 +550,31 @@
   }
 }
 
+/* An account's header: too narrow for the numbers beside the name, they go under it, lined up with
+   the name and the facts rather than pushed against the right edge. */
+.account-head {
+  container-type: inline-size;
+}
+
+.account-side {
+  margin-left: auto;
+}
+
+@container (max-width: 760px) {
+  .account-head > .account-side {
+    flex-basis: 100%;
+    align-items: flex-start;
+    margin: 4px 0 6px 84px;
+  }
+}
+
+/* Where the bio and facts start at the edge too (Mantine's sm), so does all of it. */
+@media (max-width: 48em) {
+  .account-head > .account-side {
+    margin-left: 0;
+  }
+}
+
 /* Leaderboard rows used on the home page instead of cards. */
 .rank-list {
   border-top: 1px solid var(--mantine-color-default-border);
@@ -2047,4 +2072,26 @@ a.pull-row {
   border-radius: 10px;
   background: var(--mantine-color-default-hover);
   color: var(--mantine-color-text);
+}
+
+/* The bell's list: hairline rows, what's new a shade apart until the list is closed. */
+.monitor-list {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.monitor-row {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  transition: background 120ms ease;
+}
+
+.monitor-list > :last-child .monitor-row {
+  border-bottom: 0;
+}
+
+.monitor-row[data-unread] {
+  background: var(--mantine-color-default-hover);
+}
+
+.monitor-row:hover {
+  background: var(--mantine-color-default-hover);
 }
