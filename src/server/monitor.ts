@@ -231,8 +231,8 @@ const REVIEW_STATE: Record<string, string> = {
 };
 
 /**
- * What one search found someone doing, of its kind: by them, at its own moment. Pushes count their
- * commits to each pull request since `since`, told as one, at the latest.
+ * What one search found someone doing, of its kind: by them, at its own moment. For pushes, each of
+ * their commits to the pull request since `since`.
  */
 export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem[], since = ''): Found[] {
   const me = (who: { login: string } | null | undefined) => who?.login.toLowerCase() === login.toLowerCase();
@@ -256,17 +256,18 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
       if (closed && me(closed.actor) && closed.createdAt)
         found.push({ ...base, url: item.url, at: closed.createdAt });
     } else if (kind === 'pr-pushed') {
-      const commits = (item.commits?.nodes ?? [])
-        .map((n) => n.commit)
-        .filter((c) => me(c.author?.user) && c.committedDate >= since);
-      const latest = commits.at(-1);
-      if (latest)
+      // Each commit of theirs since the last look; told together, per pull request, once it's known
+      // which are new (see newNotifications).
+      const from = since ? Date.parse(since) : -Infinity;
+      for (const { commit } of item.commits?.nodes ?? []) {
+        if (!me(commit.author?.user) || Date.parse(commit.committedDate) < from) continue;
         found.push({
           ...base,
-          url: `${item.url}/commits/${latest.oid}`,
-          detail: commits.length === 1 ? latest.messageHeadline : `${commits.length} commits`,
-          at: latest.committedDate,
+          url: `${item.url}/commits/${commit.oid}`,
+          detail: commit.messageHeadline,
+          at: commit.committedDate,
         });
+      }
     } else if (kind === 'pr-reviewed') {
       for (const review of item.reviews?.nodes ?? []) {
         if (!me(review.author) || review.state === 'PENDING') continue;
@@ -342,7 +343,10 @@ export function buildFromEvents(login: string, events: RawEvent[], scope: Activi
   return found;
 }
 
-/** Turns what was found into notifications: only of kinds asked for, since monitoring began, once. */
+/**
+ * Turns what was found into notifications: only of kinds asked for, since monitoring began, once.
+ * New commits to a pull request are told as one push: how many, at the latest.
+ */
 export function newNotifications(
   person: Watched,
   found: Found[],
@@ -350,12 +354,28 @@ export function newNotifications(
 ): { notifications: MonitorNotification[]; seen: string[] } {
   const since = Date.parse(person.since);
   const notifications: MonitorNotification[] = [];
+  const pushes = new Map<string, Found[]>();
   for (const item of found) {
     if (!person.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
     const id = `${item.kind}:${item.url}:${item.at}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    notifications.push({ ...item, id, avatarUrl: person.avatarUrl, read: false });
+    if (item.kind === 'pr-pushed') {
+      const pull = `${item.repo}#${item.number}`;
+      pushes.set(pull, [...(pushes.get(pull) ?? []), item]);
+    } else {
+      notifications.push({ ...item, id, avatarUrl: person.avatarUrl, read: false });
+    }
+  }
+  for (const commits of pushes.values()) {
+    const latest = commits.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a));
+    notifications.push({
+      ...latest,
+      id: `${latest.kind}:${latest.url}:${latest.at}`,
+      detail: commits.length === 1 ? latest.detail : `${commits.length} commits`,
+      avatarUrl: person.avatarUrl,
+      read: false,
+    });
   }
   return { notifications, seen: [...seen].slice(-MAX_SEEN) };
 }
@@ -396,7 +416,7 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
   }
 
   // Code: each person's public events, unless unchanged since last time.
-  const etags = { ...stored.etags };
+  const etags: Record<string, string> = {};
   const eventsRead = new Set<string>();
   await mapLimit(
     stored.watched.filter((w) => w.kinds.some((k) => FROM_EVENTS.includes(k))),
@@ -405,7 +425,7 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
       try {
         const page = await gh.request<RawEvent[]>(`/users/${w.login}/events/public`, {
           query: { per_page: 30 },
-          etag: etags[key(w.login)],
+          etag: stored.etags[key(w.login)],
         });
         if (page.etag) etags[key(w.login)] = page.etag;
         if (page.status !== 304) add(w.login, buildFromEvents(w.login, page.data ?? [], w.scope));
@@ -421,6 +441,10 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
   let notifications = fresh.notifications;
   const seen = { ...fresh.seen };
   const checkedAt = { ...fresh.checkedAt };
+  // Kept only for those still monitored: someone let go of during the check stays forgotten.
+  const monitored = new Set(fresh.watched.map((w) => key(w.login)));
+  const freshEtags = { ...fresh.etags };
+  for (const [login, etag] of Object.entries(etags)) if (monitored.has(login)) freshEtags[login] = etag;
   for (const w of fresh.watched) {
     const k = key(w.login);
     const result = newNotifications(w, found.get(k) ?? [], new Set(seen[k] ?? []));
@@ -429,6 +453,13 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
     const needsEvents = w.kinds.some((kind) => FROM_EVENTS.includes(kind));
     if (searched && (!needsEvents || eventsRead.has(k))) checkedAt[k] = now.toISOString();
   }
-  notifications.sort((a, b) => b.at.localeCompare(a.at));
-  store.write({ ...fresh, notifications: notifications.slice(0, MAX_NOTIFICATIONS), seen, checkedAt, etags });
+  // By the moment, not the text: GitHub may write a time with its offset rather than in UTC.
+  notifications.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  store.write({
+    ...fresh,
+    notifications: notifications.slice(0, MAX_NOTIFICATIONS),
+    seen,
+    checkedAt,
+    etags: freshEtags,
+  });
 }

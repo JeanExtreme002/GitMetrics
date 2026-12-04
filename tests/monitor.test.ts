@@ -106,7 +106,7 @@ describe('what a search found', () => {
     expect(found[0]).toMatchObject({ url: 'https://r/1', detail: 'approved', kind: 'pr-reviewed' });
   });
 
-  it('their pushes to their pull requests: their commits since the last look, told once', () => {
+  it('their commits to their pull requests since the last look, one by one', () => {
     const commit = (oid: string, login: string | null, committedDate: string, messageHeadline = oid) => ({
       commit: { oid, messageHeadline, committedDate, author: { user: login ? { login } : null } },
     });
@@ -118,21 +118,15 @@ describe('what a search found', () => {
         commit('c3', null, AFTER),
       ],
     };
-    const [one] = buildFromSearch('pr-pushed', 'jane', [pull({ commits })], SINCE);
-    expect(one).toMatchObject({
-      kind: 'pr-pushed',
-      detail: 'Add the bell',
-      url: 'https://github.com/octo/app/pull/7/commits/a1',
-      at: AFTER,
-    });
-
-    const more = { nodes: [...commits.nodes, commit('d4', 'jane', '2026-03-01T12:09:00Z')] };
-    const [two] = buildFromSearch('pr-pushed', 'jane', [pull({ commits: more })], SINCE);
-    expect(two).toMatchObject({ detail: '2 commits', url: 'https://github.com/octo/app/pull/7/commits/d4' });
-
-    expect(
-      buildFromSearch('pr-pushed', 'jane', [pull({ commits: { nodes: [commit('x', 'bo', AFTER)] } })], SINCE),
-    ).toEqual([]);
+    const found = buildFromSearch('pr-pushed', 'jane', [pull({ commits })], SINCE);
+    expect(found).toEqual([
+      expect.objectContaining({
+        kind: 'pr-pushed',
+        detail: 'Add the bell',
+        url: 'https://github.com/octo/app/pull/7/commits/a1',
+        at: AFTER,
+      }),
+    ]);
   });
 
   it('their comments only', () => {
@@ -174,6 +168,44 @@ describe('what their public events say', () => {
 });
 
 describe('turning findings into notifications', () => {
+  const commit = (oid: string, at: string, number = 7) => ({
+    login: 'jane',
+    kind: 'pr-pushed' as const,
+    title: 'Add search',
+    repo: 'octo/app',
+    number,
+    url: `https://github.com/octo/app/pull/${number}/commits/${oid}`,
+    detail: `Commit ${oid}`,
+    at,
+  });
+  const pushing = watched({ kinds: ['pr-pushed'] });
+
+  it('new commits to a pull request as one push, each counted once across checks', () => {
+    const seen = new Set<string>();
+    const first = newNotifications(pushing, [commit('a', AFTER)], seen);
+    expect(first.notifications).toEqual([expect.objectContaining({ detail: 'Commit a' })]);
+
+    // The next check looks back past the last: the first commit again, and two new ones.
+    const later = '2026-03-01T12:07:00Z';
+    const next = newNotifications(
+      pushing,
+      [commit('a', AFTER), commit('b', '2026-03-01T12:06:00Z'), commit('c', later)],
+      new Set(first.seen),
+    );
+    expect(next.notifications).toEqual([
+      expect.objectContaining({ detail: '2 commits', at: later, url: expect.stringContaining('/c') }),
+    ]);
+  });
+
+  it('pushes to different pull requests told apart', () => {
+    const { notifications } = newNotifications(
+      pushing,
+      [commit('a', AFTER, 7), commit('b', AFTER, 8)],
+      new Set(),
+    );
+    expect(notifications.map((n) => n.number).sort()).toEqual([7, 8]);
+  });
+
   const found = (overrides = {}) => ({
     login: 'jane',
     kind: 'pr-opened' as const,
