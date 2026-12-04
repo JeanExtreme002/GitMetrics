@@ -138,13 +138,15 @@ export function createApp(options: AppOptions = {}) {
     setInterval(collect, options.collectEvery).unref();
   }
 
-  // Monitoring: the people you watch, checked on a clock; one check at a time.
-  const monitor = new MonitorStore(config.dir);
+  // Monitoring: the people you watch, checked on a clock; one check at a time. Each account keeps
+  // its own, and a check writes to the account it began for, even if another signs in meanwhile.
+  const monitorFor = (viewer: string) => new MonitorStore(config.dir, viewer);
   let checking: Promise<void> | null = null;
   const checkMonitor = () => {
     const gh = github();
-    if (!gh || checking) return checking;
-    checking = checkMonitored(gh, monitor)
+    const viewer = config.auth?.login;
+    if (!gh || !viewer || checking) return checking;
+    checking = checkMonitored(gh, monitorFor(viewer))
       .catch(() => {})
       .finally(() => (checking = null));
     return checking;
@@ -815,7 +817,9 @@ export function createApp(options: AppOptions = {}) {
   });
   // Monitoring ----------------------------------------------------------------
 
-  app.get('/api/monitor', (c) => c.json(monitor.view()));
+  // Behind sign-in, like everything here: the signed-in account's own.
+  const monitorOf = () => monitorFor(config.auth!.login);
+  app.get('/api/monitor', (c) => c.json(monitorOf().view()));
   // Starts monitoring someone, or changes what for; with no kinds, stops.
   app.put('/api/monitor/:login', async (c) => {
     const login = c.req.param('login');
@@ -833,18 +837,22 @@ export function createApp(options: AppOptions = {}) {
     ) {
       return c.json({ error: 'Invalid monitoring.', status: 400 }, 400);
     }
+    const monitor = monitorOf();
     monitor.watch({ login, avatarUrl, scope, kinds: [...new Set(kinds)] });
     return c.json(monitor.view());
   });
   app.delete('/api/monitor/:login', (c) => {
+    const monitor = monitorOf();
     monitor.unwatch(c.req.param('login'));
     return c.json(monitor.view());
   });
   app.post('/api/monitor/read', (c) => {
+    const monitor = monitorOf();
     monitor.markRead();
     return c.json(monitor.view());
   });
   app.post('/api/monitor/clear', (c) => {
+    const monitor = monitorOf();
     monitor.clear();
     return c.json(monitor.view());
   });

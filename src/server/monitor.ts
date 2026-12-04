@@ -14,8 +14,8 @@ import { mapLimit } from './util.js';
 
 /*
  * Monitoring: what the people you watch do, found every minute while GitMetrics runs, and kept as
- * notifications. Pull requests and issues, pushes to pull requests included, come from one GitHub
- * search query for everyone at once, private repositories you can see included; new branches, tags
+ * notifications. Pull requests and issues, pushes to pull requests included, come from GitHub's
+ * search, many searches to a query, private repositories you can see included; new branches, tags
  * and releases from each one's public events, asked with an ETag, so an unchanged feed costs nothing.
  * Pushes don't come from the events: GitHub can take hours to show them there.
  */
@@ -28,6 +28,13 @@ const MAX_SEEN = 400;
 const OVERLAP_MS = 15 * 60_000;
 /** The latest items each search reads: a minute rarely brings more. */
 const PER_SEARCH = 5;
+/** The latest reviews and comments read on each: more doubles what a check costs. */
+const PER_ITEM = 10;
+/**
+ * Searches asked in one query. Each takes GitHub a third of a second or more, and a query has 10
+ * seconds: past about 30 it fails whole. 12 answer in about 4, with room for busy people.
+ */
+const PER_QUERY = 12;
 
 const SEARCHED: MonitorKind[] = [
   'pr-opened',
@@ -53,12 +60,16 @@ interface StoredMonitor {
 const key = (login: string) => login.toLowerCase();
 const isKind = (kind: unknown): kind is MonitorKind => (MONITOR_KINDS as readonly unknown[]).includes(kind);
 
-/** Who you monitor and what they did, in ~/.gitmetrics/monitor.json. */
+/**
+ * Who you monitor and what they did, in ~/.gitmetrics/monitor/<you>.json: one file per GitHub
+ * account, so signing in as another never shows what this one was told about its private
+ * repositories, nor whom it monitors.
+ */
 export class MonitorStore {
   private readonly file: string;
 
-  constructor(dir: string) {
-    this.file = path.join(dir, 'monitor.json');
+  constructor(dir: string, viewer: string) {
+    this.file = path.join(dir, 'monitor', `${viewer.toLowerCase()}.json`);
   }
 
   read(): StoredMonitor {
@@ -162,15 +173,15 @@ const ITEM = `
     repository { nameWithOwner }
     author { login }
     mergedBy { login }
-    reviews(last: 10) { nodes { author { login } state submittedAt url } }
-    comments(last: 10) { nodes { author { login } createdAt url } }
+    reviews(last: ${PER_ITEM}) { nodes { author { login } state submittedAt url } }
+    comments(last: ${PER_ITEM}) { nodes { author { login } createdAt url } }
     timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { actor { login } createdAt } } }
   }
   ... on Issue {
     title number url createdAt closedAt
     repository { nameWithOwner }
     author { login }
-    comments(last: 10) { nodes { author { login } createdAt url } }
+    comments(last: ${PER_ITEM}) { nodes { author { login } createdAt url } }
     timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { actor { login } createdAt } } }
   }`;
 
@@ -380,10 +391,13 @@ export function newNotifications(
   return { notifications, seen: [...seen].slice(-MAX_SEEN) };
 }
 
-/** Checks everyone monitored once: one search query for all, and the events of those who need them. */
+/** Checks everyone monitored once: their searches in a few queries, and the events of those who need them. */
 export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now = new Date()) {
   const stored = store.read();
   if (!stored.watched.length) return;
+  // What each person was checked for: changed or stopped meanwhile, what was found is let go of.
+  const asked = (w: Watched) => JSON.stringify([w.scope, w.kinds, w.since]);
+  const checkedFor = new Map(stored.watched.map((w) => [key(w.login), asked(w)]));
   const sinceFor = (w: Watched) => {
     const checked = stored.checkedAt[key(w.login)];
     const from = checked ? Date.parse(checked) - OVERLAP_MS : Date.parse(w.since);
@@ -401,19 +415,26 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
   const found = new Map<string, Found[]>();
   const add = (login: string, items: Found[]) =>
     found.set(key(login), [...(found.get(key(login)) ?? []), ...items]);
-  let searched = !searches.length;
-  if (searches.length) {
+  // In parts GitHub answers in time, a few at once; a part that fails leaves its people unchecked.
+  const unsearched = new Set<string>();
+  const parts = Array.from({ length: Math.ceil(searches.length / PER_QUERY) }, (_, i) =>
+    searches.slice(i * PER_QUERY, (i + 1) * PER_QUERY),
+  );
+  await mapLimit(parts, 3, async (part) => {
     try {
-      const { query, variables } = monitorQuery(searches);
+      const { query, variables } = monitorQuery(part);
       const data = await gh.graphql<Record<string, { nodes: RawItem[] } | null>>(query, variables);
-      searches.forEach((s, i) =>
-        add(s.login, buildFromSearch(s.kind, s.login, data[`s${i}`]?.nodes ?? [], s.since)),
-      );
-      searched = true;
+      part.forEach((s, i) => {
+        const result = data[`s${i}`];
+        // A search GitHub failed comes back empty beside the others: asked again next time.
+        if (!result) unsearched.add(key(s.login));
+        add(s.login, buildFromSearch(s.kind, s.login, result?.nodes ?? [], s.since));
+      });
     } catch {
-      // Tried again in a minute; until then, nothing is marked checked.
+      // Tried again in a minute; until then, these people aren't marked checked.
+      for (const s of part) unsearched.add(key(s.login));
     }
-  }
+  });
 
   // Code: each person's public events, unless unchanged since last time.
   const etags: Record<string, string> = {};
@@ -424,7 +445,7 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
     async (w) => {
       try {
         const page = await gh.request<RawEvent[]>(`/users/${w.login}/events/public`, {
-          query: { per_page: 30 },
+          query: { per_page: 100 },
           etag: stored.etags[key(w.login)],
         });
         if (page.etag) etags[key(w.login)] = page.etag;
@@ -441,17 +462,20 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
   let notifications = fresh.notifications;
   const seen = { ...fresh.seen };
   const checkedAt = { ...fresh.checkedAt };
-  // Kept only for those still monitored: someone let go of during the check stays forgotten.
-  const monitored = new Set(fresh.watched.map((w) => key(w.login)));
   const freshEtags = { ...fresh.etags };
-  for (const [login, etag] of Object.entries(etags)) if (monitored.has(login)) freshEtags[login] = etag;
+  const same = (w: Watched) => checkedFor.get(key(w.login)) === asked(w);
   for (const w of fresh.watched) {
+    const etag = etags[key(w.login)];
+    if (etag && same(w)) freshEtags[key(w.login)] = etag;
+  }
+  for (const w of fresh.watched) {
+    if (!same(w)) continue;
     const k = key(w.login);
     const result = newNotifications(w, found.get(k) ?? [], new Set(seen[k] ?? []));
     seen[k] = result.seen;
     notifications = [...result.notifications, ...notifications];
     const needsEvents = w.kinds.some((kind) => FROM_EVENTS.includes(kind));
-    if (searched && (!needsEvents || eventsRead.has(k))) checkedAt[k] = now.toISOString();
+    if (!unsearched.has(k) && (!needsEvents || eventsRead.has(k))) checkedAt[k] = now.toISOString();
   }
   // By the moment, not the text: GitHub may write a time with its offset rather than in UTC.
   notifications.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

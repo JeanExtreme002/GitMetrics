@@ -239,7 +239,7 @@ describe('the store', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it('keeps when monitoring began while only the kinds change, and starts over when where does', () => {
-    const store = new MonitorStore(dir);
+    const store = new MonitorStore(dir, 'octo');
     const person = {
       login: 'jane',
       avatarUrl: 'https://a',
@@ -254,14 +254,14 @@ describe('the store', () => {
   });
 
   it('lets go of a kind no longer offered', () => {
-    const store = new MonitorStore(dir);
+    const store = new MonitorStore(dir, 'octo');
     const kept = watched({ kinds: ['pr-opened', 'pushed' as never] });
     store.write({ ...store.read(), watched: [kept] });
     expect(store.view().watched[0]?.kinds).toEqual(['pr-opened']);
   });
 
   it('stops with no kinds, and forgets what it knew of them', () => {
-    const store = new MonitorStore(dir);
+    const store = new MonitorStore(dir, 'octo');
     store.watch({ login: 'Jane', avatarUrl: 'https://a', scope: { kind: 'all' }, kinds: ['created-ref'] });
     store.write({ ...store.read(), seen: { jane: ['x'] }, etags: { jane: 'e' }, checkedAt: { jane: SINCE } });
     store.watch({ login: 'jane', avatarUrl: 'https://a', scope: { kind: 'all' }, kinds: [] });
@@ -305,7 +305,7 @@ describe('checking everyone monitored', () => {
   }
 
   it('one query for every search, events with their ETag, and each thing told once', async () => {
-    const store = new MonitorStore(dir);
+    const store = new MonitorStore(dir, 'octo');
     store.write({
       ...store.read(),
       watched: [watched({ kinds: ['pr-opened', 'pr-merged', 'created-ref'] })],
@@ -326,8 +326,58 @@ describe('checking everyone monitored', () => {
     expect((eventCalls[1]?.init.headers as Record<string, string>)['If-None-Match']).toBe('"v1"');
   });
 
+  it('a search GitHub failed beside the others leaves its person unchecked, to be asked again', async () => {
+    const store = new MonitorStore(dir, 'octo');
+    store.write({ ...store.read(), watched: [watched({ kinds: ['pr-opened', 'pr-merged'] })] });
+    const partly = (async () =>
+      Response.json({
+        data: { s0: { nodes: [pull()] }, s1: null },
+        errors: [{ message: 'Something went wrong' }],
+      })) as typeof fetch;
+    await checkMonitored(new GitHubClient('token', partly), store);
+    // What did come is told; but the window stays open for the one that failed.
+    expect(store.view().notifications).toHaveLength(1);
+    expect(store.read().checkedAt).toEqual({});
+  });
+
+  it('asks in parts GitHub can answer in time; a part that fails leaves only its people unchecked', async () => {
+    const store = new MonitorStore(dir, 'octo');
+    // Four kinds each: three people fill a part of 12 searches, and the fourth has one of their own.
+    const kinds = ['pr-opened', 'pr-pushed', 'pr-merged', 'pr-reviewed'] as const;
+    const people = ['ana', 'bo', 'cy', 'di'].map((login) => watched({ login, kinds: [...kinds] }));
+    store.write({ ...store.read(), watched: people });
+    let queries = 0;
+    const fetchImpl = (async (_: unknown, init: RequestInit = {}) => {
+      queries++;
+      const { variables } = JSON.parse(String(init.body)) as { variables: Record<string, string> };
+      if (Object.values(variables).some((q) => q.includes('author:di '))) {
+        return Response.json({ message: 'Bad Gateway' }, { status: 502 });
+      }
+      const data = Object.fromEntries(
+        Object.keys(variables).map((k) => [k.replace('q', 's'), { nodes: [] }]),
+      );
+      return Response.json({ data });
+    }) as typeof fetch;
+    await checkMonitored(new GitHubClient('token', fetchImpl), store, new Date(AFTER));
+    expect(queries).toBe(2);
+    expect(Object.keys(store.read().checkedAt).sort()).toEqual(['ana', 'bo', 'cy']);
+  });
+
+  it('lets go of what was found for someone changed or stopped during the check', async () => {
+    const store = new MonitorStore(dir, 'octo');
+    store.write({ ...store.read(), watched: [watched()] });
+    const changing = (async () => {
+      // Where they're monitored changes while GitHub answers.
+      store.watch({ ...watched(), scope: { kind: 'account', name: 'acme' } }, new Date(SINCE));
+      return Response.json({ data: { s0: { nodes: [pull()] } } });
+    }) as typeof fetch;
+    await checkMonitored(new GitHubClient('token', changing), store);
+    expect(store.view().notifications).toEqual([]);
+    expect(store.read().checkedAt).toEqual({});
+  });
+
   it('marks no one checked when GitHub fails, so the next check looks back as far', async () => {
-    const store = new MonitorStore(dir);
+    const store = new MonitorStore(dir, 'octo');
     store.write({ ...store.read(), watched: [watched()] });
     const failing = (async () => Response.json({ message: 'Boom' }, { status: 502 })) as typeof fetch;
     await checkMonitored(new GitHubClient('token', failing), store);
@@ -343,10 +393,10 @@ describe('the monitoring routes', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   /** Signed in through a fake GitHub CLI session, as the other route tests are. */
-  const setup = async () => {
+  const setup = async (viewer = 'octo') => {
     const fetchImpl = (async (input: string | URL | Request) =>
       new URL(String(input)).pathname === '/user'
-        ? Response.json({ login: 'octo', name: 'Octo', avatar_url: '', html_url: '', followers: 0 })
+        ? Response.json({ login: viewer, name: viewer, avatar_url: '', html_url: '', followers: 0 })
         : Response.json({ message: 'Not Found' }, { status: 404 })) as typeof fetch;
     const app = createApp({ dataDir: dir, fetchImpl, ghToken: async () => 'gho_cli', collectTraffic: false });
     const send = (url: string, init: RequestInit = {}) =>
@@ -386,6 +436,16 @@ describe('the monitoring routes', () => {
     expect(stopped).toEqual({ watched: [], notifications: [], unread: 0 });
   });
 
+  it("keeps each account's own: another signed in sees none of it", async () => {
+    const asOcto = await setup('octo');
+    const choice = { avatarUrl: 'https://avatars/jane', in: '', kinds: ['pr-opened'] };
+    await asOcto('/api/monitor/jane', { method: 'PUT', body: JSON.stringify(choice) });
+
+    const asBo = await setup('bo');
+    expect(await (await asBo('/api/monitor')).json()).toEqual({ watched: [], notifications: [], unread: 0 });
+    expect(new MonitorStore(dir, 'octo').view().watched).toHaveLength(1);
+  });
+
   it('refuses what it cannot monitor', async () => {
     const send = await setup();
     const put = (login: string, body: unknown) =>
@@ -399,7 +459,7 @@ describe('the monitoring routes', () => {
   });
 
   it('marks everything read, and clears it', async () => {
-    const store = new MonitorStore(dir);
+    const store = new MonitorStore(dir, 'octo');
     const send = await setup();
     const notification = {
       id: '1',
