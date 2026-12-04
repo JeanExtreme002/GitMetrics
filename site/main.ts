@@ -119,6 +119,49 @@ function setUpReveal() {
   }
 }
 
+/**
+ * The stars lag a little behind the page as it scrolls, as far things do: each sky moves by a
+ * fraction of how far its section has scrolled since it came into view (the top one, since the page
+ * opened), so it sits where it always did until then. Subtle, and not at all for those who prefer
+ * less motion.
+ */
+const STARS_LAG = 0.3;
+
+function setUpStarDepth() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const skies = [...document.querySelectorAll<HTMLElement>('.dots')];
+  if (!skies.length) return;
+  // Where each section's top is, on the page, when its sky starts to move: where it first shows.
+  const start = (sky: HTMLElement) => {
+    const top = sky.parentElement!.getBoundingClientRect().top + window.scrollY;
+    return Math.min(top, Math.max(0, top - window.innerHeight));
+  };
+  let starts = skies.map(start);
+  let queued = false;
+  const place = () => {
+    queued = false;
+    skies.forEach((sky, index) => {
+      const section = sky.parentElement!.getBoundingClientRect();
+      // Off the screen, nothing to move.
+      if (section.bottom < 0 || section.top > window.innerHeight) return;
+      const offset = Math.max(0, window.scrollY - starts[index]!) * STARS_LAG;
+      sky.style.translate = `0 ${offset.toFixed(1)}px`;
+    });
+  };
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(place);
+  };
+  window.addEventListener('scroll', queue, { passive: true });
+  window.addEventListener('resize', () => {
+    starts = skies.map(start);
+    queue();
+  });
+  place();
+}
+
+setUpStarDepth();
 setUpReveal();
 setUpCopy();
 setUpTabs();

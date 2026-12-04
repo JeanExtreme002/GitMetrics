@@ -269,7 +269,7 @@ img {
     173px 173px,
     22px 22px;
   mask-image: radial-gradient(ellipse 70% 85% at 50% 30%, #000 30%, transparent 75%);
-  animation: stars-drift 240s linear infinite;
+  animation: stars-drift 70s linear infinite;
   /* Softened, so they read as distant light rather than dots on a screen. */
   filter: blur(0.7px);
   pointer-events: none;
