@@ -1,0 +1,401 @@
+import path from 'node:path';
+import type {
+  ActivityScope,
+  MonitorKind,
+  MonitorNotification,
+  MonitorResponse,
+  Watched,
+} from '../shared/types.js';
+import type { GitHubClient } from './github.js';
+import { qualifier } from './metrics/activity.js';
+import { readJson, writePrivate } from './store.js';
+import { mapLimit } from './util.js';
+
+/*
+ * Monitoring: what the people you watch do, found every minute while GitMetrics runs, and kept as
+ * notifications. Pull requests and issues come from one GitHub search query for everyone at once,
+ * private repositories you can see included; pushes, branches, tags and releases from each one's
+ * public events, asked with an ETag, so an unchanged feed costs nothing.
+ */
+
+/** Notifications kept, newest first. */
+const MAX_NOTIFICATIONS = 200;
+/** What was already told about, per person, so a thing found twice is told once. */
+const MAX_SEEN = 400;
+/** How far back each check looks past the last one: GitHub's search can be a few minutes late. */
+const OVERLAP_MS = 15 * 60_000;
+/** The latest items each search reads: a minute rarely brings more. */
+const PER_SEARCH = 5;
+
+const SEARCHED: MonitorKind[] = [
+  'pr-opened',
+  'pr-merged',
+  'pr-closed',
+  'pr-reviewed',
+  'pr-commented',
+  'issue-opened',
+  'issue-closed',
+  'issue-commented',
+];
+const FROM_EVENTS: MonitorKind[] = ['pushed', 'created-ref', 'released'];
+
+interface StoredMonitor {
+  watched: Watched[];
+  notifications: MonitorNotification[];
+  seen: Record<string, string[]>;
+  checkedAt: Record<string, string>;
+  etags: Record<string, string>;
+}
+
+const key = (login: string) => login.toLowerCase();
+
+/** Who you monitor and what they did, in ~/.gitmetrics/monitor.json. */
+export class MonitorStore {
+  private readonly file: string;
+
+  constructor(dir: string) {
+    this.file = path.join(dir, 'monitor.json');
+  }
+
+  read(): StoredMonitor {
+    return {
+      watched: [],
+      notifications: [],
+      seen: {},
+      checkedAt: {},
+      etags: {},
+      ...readJson<Partial<StoredMonitor>>(this.file, {}),
+    };
+  }
+
+  write(value: StoredMonitor) {
+    writePrivate(this.file, value);
+  }
+
+  view(): MonitorResponse {
+    const { watched, notifications } = this.read();
+    return { watched, notifications, unread: notifications.filter((n) => !n.read).length };
+  }
+
+  /** Starts monitoring someone, or changes what for; with no kinds, stops. */
+  watch(person: Omit<Watched, 'since'>, now = new Date()) {
+    const stored = this.read();
+    const existing = stored.watched.find((w) => key(w.login) === key(person.login));
+    const others = stored.watched.filter((w) => key(w.login) !== key(person.login));
+    if (!person.kinds.length) return this.unwatch(person.login);
+    // Changing where starts over: what they did elsewhere before doesn't come in now.
+    const sameScope = existing && JSON.stringify(existing.scope) === JSON.stringify(person.scope);
+    const since = sameScope ? existing.since : now.toISOString();
+    this.write({ ...stored, watched: [...others, { ...person, since }] });
+  }
+
+  unwatch(login: string) {
+    const stored = this.read();
+    const k = key(login);
+    const without = <T>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([login]) => login !== k));
+    this.write({
+      ...stored,
+      watched: stored.watched.filter((w) => key(w.login) !== k),
+      seen: without(stored.seen),
+      checkedAt: without(stored.checkedAt),
+      etags: without(stored.etags),
+    });
+  }
+
+  markRead() {
+    const stored = this.read();
+    this.write({ ...stored, notifications: stored.notifications.map((n) => ({ ...n, read: true })) });
+  }
+
+  clear() {
+    this.write({ ...this.read(), notifications: [] });
+  }
+}
+
+// Finding what they did ----------------------------------------------------------------------------
+
+/** A thing someone did, before it's a notification. */
+export interface Found {
+  login: string;
+  kind: MonitorKind;
+  title: string;
+  repo: string;
+  number: number | null;
+  url: string;
+  detail: string | null;
+  at: string;
+}
+
+/** The search for one kind, for one person, since a moment, where they're watched. */
+export function searchFor(kind: MonitorKind, login: string, since: string, scope: ActivityScope): string {
+  const where = qualifier(scope);
+  const at = since.slice(0, 19) + 'Z';
+  const queries: Partial<Record<MonitorKind, string>> = {
+    'pr-opened': `is:pr author:${login} created:>=${at}`,
+    'pr-merged': `is:pr involves:${login} merged:>=${at}`,
+    'pr-closed': `is:pr is:unmerged involves:${login} closed:>=${at}`,
+    'pr-reviewed': `is:pr reviewed-by:${login} updated:>=${at}`,
+    'pr-commented': `is:pr commenter:${login} updated:>=${at}`,
+    'issue-opened': `is:issue author:${login} created:>=${at}`,
+    'issue-closed': `is:issue involves:${login} closed:>=${at}`,
+    'issue-commented': `is:issue commenter:${login} updated:>=${at}`,
+  };
+  return `${queries[kind]}${where} sort:updated-desc`;
+}
+
+const ITEM = `
+  __typename
+  ... on PullRequest {
+    title number url createdAt mergedAt closedAt
+    repository { nameWithOwner }
+    author { login }
+    mergedBy { login }
+    reviews(last: 10) { nodes { author { login } state submittedAt url } }
+    comments(last: 10) { nodes { author { login } createdAt url } }
+    timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { actor { login } createdAt } } }
+  }
+  ... on Issue {
+    title number url createdAt closedAt
+    repository { nameWithOwner }
+    author { login }
+    comments(last: 10) { nodes { author { login } createdAt url } }
+    timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { actor { login } createdAt } } }
+  }`;
+
+/** One query for every search: each under its own alias, s0, s1 and on. */
+export function monitorQuery(searches: string[]): { query: string; variables: Record<string, string> } {
+  const variables: Record<string, string> = {};
+  const fields = searches.map((q, i) => {
+    variables[`q${i}`] = q;
+    return `s${i}: search(query: $q${i}, type: ISSUE, first: ${PER_SEARCH}) { nodes { ${ITEM} } }`;
+  });
+  const params = searches.map((_, i) => `$q${i}: String!`).join(', ');
+  return { query: `query (${params}) { ${fields.join('\n')} }`, variables };
+}
+
+interface RawItem {
+  __typename?: string;
+  title?: string;
+  number?: number;
+  url?: string;
+  createdAt?: string;
+  mergedAt?: string | null;
+  closedAt?: string | null;
+  repository?: { nameWithOwner: string };
+  author?: { login: string } | null;
+  mergedBy?: { login: string } | null;
+  reviews?: {
+    nodes: { author: { login: string } | null; state: string; submittedAt: string; url: string }[];
+  };
+  comments?: { nodes: { author: { login: string } | null; createdAt: string; url: string }[] };
+  timelineItems?: { nodes: { actor?: { login: string } | null; createdAt?: string }[] };
+}
+
+const REVIEW_STATE: Record<string, string> = {
+  APPROVED: 'approved',
+  CHANGES_REQUESTED: 'changes requested',
+  COMMENTED: 'commented',
+  DISMISSED: 'dismissed',
+};
+
+/** What one search found someone doing, of its kind: by them, at its own moment. */
+export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem[]): Found[] {
+  const me = (who: { login: string } | null | undefined) => who?.login.toLowerCase() === login.toLowerCase();
+  const found: Found[] = [];
+  for (const item of items) {
+    if (!item.url || !item.repository) continue;
+    const base = {
+      login,
+      kind,
+      title: item.title ?? '',
+      repo: item.repository.nameWithOwner,
+      number: item.number ?? null,
+      detail: null,
+    };
+    if (kind === 'pr-opened' || kind === 'issue-opened') {
+      if (me(item.author) && item.createdAt) found.push({ ...base, url: item.url, at: item.createdAt });
+    } else if (kind === 'pr-merged') {
+      if (me(item.mergedBy) && item.mergedAt) found.push({ ...base, url: item.url, at: item.mergedAt });
+    } else if (kind === 'pr-closed' || kind === 'issue-closed') {
+      const closed = item.timelineItems?.nodes[0];
+      if (closed && me(closed.actor) && closed.createdAt)
+        found.push({ ...base, url: item.url, at: closed.createdAt });
+    } else if (kind === 'pr-reviewed') {
+      for (const review of item.reviews?.nodes ?? []) {
+        if (!me(review.author) || review.state === 'PENDING') continue;
+        found.push({
+          ...base,
+          url: review.url,
+          detail: REVIEW_STATE[review.state] ?? null,
+          at: review.submittedAt,
+        });
+      }
+    } else if (kind === 'pr-commented' || kind === 'issue-commented') {
+      for (const comment of item.comments?.nodes ?? []) {
+        if (me(comment.author)) found.push({ ...base, url: comment.url, at: comment.createdAt });
+      }
+    }
+  }
+  return found;
+}
+
+interface RawEvent {
+  type: string;
+  created_at: string;
+  repo: { name: string };
+  payload: {
+    ref?: string | null;
+    ref_type?: string;
+    size?: number;
+    head?: string;
+    action?: string;
+    commits?: { message: string }[];
+    release?: { name: string | null; tag_name: string; html_url: string };
+  };
+}
+
+const inScope = (repo: string, scope: ActivityScope) =>
+  scope.kind === 'all'
+    ? true
+    : scope.kind === 'repo'
+      ? repo.toLowerCase() === scope.name.toLowerCase()
+      : repo.toLowerCase().startsWith(`${scope.name.toLowerCase()}/`);
+
+/** What someone's public events say they did to code: pushes, new branches and tags, releases. */
+export function buildFromEvents(login: string, events: RawEvent[], scope: ActivityScope): Found[] {
+  const found: Found[] = [];
+  for (const event of events) {
+    const repo = event.repo.name;
+    if (!inScope(repo, scope)) continue;
+    const base = { login, repo, number: null, at: event.created_at };
+    if (event.type === 'PushEvent') {
+      const branch = (event.payload.ref ?? '').replace(/^refs\/heads\//, '');
+      // GitHub stopped sending the commits and their count with pushes in 2025: the branch then says it.
+      const commits = event.payload.size ?? event.payload.commits?.length;
+      found.push({
+        ...base,
+        kind: 'pushed',
+        title: event.payload.commits?.at(-1)?.message.split('\n')[0] ?? branch,
+        url: event.payload.head
+          ? `https://github.com/${repo}/commit/${event.payload.head}`
+          : `https://github.com/${repo}/tree/${branch}`,
+        detail: commits ? `${commits} ${commits === 1 ? 'commit' : 'commits'} to ${branch}` : null,
+      });
+    } else if (
+      event.type === 'CreateEvent' &&
+      (event.payload.ref_type === 'branch' || event.payload.ref_type === 'tag')
+    ) {
+      const ref = event.payload.ref ?? '';
+      found.push({
+        ...base,
+        kind: 'created-ref',
+        title: ref,
+        url: `https://github.com/${repo}/tree/${encodeURIComponent(ref)}`,
+        detail: event.payload.ref_type,
+      });
+    } else if (
+      event.type === 'ReleaseEvent' &&
+      event.payload.action === 'published' &&
+      event.payload.release
+    ) {
+      const release = event.payload.release;
+      found.push({
+        ...base,
+        kind: 'released',
+        title: release.name || release.tag_name,
+        url: release.html_url,
+        detail: release.tag_name,
+      });
+    }
+  }
+  return found;
+}
+
+/** Turns what was found into notifications: only of kinds asked for, since monitoring began, once. */
+export function newNotifications(
+  person: Watched,
+  found: Found[],
+  seen: Set<string>,
+): { notifications: MonitorNotification[]; seen: string[] } {
+  const since = Date.parse(person.since);
+  const notifications: MonitorNotification[] = [];
+  for (const item of found) {
+    if (!person.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
+    const id = `${item.kind}:${item.url}:${item.at}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    notifications.push({ ...item, id, avatarUrl: person.avatarUrl, read: false });
+  }
+  return { notifications, seen: [...seen].slice(-MAX_SEEN) };
+}
+
+/** Checks everyone monitored once: one search query for all, and the events of those who need them. */
+export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now = new Date()) {
+  const stored = store.read();
+  if (!stored.watched.length) return;
+  const sinceFor = (w: Watched) => {
+    const checked = stored.checkedAt[key(w.login)];
+    const from = checked ? Date.parse(checked) - OVERLAP_MS : Date.parse(w.since);
+    return new Date(Math.max(from, Date.parse(w.since))).toISOString();
+  };
+
+  // Pull requests and issues: every person's searches, in one query.
+  const searches: { login: string; kind: MonitorKind; q: string }[] = [];
+  for (const w of stored.watched) {
+    for (const kind of w.kinds.filter((k) => SEARCHED.includes(k))) {
+      searches.push({ login: w.login, kind, q: searchFor(kind, w.login, sinceFor(w), w.scope) });
+    }
+  }
+  const found = new Map<string, Found[]>();
+  const add = (login: string, items: Found[]) =>
+    found.set(key(login), [...(found.get(key(login)) ?? []), ...items]);
+  let searched = !searches.length;
+  if (searches.length) {
+    try {
+      const { query, variables } = monitorQuery(searches.map((s) => s.q));
+      const data = await gh.graphql<Record<string, { nodes: RawItem[] } | null>>(query, variables);
+      searches.forEach((s, i) => add(s.login, buildFromSearch(s.kind, s.login, data[`s${i}`]?.nodes ?? [])));
+      searched = true;
+    } catch {
+      // Tried again in a minute; until then, nothing is marked checked.
+    }
+  }
+
+  // Code: each person's public events, unless unchanged since last time.
+  const etags = { ...stored.etags };
+  const eventsRead = new Set<string>();
+  await mapLimit(
+    stored.watched.filter((w) => w.kinds.some((k) => FROM_EVENTS.includes(k))),
+    4,
+    async (w) => {
+      try {
+        const page = await gh.request<RawEvent[]>(`/users/${w.login}/events/public`, {
+          query: { per_page: 30 },
+          etag: etags[key(w.login)],
+        });
+        if (page.etag) etags[key(w.login)] = page.etag;
+        if (page.status !== 304) add(w.login, buildFromEvents(w.login, page.data ?? [], w.scope));
+        eventsRead.add(key(w.login));
+      } catch {
+        // Tried again in a minute.
+      }
+    },
+  );
+
+  // Kept as notifications, newest first; and each person marked checked as far as they were read.
+  const fresh = store.read();
+  let notifications = fresh.notifications;
+  const seen = { ...fresh.seen };
+  const checkedAt = { ...fresh.checkedAt };
+  for (const w of fresh.watched) {
+    const k = key(w.login);
+    const result = newNotifications(w, found.get(k) ?? [], new Set(seen[k] ?? []));
+    seen[k] = result.seen;
+    notifications = [...result.notifications, ...notifications];
+    const needsEvents = w.kinds.some((kind) => FROM_EVENTS.includes(kind));
+    if (searched && (!needsEvents || eventsRead.has(k))) checkedAt[k] = now.toISOString();
+  }
+  notifications.sort((a, b) => b.at.localeCompare(a.at));
+  store.write({ ...fresh, notifications: notifications.slice(0, MAX_NOTIFICATIONS), seen, checkedAt, etags });
+}
