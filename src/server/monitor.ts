@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { MONITOR_KINDS } from '../shared/types.js';
 import type {
   ActivityScope,
   MonitorKind,
@@ -13,9 +14,10 @@ import { mapLimit } from './util.js';
 
 /*
  * Monitoring: what the people you watch do, found every minute while GitMetrics runs, and kept as
- * notifications. Pull requests and issues come from one GitHub search query for everyone at once,
- * private repositories you can see included; pushes, branches, tags and releases from each one's
- * public events, asked with an ETag, so an unchanged feed costs nothing.
+ * notifications. Pull requests and issues, pushes to pull requests included, come from one GitHub
+ * search query for everyone at once, private repositories you can see included; new branches, tags
+ * and releases from each one's public events, asked with an ETag, so an unchanged feed costs nothing.
+ * Pushes don't come from the events: GitHub can take hours to show them there.
  */
 
 /** Notifications kept, newest first. */
@@ -29,6 +31,7 @@ const PER_SEARCH = 5;
 
 const SEARCHED: MonitorKind[] = [
   'pr-opened',
+  'pr-pushed',
   'pr-merged',
   'pr-closed',
   'pr-reviewed',
@@ -37,7 +40,7 @@ const SEARCHED: MonitorKind[] = [
   'issue-closed',
   'issue-commented',
 ];
-const FROM_EVENTS: MonitorKind[] = ['pushed', 'created-ref', 'released'];
+const FROM_EVENTS: MonitorKind[] = ['created-ref', 'released'];
 
 interface StoredMonitor {
   watched: Watched[];
@@ -48,6 +51,7 @@ interface StoredMonitor {
 }
 
 const key = (login: string) => login.toLowerCase();
+const isKind = (kind: unknown): kind is MonitorKind => (MONITOR_KINDS as readonly unknown[]).includes(kind);
 
 /** Who you monitor and what they did, in ~/.gitmetrics/monitor.json. */
 export class MonitorStore {
@@ -58,13 +62,19 @@ export class MonitorStore {
   }
 
   read(): StoredMonitor {
-    return {
+    const stored: StoredMonitor = {
       watched: [],
       notifications: [],
       seen: {},
       checkedAt: {},
       etags: {},
       ...readJson<Partial<StoredMonitor>>(this.file, {}),
+    };
+    // A kind no longer offered is let go of, rather than shown as a choice that isn't there.
+    return {
+      ...stored,
+      watched: stored.watched.map((w) => ({ ...w, kinds: w.kinds.filter(isKind) })),
+      notifications: stored.notifications.filter((n) => isKind(n.kind)),
     };
   }
 
@@ -133,6 +143,7 @@ export function searchFor(kind: MonitorKind, login: string, since: string, scope
   const at = since.slice(0, 19) + 'Z';
   const queries: Partial<Record<MonitorKind, string>> = {
     'pr-opened': `is:pr author:${login} created:>=${at}`,
+    'pr-pushed': `is:pr author:${login} updated:>=${at}`,
     'pr-merged': `is:pr involves:${login} merged:>=${at}`,
     'pr-closed': `is:pr is:unmerged involves:${login} closed:>=${at}`,
     'pr-reviewed': `is:pr reviewed-by:${login} updated:>=${at}`,
@@ -163,12 +174,22 @@ const ITEM = `
     timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { actor { login } createdAt } } }
   }`;
 
+/** A pull request's latest commits and who wrote them: read only for pushes, which need them. */
+const COMMITS = `
+  ... on PullRequest {
+    commits(last: 20) { nodes { commit { oid messageHeadline committedDate author { user { login } } } } }
+  }`;
+
 /** One query for every search: each under its own alias, s0, s1 and on. */
-export function monitorQuery(searches: string[]): { query: string; variables: Record<string, string> } {
+export function monitorQuery(searches: { q: string; kind: MonitorKind }[]): {
+  query: string;
+  variables: Record<string, string>;
+} {
   const variables: Record<string, string> = {};
-  const fields = searches.map((q, i) => {
+  const fields = searches.map(({ q, kind }, i) => {
     variables[`q${i}`] = q;
-    return `s${i}: search(query: $q${i}, type: ISSUE, first: ${PER_SEARCH}) { nodes { ${ITEM} } }`;
+    const item = kind === 'pr-pushed' ? ITEM + COMMITS : ITEM;
+    return `s${i}: search(query: $q${i}, type: ISSUE, first: ${PER_SEARCH}) { nodes { ${item} } }`;
   });
   const params = searches.map((_, i) => `$q${i}: String!`).join(', ');
   return { query: `query (${params}) { ${fields.join('\n')} }`, variables };
@@ -190,6 +211,16 @@ interface RawItem {
   };
   comments?: { nodes: { author: { login: string } | null; createdAt: string; url: string }[] };
   timelineItems?: { nodes: { actor?: { login: string } | null; createdAt?: string }[] };
+  commits?: {
+    nodes: {
+      commit: {
+        oid: string;
+        messageHeadline: string;
+        committedDate: string;
+        author: { user: { login: string } | null } | null;
+      };
+    }[];
+  };
 }
 
 const REVIEW_STATE: Record<string, string> = {
@@ -199,8 +230,11 @@ const REVIEW_STATE: Record<string, string> = {
   DISMISSED: 'dismissed',
 };
 
-/** What one search found someone doing, of its kind: by them, at its own moment. */
-export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem[]): Found[] {
+/**
+ * What one search found someone doing, of its kind: by them, at its own moment. Pushes count their
+ * commits to each pull request since `since`, told as one, at the latest.
+ */
+export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem[], since = ''): Found[] {
   const me = (who: { login: string } | null | undefined) => who?.login.toLowerCase() === login.toLowerCase();
   const found: Found[] = [];
   for (const item of items) {
@@ -221,6 +255,18 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
       const closed = item.timelineItems?.nodes[0];
       if (closed && me(closed.actor) && closed.createdAt)
         found.push({ ...base, url: item.url, at: closed.createdAt });
+    } else if (kind === 'pr-pushed') {
+      const commits = (item.commits?.nodes ?? [])
+        .map((n) => n.commit)
+        .filter((c) => me(c.author?.user) && c.committedDate >= since);
+      const latest = commits.at(-1);
+      if (latest)
+        found.push({
+          ...base,
+          url: `${item.url}/commits/${latest.oid}`,
+          detail: commits.length === 1 ? latest.messageHeadline : `${commits.length} commits`,
+          at: latest.committedDate,
+        });
     } else if (kind === 'pr-reviewed') {
       for (const review of item.reviews?.nodes ?? []) {
         if (!me(review.author) || review.state === 'PENDING') continue;
@@ -247,10 +293,7 @@ interface RawEvent {
   payload: {
     ref?: string | null;
     ref_type?: string;
-    size?: number;
-    head?: string;
     action?: string;
-    commits?: { message: string }[];
     release?: { name: string | null; tag_name: string; html_url: string };
   };
 }
@@ -262,27 +305,14 @@ const inScope = (repo: string, scope: ActivityScope) =>
       ? repo.toLowerCase() === scope.name.toLowerCase()
       : repo.toLowerCase().startsWith(`${scope.name.toLowerCase()}/`);
 
-/** What someone's public events say they did to code: pushes, new branches and tags, releases. */
+/** What someone's public events say they did to code: new branches and tags, and releases. */
 export function buildFromEvents(login: string, events: RawEvent[], scope: ActivityScope): Found[] {
   const found: Found[] = [];
   for (const event of events) {
     const repo = event.repo.name;
     if (!inScope(repo, scope)) continue;
     const base = { login, repo, number: null, at: event.created_at };
-    if (event.type === 'PushEvent') {
-      const branch = (event.payload.ref ?? '').replace(/^refs\/heads\//, '');
-      // GitHub stopped sending the commits and their count with pushes in 2025: the branch then says it.
-      const commits = event.payload.size ?? event.payload.commits?.length;
-      found.push({
-        ...base,
-        kind: 'pushed',
-        title: event.payload.commits?.at(-1)?.message.split('\n')[0] ?? branch,
-        url: event.payload.head
-          ? `https://github.com/${repo}/commit/${event.payload.head}`
-          : `https://github.com/${repo}/tree/${branch}`,
-        detail: commits ? `${commits} ${commits === 1 ? 'commit' : 'commits'} to ${branch}` : null,
-      });
-    } else if (
+    if (
       event.type === 'CreateEvent' &&
       (event.payload.ref_type === 'branch' || event.payload.ref_type === 'tag')
     ) {
@@ -341,10 +371,11 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
   };
 
   // Pull requests and issues: every person's searches, in one query.
-  const searches: { login: string; kind: MonitorKind; q: string }[] = [];
+  const searches: { login: string; kind: MonitorKind; q: string; since: string }[] = [];
   for (const w of stored.watched) {
+    const since = sinceFor(w);
     for (const kind of w.kinds.filter((k) => SEARCHED.includes(k))) {
-      searches.push({ login: w.login, kind, q: searchFor(kind, w.login, sinceFor(w), w.scope) });
+      searches.push({ login: w.login, kind, q: searchFor(kind, w.login, since, w.scope), since });
     }
   }
   const found = new Map<string, Found[]>();
@@ -353,9 +384,11 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
   let searched = !searches.length;
   if (searches.length) {
     try {
-      const { query, variables } = monitorQuery(searches.map((s) => s.q));
+      const { query, variables } = monitorQuery(searches);
       const data = await gh.graphql<Record<string, { nodes: RawItem[] } | null>>(query, variables);
-      searches.forEach((s, i) => add(s.login, buildFromSearch(s.kind, s.login, data[`s${i}`]?.nodes ?? [])));
+      searches.forEach((s, i) =>
+        add(s.login, buildFromSearch(s.kind, s.login, data[`s${i}`]?.nodes ?? [], s.since)),
+      );
       searched = true;
     } catch {
       // Tried again in a minute; until then, nothing is marked checked.

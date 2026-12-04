@@ -56,11 +56,17 @@ describe('the searches', () => {
   });
 
   it('puts every search in one query, each under its own alias', () => {
-    const { query, variables } = monitorQuery(['a', 'b']);
+    const { query, variables } = monitorQuery([
+      { q: 'a', kind: 'pr-opened' },
+      { q: 'b', kind: 'pr-merged' },
+    ]);
     expect(variables).toEqual({ q0: 'a', q1: 'b' });
     expect(query).toContain('s0: search(query: $q0');
     expect(query).toContain('s1: search(query: $q1');
     expect(query).toContain('$q0: String!, $q1: String!');
+    // Commits are read only for pushes, which need them.
+    expect(query).not.toContain('commits(last');
+    expect(monitorQuery([{ q: 'a', kind: 'pr-pushed' }]).query).toContain('commits(last: 20)');
   });
 });
 
@@ -100,6 +106,35 @@ describe('what a search found', () => {
     expect(found[0]).toMatchObject({ url: 'https://r/1', detail: 'approved', kind: 'pr-reviewed' });
   });
 
+  it('their pushes to their pull requests: their commits since the last look, told once', () => {
+    const commit = (oid: string, login: string | null, committedDate: string, messageHeadline = oid) => ({
+      commit: { oid, messageHeadline, committedDate, author: { user: login ? { login } : null } },
+    });
+    const commits = {
+      nodes: [
+        commit('old', 'jane', BEFORE),
+        commit('a1', 'jane', AFTER, 'Add the bell'),
+        commit('b2', 'bo', AFTER),
+        commit('c3', null, AFTER),
+      ],
+    };
+    const [one] = buildFromSearch('pr-pushed', 'jane', [pull({ commits })], SINCE);
+    expect(one).toMatchObject({
+      kind: 'pr-pushed',
+      detail: 'Add the bell',
+      url: 'https://github.com/octo/app/pull/7/commits/a1',
+      at: AFTER,
+    });
+
+    const more = { nodes: [...commits.nodes, commit('d4', 'jane', '2026-03-01T12:09:00Z')] };
+    const [two] = buildFromSearch('pr-pushed', 'jane', [pull({ commits: more })], SINCE);
+    expect(two).toMatchObject({ detail: '2 commits', url: 'https://github.com/octo/app/pull/7/commits/d4' });
+
+    expect(
+      buildFromSearch('pr-pushed', 'jane', [pull({ commits: { nodes: [commit('x', 'bo', AFTER)] } })], SINCE),
+    ).toEqual([]);
+  });
+
   it('their comments only', () => {
     const comments = {
       nodes: [
@@ -120,38 +155,21 @@ describe('what their public events say', () => {
     payload,
   });
 
-  it('pushes, new branches and tags, and published releases, where they are watched', () => {
+  it('new branches and tags, and published releases, where they are watched', () => {
     const events = [
-      event('PushEvent', {
-        ref: 'refs/heads/main',
-        size: 2,
-        head: 'abc',
-        commits: [{ message: 'Fix it\n\nwhy' }],
-      }),
       event('CreateEvent', { ref: 'v1.0', ref_type: 'tag' }),
       event('CreateEvent', { ref: null, ref_type: 'repository' }),
       event('ReleaseEvent', {
         action: 'published',
         release: { name: '', tag_name: 'v1.0', html_url: 'https://rel' },
       }),
-      event('PushEvent', { ref: 'refs/heads/main', size: 1 }, 'other/thing'),
-      event('WatchEvent', {}),
+      event('CreateEvent', { ref: 'main', ref_type: 'branch' }, 'other/thing'),
+      event('PushEvent', { ref: 'refs/heads/main', head: 'abc' }),
     ];
     const found = buildFromEvents('jane', events, { kind: 'account', name: 'octo' });
-    expect(found.map((f) => f.kind)).toEqual(['pushed', 'created-ref', 'released']);
-    expect(found[0]).toMatchObject({
-      title: 'Fix it',
-      detail: '2 commits to main',
-      url: 'https://github.com/octo/app/commit/abc',
-    });
-    expect(found[2]).toMatchObject({ title: 'v1.0', url: 'https://rel' });
-  });
-
-  it('a push without its commits, as GitHub now sends them, says the branch', () => {
-    const [push] = buildFromEvents('jane', [event('PushEvent', { ref: 'refs/heads/main', head: 'abc' })], {
-      kind: 'all',
-    });
-    expect(push).toMatchObject({ title: 'main', detail: null });
+    expect(found.map((f) => f.kind)).toEqual(['created-ref', 'released']);
+    expect(found[0]).toMatchObject({ title: 'v1.0', detail: 'tag' });
+    expect(found[1]).toMatchObject({ title: 'v1.0', url: 'https://rel' });
   });
 });
 
@@ -203,9 +221,16 @@ describe('the store', () => {
     expect(store.view().watched[0]?.since).toBe('2026-03-03T00:00:00.000Z');
   });
 
+  it('lets go of a kind no longer offered', () => {
+    const store = new MonitorStore(dir);
+    const kept = watched({ kinds: ['pr-opened', 'pushed' as never] });
+    store.write({ ...store.read(), watched: [kept] });
+    expect(store.view().watched[0]?.kinds).toEqual(['pr-opened']);
+  });
+
   it('stops with no kinds, and forgets what it knew of them', () => {
     const store = new MonitorStore(dir);
-    store.watch({ login: 'Jane', avatarUrl: 'https://a', scope: { kind: 'all' }, kinds: ['pushed'] });
+    store.watch({ login: 'Jane', avatarUrl: 'https://a', scope: { kind: 'all' }, kinds: ['created-ref'] });
     store.write({ ...store.read(), seen: { jane: ['x'] }, etags: { jane: 'e' }, checkedAt: { jane: SINCE } });
     store.watch({ login: 'jane', avatarUrl: 'https://a', scope: { kind: 'all' }, kinds: [] });
     expect(store.read()).toMatchObject({ watched: [], seen: {}, etags: {}, checkedAt: {} });
@@ -312,7 +337,7 @@ describe('the monitoring routes', () => {
     const choice = {
       avatarUrl: 'https://avatars/jane',
       in: 'octo',
-      kinds: ['pr-opened', 'pr-opened', 'pushed'],
+      kinds: ['pr-opened', 'pr-opened', 'pr-pushed'],
     };
 
     const started = await (await put(choice)).json();
@@ -320,7 +345,7 @@ describe('the monitoring routes', () => {
       expect.objectContaining({
         login: 'jane',
         scope: { kind: 'account', name: 'octo' },
-        kinds: ['pr-opened', 'pushed'],
+        kinds: ['pr-opened', 'pr-pushed'],
       }),
     ]);
     expect((await (await send('/api/monitor')).json()).watched).toHaveLength(1);

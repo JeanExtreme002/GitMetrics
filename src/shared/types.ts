@@ -957,6 +957,7 @@ export interface LaunchStatus {
 /** What someone does that you can be told about: on pull requests, issues and code. */
 export const MONITOR_KINDS = [
   'pr-opened',
+  'pr-pushed',
   'pr-merged',
   'pr-closed',
   'pr-reviewed',
@@ -964,7 +965,6 @@ export const MONITOR_KINDS = [
   'issue-opened',
   'issue-closed',
   'issue-commented',
-  'pushed',
   'created-ref',
   'released',
 ] as const;

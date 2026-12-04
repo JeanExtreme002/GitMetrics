@@ -29,7 +29,14 @@ import { PRIMARY_ACTION } from './ui';
  */
 
 /** What's offered ticked the first time: everything about their pull requests. */
-const FIRST_CHOICE: MonitorKind[] = ['pr-opened', 'pr-merged', 'pr-closed', 'pr-reviewed', 'pr-commented'];
+const FIRST_CHOICE: MonitorKind[] = [
+  'pr-opened',
+  'pr-pushed',
+  'pr-merged',
+  'pr-closed',
+  'pr-reviewed',
+  'pr-commented',
+];
 
 /** Radar's scope, as its ?in= writes it: nothing for all of GitHub. */
 const scopeText = (scope: ActivityScope) => (scope.kind === 'all' ? '' : scope.name);

@@ -45,6 +45,7 @@ export const KIND_GROUPS: { title: string; note?: string; kinds: { kind: Monitor
       title: 'Pull requests',
       kinds: [
         { kind: 'pr-opened', label: 'Opened a pull request' },
+        { kind: 'pr-pushed', label: 'Pushed to their pull request' },
         { kind: 'pr-merged', label: 'Merged a pull request' },
         { kind: 'pr-closed', label: 'Closed a pull request without merging' },
         { kind: 'pr-reviewed', label: 'Reviewed a pull request' },
@@ -63,7 +64,6 @@ export const KIND_GROUPS: { title: string; note?: string; kinds: { kind: Monitor
       title: 'Code',
       note: 'Public repositories only, and GitHub can take from minutes to a few hours to show them.',
       kinds: [
-        { kind: 'pushed', label: 'Pushed commits' },
         { kind: 'created-ref', label: 'Created a branch or tag' },
         { kind: 'released', label: 'Published a release' },
       ],
@@ -73,6 +73,7 @@ export const KIND_GROUPS: { title: string; note?: string; kinds: { kind: Monitor
 /** What each kind says in a notification, after the person's login. */
 export const KIND_VERB: Record<MonitorKind, string> = {
   'pr-opened': 'opened',
+  'pr-pushed': 'pushed to',
   'pr-merged': 'merged',
   'pr-closed': 'closed',
   'pr-reviewed': 'reviewed',
@@ -80,7 +81,6 @@ export const KIND_VERB: Record<MonitorKind, string> = {
   'issue-opened': 'opened',
   'issue-closed': 'closed',
   'issue-commented': 'commented on',
-  pushed: 'pushed to',
   'created-ref': 'created',
   released: 'released',
 };
