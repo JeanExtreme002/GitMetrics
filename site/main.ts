@@ -77,6 +77,49 @@ function setUpTabs() {
   });
 }
 
+/**
+ * What's below the top rises into place as it scrolls into view: each part fades in from a little
+ * lower, the parts of a row one after another. Only with scripts, so without them all simply shows,
+ * and not at all for those who prefer less motion.
+ */
+const REVEALED = [
+  'section:not(.hero) h2',
+  '.section-lead',
+  '.highlights > div',
+  '.pulls picture',
+  '.points > div',
+  '.pages-grid > figure',
+  '.privacy-inner > *',
+  '.faq-intro',
+  '.faq-list > details',
+  '.cta-inner > *',
+].join(', ');
+
+function setUpReveal() {
+  if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const parts = [...document.querySelectorAll<HTMLElement>(REVEALED)];
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('revealed');
+        observer.unobserve(entry.target);
+      }
+    },
+    { rootMargin: '0px 0px -8% 0px' },
+  );
+  for (const part of parts) {
+    // One after another within a row: by its place among its revealed siblings, a short beat each.
+    const siblings = [...(part.parentElement?.children ?? [])].filter((child) =>
+      parts.includes(child as HTMLElement),
+    );
+    part.style.setProperty('--reveal-delay', `${Math.min(siblings.indexOf(part), 5) * 80}ms`);
+    part.classList.add('reveal');
+    observer.observe(part);
+  }
+}
+
+setUpReveal();
 setUpCopy();
 setUpTabs();
 setUpMenu();
