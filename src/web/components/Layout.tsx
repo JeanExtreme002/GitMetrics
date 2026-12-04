@@ -915,6 +915,8 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
           <IconSearch size={18} stroke={1.5} />
         ),
         leftSectionWidth: scope ? chipWidth + 20 : undefined,
+        // Mantine lets clicks through the left section by default: the chip's X has to get them.
+        leftSectionPointerEvents: scope ? 'auto' : undefined,
         placeholder: scope
           ? narrow
             ? 'Search…'
