@@ -105,244 +105,41 @@
 }
 
 /*
- * The sign-in screen: the dot grid as a field of stars, in three layers at different depths. The
- * nearest are larger and brighter, the farthest smaller and fainter, and each drifts at its own
- * pace, slowly, so the screen has depth without drawing the eye. Still for those who prefer less
- * motion.
+ * The sign-in screen: a contribution calendar running to a lit horizon, drawn by LoginBackdrop,
+ * over a deep background that darkens toward the edges. The card is frosted glass over it.
  */
 .login-page {
-  --star-near: rgba(0, 0, 0, 0.26);
-  --star-near-halo: rgba(0, 0, 0, 0.09);
-  --star-mid: rgba(0, 0, 0, 0.16);
-  --star-far: rgba(0, 0, 0, 0.05);
-  --star-bright: rgba(0, 0, 0, 0.4);
-  --star-bright-halo: rgba(0, 0, 0, 0.1);
   position: relative;
   isolation: isolate;
   min-height: 100vh;
   overflow: hidden;
+  background: radial-gradient(ellipse 120% 90% at 50% 62%, #f9fafb 0%, #eef0f3 100%);
 }
 
 [data-mantine-color-scheme='dark'] .login-page {
-  --star-near: rgba(255, 255, 255, 0.5);
-  --star-near-halo: rgba(255, 255, 255, 0.18);
-  --star-mid: rgba(255, 255, 255, 0.26);
-  --star-far: rgba(255, 255, 255, 0.055);
-  --star-bright: rgba(240, 246, 252, 0.85);
-  --star-bright-halo: rgba(240, 246, 252, 0.21);
+  background: radial-gradient(ellipse 120% 90% at 50% 62%, #10131a 0%, #07080b 100%);
 }
 
-.login-page::before {
-  content: '';
+.login-backdrop {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background-image:
-    radial-gradient(
-      circle at 37px 81px,
-      var(--star-near) 0.66px,
-      var(--star-near-halo) 1.6px,
-      transparent 2.71px
-    ),
-    radial-gradient(
-      circle at 181px 29px,
-      var(--star-near) 0.56px,
-      var(--star-near-halo) 1.44px,
-      transparent 2.54px
-    ),
-    radial-gradient(
-      circle at 113px 203px,
-      var(--star-near) 0.71px,
-      var(--star-near-halo) 1.69px,
-      transparent 2.79px
-    ),
-    radial-gradient(
-      circle at 229px 147px,
-      var(--star-near) 0.51px,
-      var(--star-near-halo) 1.35px,
-      transparent 2.45px
-    ),
-    radial-gradient(
-      circle at 71px 173px,
-      var(--star-near) 0.61px,
-      var(--star-near-halo) 1.52px,
-      transparent 2.62px
-    ),
-    radial-gradient(
-      circle at 199px 227px,
-      var(--star-near) 0.56px,
-      var(--star-near-halo) 1.44px,
-      transparent 2.54px
-    ),
-    radial-gradient(
-      circle at 149px 11px,
-      var(--star-near) 0.66px,
-      var(--star-near-halo) 1.6px,
-      transparent 2.71px
-    ),
-    radial-gradient(circle at 19px 41px, var(--star-mid) 0.77px, transparent 1.19px),
-    radial-gradient(circle at 97px 13px, var(--star-mid) 0.68px, transparent 1.1px),
-    radial-gradient(circle at 143px 97px, var(--star-mid) 0.85px, transparent 1.27px),
-    radial-gradient(circle at 61px 131px, var(--star-mid) 0.68px, transparent 1.1px),
-    radial-gradient(circle at 167px 163px, var(--star-mid) 0.77px, transparent 1.19px),
-    radial-gradient(circle at 41px 89px, var(--star-mid) 0.77px, transparent 1.19px),
-    radial-gradient(circle at 127px 151px, var(--star-mid) 0.68px, transparent 1.1px),
-    radial-gradient(circle at 7px 113px, var(--star-mid) 0.72px, transparent 1.14px),
-    radial-gradient(circle at 113px 61px, var(--star-mid) 0.68px, transparent 1.1px),
-    radial-gradient(circle, var(--star-far) 0.68px, transparent 0.94px);
-  background-size:
-    251px 251px,
-    251px 251px,
-    251px 251px,
-    251px 251px,
-    251px 251px,
-    251px 251px,
-    251px 251px,
-    173px 173px,
-    173px 173px,
-    173px 173px,
-    173px 173px,
-    173px 173px,
-    173px 173px,
-    173px 173px,
-    173px 173px,
-    173px 173px,
-    22px 22px;
-  /* Fading toward the edges, as if into the distance. */
-  mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, #000 40%, transparent 100%);
-  /* Softened, so they read as distant light rather than dots on a screen. */
-  filter: blur(0.7px);
-  animation: login-drift 240s linear infinite;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
-/* A faint warmth at the center, in the logo's red, and the edges sinking into the dark. */
-[data-mantine-color-scheme='dark'] .login-page::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(ellipse 45% 40% at 50% 45%, rgba(229, 56, 59, 0.05), transparent 70%),
-    radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.35));
-  pointer-events: none;
+.login-card {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(31, 35, 40, 0.08);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
 }
 
-/* Each layer moves by one of its own tiles, the nearest the farthest: they drift at different paces. */
-@keyframes login-drift {
-  to {
-    background-position:
-      251px 251px,
-      251px 251px,
-      251px 251px,
-      251px 251px,
-      251px 251px,
-      251px 251px,
-      251px 251px,
-      173px 173px,
-      173px 173px,
-      173px 173px,
-      173px 173px,
-      173px 173px,
-      173px 173px,
-      173px 173px,
-      173px 173px,
-      173px 173px,
-      22px 22px;
-  }
-}
-
-/*
- * A few brighter stars over the field, each with a soft halo, twinkling: two sets apart, slowly
- * and out of step, as on the landing page.
- */
-.login-twinkle {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, #000 40%, transparent 100%);
-  filter: blur(0.7px);
-  pointer-events: none;
-}
-
-.login-twinkle::before,
-.login-twinkle::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  animation: login-twinkle 5s ease-in-out infinite alternate;
-}
-
-.login-twinkle::before {
-  background-image:
-    radial-gradient(
-      circle at 61px 47px,
-      var(--star-bright) 1.02px,
-      var(--star-bright-halo) 2.04px,
-      transparent 4px
-    ),
-    radial-gradient(
-      circle at 271px 193px,
-      var(--star-bright) 0.85px,
-      var(--star-bright-halo) 1.87px,
-      transparent 3.83px
-    ),
-    radial-gradient(
-      circle at 167px 281px,
-      var(--star-bright) 1.1px,
-      var(--star-bright-halo) 2.12px,
-      transparent 4.08px
-    );
-  background-size:
-    337px 337px,
-    337px 337px,
-    337px 337px;
-}
-
-.login-twinkle::after {
-  background-image:
-    radial-gradient(
-      circle at 211px 59px,
-      var(--star-bright) 0.94px,
-      var(--star-bright-halo) 1.96px,
-      transparent 3.92px
-    ),
-    radial-gradient(
-      circle at 89px 229px,
-      var(--star-bright) 1.02px,
-      var(--star-bright-halo) 2.04px,
-      transparent 4px
-    ),
-    radial-gradient(
-      circle at 307px 331px,
-      var(--star-bright) 0.85px,
-      var(--star-bright-halo) 1.87px,
-      transparent 3.83px
-    );
-  background-size:
-    383px 383px,
-    383px 383px,
-    383px 383px;
-  animation-duration: 7s;
-  animation-delay: -3s;
-}
-
-@keyframes login-twinkle {
-  from {
-    opacity: 0.15;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .login-page::before,
-  .login-twinkle::before,
-  .login-twinkle::after {
-    animation: none;
-  }
+[data-mantine-color-scheme='dark'] .login-card {
+  background: rgba(16, 19, 26, 0.62);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
 }
 
 .user-code {

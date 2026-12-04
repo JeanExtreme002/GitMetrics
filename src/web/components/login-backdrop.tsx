@@ -1,0 +1,216 @@
+import { useComputedColorScheme } from '@mantine/core';
+import { useEffect, useRef } from 'react';
+
+/*
+ * The sign-in screen's backdrop: a contribution calendar laid out as a floor, running to a horizon
+ * lit in the logo's red, under a few stars. A handful of its days light up and fade, as activity
+ * does, and the floor moves slowly toward you. Drawn on a canvas, a frame at a time, and still for
+ * those who prefer less motion.
+ */
+
+/** GitHub's contribution greens, from a quiet day to a busy one. */
+const GREENS = {
+  dark: ['#0e4429', '#006d32', '#26a641', '#39d353'],
+  light: ['#9be9a8', '#40c463', '#30a14e', '#216e39'],
+};
+
+const LOOK = {
+  dark: {
+    day: '255, 255, 255',
+    dayAlpha: 0.09,
+    glow: '229, 56, 59',
+    glowAlpha: 0.32,
+    line: 0.55,
+    stars: true,
+  },
+  light: {
+    day: '31, 35, 40',
+    dayAlpha: 0.12,
+    glow: '229, 56, 59',
+    glowAlpha: 0.16,
+    line: 0.3,
+    stars: false,
+  },
+};
+
+/** How thin, in pixels, a row of days gets before the floor stops: past it, it's the horizon's haze. */
+const THINNEST = 0.7;
+/** The gap between days, as a share of one. */
+const GAP = 0.2;
+/** Days a second the floor comes toward you. */
+const SPEED = 0.6;
+/** The share of days with something on them. */
+const BUSY = 0.09;
+
+/** A steady number in [0, 1) for a day, so it keeps its look as the floor moves. */
+function hash(x: number, y: number, seed = 0) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+export function LoginBackdrop() {
+  const scheme = useComputedColorScheme('dark');
+  const ref = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const look = LOOK[scheme];
+    const greens = GREENS[scheme];
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let frame = 0;
+    let width = 0;
+    let height = 0;
+
+    const resize = () => {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    };
+
+    const draw = (time: number) => {
+      ctx.clearRect(0, 0, width, height);
+      const narrow = width < 640;
+      const cx = width / 2;
+      // How wide the view is: the floor fills the screen's width at its near edge.
+      const focal = Math.max(width * 0.55, height * 0.9);
+      // High over the floor: its days small and many, like a calendar seen from above.
+      const eye = 4;
+      // The horizon as the eye meets it, under the card, where the floor's rows get too thin to
+      // see; the point they run to lies a little above it.
+      const edge = height * (narrow ? 0.8 : 0.74);
+      const horizon = edge - Math.sqrt(focal * eye * THINNEST);
+      const farthest = (focal * eye) / (edge - horizon);
+      const seconds = still ? 0 : time / 1000;
+
+      // The horizon's glow: warm, wide and low, with a thin line of light along it.
+      ctx.save();
+      ctx.translate(cx, edge);
+      ctx.scale(1, 0.2);
+      const radius = Math.max(width, height) * 0.7;
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+      glow.addColorStop(0, `rgba(${look.glow}, ${look.glowAlpha})`);
+      glow.addColorStop(0.2, `rgba(${look.glow}, ${look.glowAlpha * 0.45})`);
+      glow.addColorStop(0.6, `rgba(${look.glow}, ${look.glowAlpha * 0.1})`);
+      glow.addColorStop(1, `rgba(${look.glow}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+      ctx.restore();
+      const line = ctx.createLinearGradient(0, 0, width, 0);
+      line.addColorStop(0, `rgba(${look.day}, 0)`);
+      line.addColorStop(0.5, `rgba(${look.day}, ${look.line})`);
+      line.addColorStop(1, `rgba(${look.day}, 0)`);
+      ctx.fillStyle = line;
+      ctx.fillRect(0, edge - 0.5, width, 1);
+
+      // A few stars over the horizon, each breathing at its own pace.
+      if (look.stars) {
+        const count = Math.round((width * edge) / 9000);
+        for (let i = 0; i < count; i++) {
+          const x = hash(i, 1, 7) * width;
+          const y = hash(i, 2, 7) * edge * 0.94;
+          const size = 0.4 + hash(i, 3, 7) * 0.9;
+          const twinkle = 0.55 + 0.45 * Math.sin(seconds * (0.4 + hash(i, 4, 7)) + hash(i, 5, 7) * 6.28);
+          // Fainter toward the horizon, where the glow is.
+          const alpha = (0.15 + hash(i, 6, 7) * 0.45) * twinkle * (0.35 + 0.65 * (1 - y / edge));
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(x, y, size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // The floor, far to near: each day a square, smaller and fainter with distance.
+      const travelled = seconds * SPEED;
+      const passed = Math.floor(travelled);
+      const step = travelled - passed;
+      const near = (focal * eye) / (height - horizon);
+      const project = (x: number, z: number): [number, number] => [
+        cx + (focal * x) / z,
+        horizon + (focal * eye) / z,
+      ];
+      const rows = Math.ceil(farthest - near);
+      for (let r = rows; r >= 0; r--) {
+        const z0 = near + r - step;
+        const z1 = z0 + 1 - GAP;
+        if (z0 <= 0.05 || z1 > farthest) continue;
+        // Brightest a little below the horizon; into its haze far off, into the dark up close.
+        const below = ((focal * eye) / z0 - (edge - horizon)) / (height - edge);
+        const fog = Math.min(1, below / 0.04) * Math.max(0, 1 - below) ** 1.6;
+        if (fog < 0.01) continue;
+        const day = r + passed;
+        const reach = Math.ceil((cx * z1) / focal) + 1;
+        const quad = (c: number) => {
+          const left = c - 0.5 + GAP / 2;
+          const right = c + 0.5 - GAP / 2;
+          const [ax, ay] = project(left, z0);
+          const [bx] = project(right, z0);
+          const [cx1, cy] = project(right, z1);
+          const [dx] = project(left, z1);
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, ay);
+          ctx.lineTo(cx1, cy);
+          ctx.lineTo(dx, cy);
+          ctx.closePath();
+        };
+        // Quiet days: one shape for the whole row.
+        ctx.beginPath();
+        const busy: number[] = [];
+        for (let c = -reach; c <= reach; c++) {
+          if (hash(c, day) < BUSY) busy.push(c);
+          else quad(c);
+        }
+        ctx.fillStyle = `rgba(${look.day}, ${look.dayAlpha * fog})`;
+        ctx.fill();
+        // Busy days, in their green, rising and falling like activity coming in.
+        for (const c of busy) {
+          const level = Math.min(3, Math.floor((hash(c, day) / BUSY) * 4));
+          const pulse = 0.45 + 0.55 * Math.max(0, Math.sin(seconds * 0.6 + hash(c, day, 3) * 6.28));
+          // Brighter toward the middle, where the eye is.
+          const [sx] = project(c, z0);
+          const side = 1 - Math.min(1, Math.abs(sx - cx) / cx) ** 2 * 0.7;
+          ctx.globalAlpha = Math.min(1, fog * pulse * side * (scheme === 'dark' ? 1 : 0.95));
+          ctx.fillStyle = greens[level] ?? greens[0]!;
+          ctx.beginPath();
+          quad(c);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+    };
+
+    const loop = (time: number) => {
+      draw(time);
+      frame = requestAnimationFrame(loop);
+    };
+    const start = () => {
+      cancelAnimationFrame(frame);
+      if (still) draw(0);
+      else frame = requestAnimationFrame(loop);
+    };
+    // Nothing drawn while the tab is hidden.
+    const visibility = () => (document.hidden ? cancelAnimationFrame(frame) : start());
+
+    resize();
+    start();
+    const observer = new ResizeObserver(() => {
+      resize();
+      if (still) draw(0);
+    });
+    observer.observe(canvas);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [scheme]);
+
+  return <canvas ref={ref} className="login-backdrop" aria-hidden />;
+}

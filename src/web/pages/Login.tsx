@@ -22,6 +22,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router';
 import type { DevicePoll, DeviceStart } from '../../shared/types';
+import { LoginBackdrop } from '../components/login-backdrop';
 import { Logo } from '../components/ui';
 import { post } from '../lib/api';
 import { useAuth } from '../lib/queries';
@@ -148,8 +149,7 @@ export function Login() {
 
   return (
     <Center className="login-page" p="md">
-      {/* A few brighter stars, twinkling over the field. */}
-      <div className="login-twinkle" aria-hidden />
+      <LoginBackdrop />
       <Box w="100%" maw={420}>
         <Stack align="center" gap={6} mb="xl" ta="center">
           <Logo size={52} />
@@ -159,7 +159,7 @@ export function Login() {
           <Text c="dimmed">Everything about your repositories, in one calm place.</Text>
         </Stack>
 
-        <Paper p="xl" shadow="sm">
+        <Paper p="xl" shadow="sm" className="login-card">
           {flow ? (
             <DeviceCode flow={flow} onCancel={() => setFlow(null)} />
           ) : (
