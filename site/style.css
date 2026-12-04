@@ -269,7 +269,7 @@ img {
     173px 173px,
     22px 22px;
   mask-image: radial-gradient(ellipse 70% 85% at 50% 30%, #000 30%, transparent 75%);
-  animation: stars-drift 240s linear infinite;
+  animation: stars-drift 70s linear infinite;
   /* Softened, so they read as distant light rather than dots on a screen. */
   filter: blur(0.7px);
   pointer-events: none;
@@ -1523,6 +1523,20 @@ code {
   .install .button {
     display: none;
   }
+}
+
+/* Parts below the top, rising into place as they scroll into view (see setUpReveal in main.ts). */
+.reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition:
+    opacity 700ms ease var(--reveal-delay, 0ms),
+    transform 800ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--reveal-delay, 0ms);
+}
+
+.reveal.revealed {
+  opacity: 1;
+  transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

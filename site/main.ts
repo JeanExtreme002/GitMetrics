@@ -77,6 +77,92 @@ function setUpTabs() {
   });
 }
 
+/**
+ * What's below the top rises into place as it scrolls into view: each part fades in from a little
+ * lower, the parts of a row one after another. Only with scripts, so without them all simply shows,
+ * and not at all for those who prefer less motion.
+ */
+const REVEALED = [
+  'section:not(.hero) h2',
+  '.section-lead',
+  '.highlights > div',
+  '.pulls picture',
+  '.points > div',
+  '.pages-grid > figure',
+  '.privacy-inner > *',
+  '.faq-intro',
+  '.faq-list > details',
+  '.cta-inner > *',
+].join(', ');
+
+function setUpReveal() {
+  if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const parts = [...document.querySelectorAll<HTMLElement>(REVEALED)];
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('revealed');
+        observer.unobserve(entry.target);
+      }
+    },
+    { rootMargin: '0px 0px -8% 0px' },
+  );
+  for (const part of parts) {
+    // One after another within a row: by its place among its revealed siblings, a short beat each.
+    const siblings = [...(part.parentElement?.children ?? [])].filter((child) =>
+      parts.includes(child as HTMLElement),
+    );
+    part.style.setProperty('--reveal-delay', `${Math.min(siblings.indexOf(part), 5) * 80}ms`);
+    part.classList.add('reveal');
+    observer.observe(part);
+  }
+}
+
+/**
+ * The stars lag a little behind the page as it scrolls, as far things do: each sky moves by a
+ * fraction of how far its section has scrolled since it came into view (the top one, since the page
+ * opened), so it sits where it always did until then. Subtle, and not at all for those who prefer
+ * less motion.
+ */
+const STARS_LAG = 0.3;
+
+function setUpStarDepth() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const skies = [...document.querySelectorAll<HTMLElement>('.dots')];
+  if (!skies.length) return;
+  // Where each section's top is, on the page, when its sky starts to move: where it first shows.
+  const start = (sky: HTMLElement) => {
+    const top = sky.parentElement!.getBoundingClientRect().top + window.scrollY;
+    return Math.min(top, Math.max(0, top - window.innerHeight));
+  };
+  let starts = skies.map(start);
+  let queued = false;
+  const place = () => {
+    queued = false;
+    skies.forEach((sky, index) => {
+      const section = sky.parentElement!.getBoundingClientRect();
+      // Off the screen, nothing to move.
+      if (section.bottom < 0 || section.top > window.innerHeight) return;
+      const offset = Math.max(0, window.scrollY - starts[index]!) * STARS_LAG;
+      sky.style.translate = `0 ${offset.toFixed(1)}px`;
+    });
+  };
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(place);
+  };
+  window.addEventListener('scroll', queue, { passive: true });
+  window.addEventListener('resize', () => {
+    starts = skies.map(start);
+    queue();
+  });
+  place();
+}
+
+setUpStarDepth();
+setUpReveal();
 setUpCopy();
 setUpTabs();
 setUpMenu();
