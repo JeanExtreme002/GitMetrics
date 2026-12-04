@@ -22,6 +22,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router';
 import type { DevicePoll, DeviceStart } from '../../shared/types';
+import { LoginBackdrop } from '../components/login-backdrop';
 import { Logo } from '../components/ui';
 import { post } from '../lib/api';
 import { useAuth } from '../lib/queries';
@@ -75,6 +76,8 @@ export function Login() {
   const [flow, setFlow] = useState<DeviceStart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'device' | 'gh' | 'token' | null>(null);
+  // What the horizon keeps under.
+  const content = useRef<HTMLDivElement>(null);
   const [showToken, setShowToken] = useState(false);
   const [token, setToken] = useState('');
   const timer = useRef<number | undefined>(undefined);
@@ -148,9 +151,8 @@ export function Login() {
 
   return (
     <Center className="login-page" p="md">
-      {/* A few brighter stars, twinkling over the field. */}
-      <div className="login-twinkle" aria-hidden />
-      <Box w="100%" maw={420}>
+      <LoginBackdrop above={content} />
+      <Box w="100%" maw={420} ref={content}>
         <Stack align="center" gap={6} mb="xl" ta="center">
           <Logo size={52} />
           <Title order={1} fz={28} mt="sm">
@@ -159,7 +161,7 @@ export function Login() {
           <Text c="dimmed">Everything about your repositories, in one calm place.</Text>
         </Stack>
 
-        <Paper p="xl" shadow="sm">
+        <Paper p="xl" shadow="sm" className="login-card">
           {flow ? (
             <DeviceCode flow={flow} onCancel={() => setFlow(null)} />
           ) : (
