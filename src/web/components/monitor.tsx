@@ -17,6 +17,7 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import {
+  IconArrowLeft,
   IconBell,
   IconBellCheck,
   IconBellPlus,
@@ -26,7 +27,7 @@ import {
 } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import type { ActivityScope, MonitorKind, MonitorNotification } from '../../shared/types';
+import type { ActivityScope, MonitorKind, MonitorNotification, Watched } from '../../shared/types';
 import { relative } from '../lib/format';
 import { KIND_GROUPS, KIND_VERB, useMonitor, useMonitorActions } from '../lib/monitor';
 import { useOwners } from '../lib/queries';
@@ -236,14 +237,21 @@ function PlaceIcon({ place }: { place: Place }) {
   );
 }
 
-/** The bell in the top bar: how many are new, and the latest, a click away. */
+/**
+ * The bell in the top bar: how many are new, and the latest, a click away; and who you monitor, so
+ * someone no longer needed can be let go of rather than forgotten.
+ */
 export function MonitorBell() {
   const { data } = useMonitor();
   const { read, clear } = useMonitorActions();
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<'notifications' | 'people'>('notifications');
   const unread = data?.unread ?? 0;
+  const watched = data?.watched ?? [];
   const close = () => {
     setOpen(false);
+    // Back to what's new next time, once the box has gone.
+    setTimeout(() => setView('notifications'), 200);
     // Seen once the list closes, so what's new stays marked while it's open.
     if (unread) read.mutate();
   };
@@ -273,46 +281,123 @@ export function MonitorBell() {
         </Indicator>
       </Popover.Target>
       <Popover.Dropdown p={0}>
-        <Group justify="space-between" px="md" py={10}>
-          <Text size="sm" fw={600}>
-            Notifications
-          </Text>
-          {!!data?.notifications.length && (
-            <UnstyledButton className="group-action" onClick={() => clear.mutate()}>
-              Clear
-            </UnstyledButton>
-          )}
-        </Group>
-        {data?.notifications.length ? (
-          <ScrollArea.Autosize
-            mah={380}
-            type="scroll"
-            scrollbars="y"
-            classNames={{ content: 'monitor-scroll' }}
-          >
-            <Box className="monitor-list">
-              {data.notifications.map((n) => (
-                <NotificationRow key={n.id} notification={n} onOpen={close} />
-              ))}
-            </Box>
-          </ScrollArea.Autosize>
-        ) : (
-          <Text size="sm" c="dimmed" px="md" pb="md">
-            {data?.watched.length ? (
-              'Nothing new yet. You’ll be told here when someone you monitor does something.'
+        {view === 'people' ? (
+          <>
+            <Group gap={8} px="md" py={10} wrap="nowrap">
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="sm"
+                aria-label="Back to notifications"
+                onClick={() => setView('notifications')}
+              >
+                <IconArrowLeft size={16} />
+              </ActionIcon>
+              <Text size="sm" fw={600}>
+                Monitoring
+              </Text>
+            </Group>
+            {watched.length ? (
+              <ScrollArea.Autosize
+                mah={380}
+                type="scroll"
+                scrollbars="y"
+                classNames={{ content: 'monitor-scroll' }}
+              >
+                <Box className="monitor-list">
+                  {watched.map((w) => (
+                    <WatchedRow key={w.login} person={w} onOpen={close} />
+                  ))}
+                </Box>
+              </ScrollArea.Autosize>
             ) : (
-              <>
-                Monitor someone from{' '}
-                <Anchor component={Link} to="/radar" size="sm" onClick={close}>
-                  Radar
-                </Anchor>{' '}
-                to be told here what they do.
-              </>
+              <Text size="sm" c="dimmed" px="md" pb="md">
+                You don’t monitor anyone now.
+              </Text>
             )}
-          </Text>
+          </>
+        ) : (
+          <>
+            <Group justify="space-between" px="md" py={10} wrap="nowrap">
+              <Text size="sm" fw={600}>
+                Notifications
+              </Text>
+              <Group gap="md" wrap="nowrap">
+                {!!watched.length && (
+                  <UnstyledButton className="group-action" onClick={() => setView('people')}>
+                    Monitoring ({watched.length})
+                  </UnstyledButton>
+                )}
+                {!!data?.notifications.length && (
+                  <UnstyledButton className="group-action" onClick={() => clear.mutate()}>
+                    Clear
+                  </UnstyledButton>
+                )}
+              </Group>
+            </Group>
+            {data?.notifications.length ? (
+              <ScrollArea.Autosize
+                mah={380}
+                type="scroll"
+                scrollbars="y"
+                classNames={{ content: 'monitor-scroll' }}
+              >
+                <Box className="monitor-list">
+                  {data.notifications.map((n) => (
+                    <NotificationRow key={n.id} notification={n} onOpen={close} />
+                  ))}
+                </Box>
+              </ScrollArea.Autosize>
+            ) : (
+              <Text size="sm" c="dimmed" px="md" pb="md">
+                {watched.length ? (
+                  'Nothing new yet. You’ll be told here when someone you monitor does something.'
+                ) : (
+                  <>
+                    Monitor someone from{' '}
+                    <Anchor component={Link} to="/radar" size="sm" onClick={close}>
+                      Radar
+                    </Anchor>{' '}
+                    to be told here what they do.
+                  </>
+                )}
+              </Text>
+            )}
+          </>
         )}
       </Popover.Dropdown>
     </Popover>
+  );
+}
+
+/** Someone you monitor: who and where; their page a click away, and a way to stop. */
+function WatchedRow({ person, onOpen }: { person: Watched; onOpen: () => void }) {
+  const { unwatch } = useMonitorActions();
+  const where = person.scope.kind === 'all' ? 'All of GitHub' : person.scope.name;
+  return (
+    <Group gap={10} wrap="nowrap" px="md" py={8} className="monitor-row">
+      <UnstyledButton component={Link} to={`/a/${person.login}`} onClick={onOpen} miw={0} style={{ flex: 1 }}>
+        <Group gap={10} wrap="nowrap">
+          <Avatar src={person.avatarUrl} size={24} radius="xl" />
+          <Box miw={0}>
+            <Text size="sm" fw={600} truncate>
+              {person.login}
+            </Text>
+            <Text size="xs" c="dimmed" truncate>
+              {where}
+            </Text>
+          </Box>
+        </Group>
+      </UnstyledButton>
+      <UnstyledButton
+        className="group-action"
+        onClick={() => unwatch.mutate(person.login)}
+        disabled={unwatch.isPending}
+        aria-label={`Stop monitoring ${person.login}`}
+      >
+        Stop
+      </UnstyledButton>
+    </Group>
   );
 }
 
