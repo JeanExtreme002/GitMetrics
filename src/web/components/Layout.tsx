@@ -22,7 +22,7 @@ import {
   useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core';
-import { useDebouncedValue, useDisclosure, useLocalStorage } from '@mantine/hooks';
+import { useDebouncedValue, useDisclosure, useElementSize, useLocalStorage } from '@mantine/hooks';
 import { Spotlight, spotlight, type SpotlightActionData } from '@mantine/spotlight';
 import {
   IconArrowLeft,
@@ -77,6 +77,7 @@ import {
 import { parseAccountQuery } from '../lib/accounts';
 import { parsePullQuery } from '../lib/pulls';
 import type { OverviewResponse, SearchResponse, SecurityResponse, UpdateInfo } from '../../shared/types';
+import { ScopeChip, scopePlaceholder, useScopedActions, type SearchScope } from './search-scope';
 import { MonitorBell } from './monitor';
 import { PinButton, repoPath } from './repo';
 import { Logo } from './ui';
@@ -585,14 +586,21 @@ function AccountFooter({ onNavigate }: { onNavigate: () => void }) {
 const IS_MAC =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-function SearchButton() {
+function SearchButton({ scope, onClear }: { scope: SearchScope | null; onClear: () => void }) {
   return (
-    <UnstyledButton onClick={() => spotlight.open()} className="search-button">
+    <UnstyledButton
+      // The chip's X clears the scope without opening the search.
+      onClick={(event) => {
+        if (!(event.target as HTMLElement).closest('[data-scope-clear]')) spotlight.open();
+      }}
+      className="search-button"
+    >
       <Group gap="xs" wrap="nowrap">
-        <IconSearch size={16} stroke={1.6} />
+        <IconSearch size={16} stroke={1.6} style={{ flex: 'none' }} />
+        {scope && <ScopeChip scope={scope} onClear={onClear} />}
         {/* What the search finds: repositories, accounts and pull requests, by name or by link. */}
         <Text size="sm" c="dimmed" truncate style={{ flex: 1 }}>
-          Search repositories, accounts and PRs
+          {scope ? scopePlaceholder(scope) : 'Search repositories, accounts and PRs'}
         </Text>
         <Kbd size="xs">{IS_MAC ? '⌘ K' : 'Ctrl K'}</Kbd>
       </Group>
@@ -699,10 +707,16 @@ const stars = (count: number) => (
   </Group>
 );
 
-function RepoSpotlight() {
+/** A repository's pages, as its sidebar lists them, for the search scoped to it. */
+const REPO_PAGES = REPO_SECTIONS.flatMap((section) => section.items);
+
+function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear: () => void }) {
   const { data } = useRepos();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
+  const scoped = useScopedActions(scope, query, navigate, stars, REPO_PAGES);
+  // The chip's width, so the typed text starts after it.
+  const { ref: chipRef, width: chipWidth } = useElementSize();
   const text = parseRepoQuery(query);
   const [debounced] = useDebouncedValue(text, 300);
   // A pull request opens its own page, before anything else, with no search.
@@ -874,16 +888,38 @@ function RepoSpotlight() {
 
   return (
     <Spotlight
-      actions={actions}
+      actions={scope ? scoped.actions : actions}
       filter={(_query, list) => list}
       query={query}
       onQueryChange={setQuery}
-      nothingFound={searching ? 'Searching GitHub…' : 'No repository or account matches your search'}
+      nothingFound={
+        scope
+          ? scoped.searching
+            ? 'Searching GitHub…'
+            : 'Nothing here matches your search'
+          : searching
+            ? 'Searching GitHub…'
+            : 'No repository or account matches your search'
+      }
       highlightQuery
       shortcut={['mod + K', '/']}
       searchProps={{
-        leftSection: <IconSearch size={18} stroke={1.5} />,
-        placeholder: 'Jump to a repository or account, search GitHub, or paste a link…',
+        leftSection: scope ? (
+          <Group gap={8} wrap="nowrap" ref={chipRef} pl={12}>
+            <IconSearch size={18} stroke={1.5} style={{ flex: 'none' }} />
+            <ScopeChip scope={scope} onClear={onClear} />
+          </Group>
+        ) : (
+          <IconSearch size={18} stroke={1.5} />
+        ),
+        leftSectionWidth: scope ? chipWidth + 20 : undefined,
+        placeholder: scope
+          ? scopePlaceholder(scope)
+          : 'Jump to a repository or account, search GitHub, or paste a link…',
+        // As on GitHub: Backspace in an empty search lets go of the scope.
+        onKeyDown: (event) => {
+          if (scope && event.key === 'Backspace' && !query) onClear();
+        },
       }}
     />
   );
@@ -921,6 +957,34 @@ export function Layout() {
       : `/repositories?owner=${encodeURIComponent(ownerLogin)}`;
   const location = useLocation();
 
+  // The search scoped to the repository or account being looked at, until its chip is cleared;
+  // the next repository or account scopes it again, as on GitHub.
+  const scopeKey = repoMatch
+    ? `r:${repoMatch.params.owner}/${repoMatch.params.repo}`.toLowerCase()
+    : accountMatch
+      ? `a:${accountMatch.params.login}`.toLowerCase()
+      : null;
+  const [unscoped, setUnscoped] = useState<string | null>(null);
+  useEffect(() => setUnscoped(null), [scopeKey]);
+  const avatar = (who: string, url?: string) => url ?? `https://github.com/${who}.png?size=40`;
+  const searchScope: SearchScope | null =
+    !scopeKey || unscoped === scopeKey
+      ? null
+      : repoMatch
+        ? {
+            kind: 'repo',
+            owner: repoOwner.data?.login ?? repoMatch.params.owner ?? '',
+            name: repoMatch.params.repo ?? '',
+            avatarUrl: avatar(repoMatch.params.owner ?? '', repoOwner.data?.avatarUrl),
+          }
+        : {
+            kind: 'account',
+            login: account.data?.login ?? accountMatch?.params.login ?? '',
+            organization: kind === 'organization',
+            avatarUrl: avatar(accountMatch?.params.login ?? '', account.data?.avatarUrl),
+          };
+  const clearScope = () => setUnscoped(scopeKey);
+
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [location.pathname]);
@@ -948,7 +1012,7 @@ export function Layout() {
           </Group>
           {/* The bell hangs beside the search, so the search stays centered. */}
           <Box pos="relative" visibleFrom="sm">
-            <SearchButton />
+            <SearchButton scope={searchScope} onClear={clearScope} />
             <Box pos="absolute" left="calc(100% + 6px)" top={0}>
               <MonitorBell />
             </Box>
@@ -1026,7 +1090,7 @@ export function Layout() {
           <Outlet />
         </Box>
       </AppShell.Main>
-      <RepoSpotlight />
+      <RepoSpotlight scope={searchScope} onClear={clearScope} />
       <UpdatePopup />
     </AppShell>
   );
