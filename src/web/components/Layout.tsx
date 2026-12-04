@@ -723,11 +723,13 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
   const [debounced] = useDebouncedValue(text, 300);
   // A pull request opens its own page, before anything else, with no search.
   const pull = parsePullQuery(query);
-  const searchable = !pull && debounced.length >= 2 && debounced.length <= 100 && SEARCHABLE.test(debounced);
+  // Within a scope, only its own searches run: these would cost GitHub searches for nothing shown.
+  const searchable =
+    !scope && !pull && debounced.length >= 2 && debounced.length <= 100 && SEARCHABLE.test(debounced);
 
   // Accounts: yours that match, then GitHub's, in their own group below everything else. Their
   // search is a request of its own, so it never slows or breaks the repository search.
-  const account = pull ? null : parseAccountQuery(query);
+  const account = pull || scope ? null : parseAccountQuery(query);
   const [accountTerm] = useDebouncedValue(account?.login ?? '', 300);
   const accountSearch = useAccountSearch(
     accountTerm,

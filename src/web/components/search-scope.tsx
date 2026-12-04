@@ -187,7 +187,8 @@ export function useScopedActions(
     const number = NUMBER.exec(text)?.[1];
     if (number) {
       found.push({
-        id: `pull:${number}`,
+        // Apart from the search's own results, which may hold the same pull request.
+        id: `number:${number}`,
         label: `#${number}`,
         description: 'Open this pull request',
         leftSection: icon(IconGitPullRequest),
