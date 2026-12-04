@@ -285,6 +285,20 @@ export interface SearchResponse {
   repos: RepoSummary[];
 }
 
+/** A pull request or an issue found in one repository, for the search scoped to it. */
+export interface IssueHit {
+  number: number;
+  title: string;
+  kind: 'pull' | 'issue';
+  state: 'open' | 'closed' | 'merged';
+  url: string;
+  author: string | null;
+}
+
+export interface IssueSearchResponse {
+  items: IssueHit[];
+}
+
 export interface RepoDetails extends RepoSummary {
   defaultBranch: string;
   license: string | null;

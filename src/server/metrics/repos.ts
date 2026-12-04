@@ -1,4 +1,4 @@
-import type { OverviewResponse, RepoDetails, RepoSummary } from '../../shared/types.js';
+import type { IssueHit, OverviewResponse, RepoDetails, RepoSummary } from '../../shared/types.js';
 import { type GitHubClient, optional } from '../github.js';
 import { mapLimit } from '../util.js';
 
@@ -111,16 +111,50 @@ const SEARCH_RESULTS = 6;
 
 /**
  * Finds repositories anywhere on GitHub, best match first, for the quick search. Typing
- * owner/name searches that owner's repositories by name, so the exact repository comes up.
+ * owner/name searches that owner's repositories by name, so the exact repository comes up; and
+ * the search scoped to an account searches only that account's.
  */
-export async function searchRepos(gh: GitHubClient, text: string): Promise<RepoSummary[]> {
+export async function searchRepos(gh: GitHubClient, text: string, scope?: string): Promise<RepoSummary[]> {
   const [owner, name] = text.split('/');
-  const q = name !== undefined && owner ? `${name} in:name user:${owner}` : `${text} in:name`;
+  const q = scope
+    ? `${text} in:name user:${scope}`
+    : name !== undefined && owner
+      ? `${name} in:name user:${owner}`
+      : `${text} in:name`;
   const { items } = await gh.get<{ items: RawRepo[] }>('/search/repositories', {
     q,
     per_page: SEARCH_RESULTS,
   });
   return items.map(toSummary);
+}
+
+interface RawIssueHit {
+  number: number;
+  title: string;
+  state: 'open' | 'closed';
+  html_url: string;
+  user: { login: string } | null;
+  pull_request?: { merged_at: string | null };
+}
+
+/** What a search of a repository's issues and pull requests found, as the quick search shows it. */
+export const buildIssueHits = (items: RawIssueHit[]): IssueHit[] =>
+  items.map((item) => ({
+    number: item.number,
+    title: item.title,
+    kind: item.pull_request ? 'pull' : 'issue',
+    state: item.pull_request?.merged_at ? 'merged' : item.state,
+    url: item.html_url,
+    author: item.user?.login ?? null,
+  }));
+
+/** Pull requests and issues of one repository whose title has the words, for its scoped search. */
+export async function searchIssues(gh: GitHubClient, repo: string, text: string): Promise<IssueHit[]> {
+  const { items } = await gh.get<{ items: RawIssueHit[] }>('/search/issues', {
+    q: `repo:${repo} ${text} in:title`,
+    per_page: 8,
+  });
+  return buildIssueHits(items);
 }
 
 export const getRepo = (gh: GitHubClient, owner: string, repo: string) =>

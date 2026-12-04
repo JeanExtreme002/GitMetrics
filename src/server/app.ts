@@ -12,6 +12,7 @@ import type {
   RepoBaseline,
   ReposResponse,
   SearchResponse,
+  IssueSearchResponse,
   UpdateInfo,
 } from '../shared/types.js';
 import { MONITOR_KINDS } from '../shared/types.js';
@@ -52,7 +53,7 @@ import { getFiles } from './metrics/files.js';
 import { getIssues, getMonthlyCounts, getPulls, windowMonths } from './metrics/pulls.js';
 import { getDeployments, getReleases } from './metrics/releases.js';
 import { getActivityRanking, getTrafficRanking } from './metrics/rankings.js';
-import { getOverview, getRepo, listRepos, searchRepos } from './metrics/repos.js';
+import { getOverview, getRepo, listRepos, searchIssues, searchRepos } from './metrics/repos.js';
 import { ACCOUNT, SEARCH_TEXT, getBaseline, getMyPulls } from './metrics/mine.js';
 import { getPullChurn } from './metrics/churn.js';
 import { getPull } from './metrics/pull.js';
@@ -375,16 +376,42 @@ export function createApp(options: AppOptions = {}) {
     return c.json(pull);
   });
 
-  // Repositories anywhere on GitHub, for opening one that is not in your own list.
+  // Repositories anywhere on GitHub, for opening one that is not in your own list; or only one
+  // account's, for the search scoped to it.
   app.get('/api/search/repos', async (c) => {
     const text = (c.req.query('q') ?? '').trim();
-    if (text.length > 100 || !SEARCH.test(text)) {
+    const owner = c.req.query('owner');
+    if (
+      text.length > 100 ||
+      !SEARCH.test(text) ||
+      (owner !== undefined && (!ACCOUNT.test(owner) || text.includes('/')))
+    ) {
       return c.json({ error: 'Invalid search.', status: 400 }, 400);
     }
-    const repos = await memory.wrap(`${config.auth!.login}:search:${text.toLowerCase()}`, 10 * MINUTE, () =>
-      searchRepos(github()!, text),
-    );
+    const key = `${config.auth!.login}:search:${owner?.toLowerCase() ?? ''}:${text.toLowerCase()}`;
+    const repos = await memory.wrap(key, 10 * MINUTE, () => searchRepos(github()!, text, owner));
     return c.json({ repos } satisfies SearchResponse);
+  });
+
+  // Pull requests and issues of one repository by their title, for the search scoped to it.
+  app.get('/api/search/issues', async (c) => {
+    const text = (c.req.query('q') ?? '').trim();
+    const [owner, name, extra] = (c.req.query('repo') ?? '').split('/');
+    if (
+      !owner ||
+      !name ||
+      extra !== undefined ||
+      !ACCOUNT.test(owner) ||
+      !NAME.test(name) ||
+      text.length > 100 ||
+      !SEARCH_TEXT.test(text)
+    ) {
+      return c.json({ error: 'Invalid search.', status: 400 }, 400);
+    }
+    const repo = `${owner}/${name}`;
+    const key = `${config.auth!.login}:search-issues:${repo.toLowerCase()}:${text.toLowerCase()}`;
+    const items = await memory.wrap(key, 5 * MINUTE, () => searchIssues(github()!, repo, text));
+    return c.json({ items } satisfies IssueSearchResponse);
   });
 
   // Accounts ------------------------------------------------------------------

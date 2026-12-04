@@ -506,6 +506,55 @@ describe('repository pages, end to end', () => {
     return { ...github, send, page };
   }
 
+  it("the search scoped to an account searches only that account's repositories", async () => {
+    const { send, urls } = await signedIn({ '/search/repositories': () => json({ items: [REPO] }) });
+    const res = await send('/api/search/repos?owner=octo&q=ap');
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { repos: { fullName: string }[] }).repos.map((r) => r.fullName)).toEqual([
+      'octo/app',
+    ]);
+    expect(urls.find((u) => u.pathname === '/search/repositories')?.searchParams.get('q')).toBe(
+      'ap in:name user:octo',
+    );
+    expect((await send('/api/search/repos?owner=-bad-&q=ap')).status).toBe(400);
+    expect((await send('/api/search/repos?owner=octo&q=other/ap')).status).toBe(400);
+  });
+
+  it('the search scoped to a repository finds its pull requests and issues by title', async () => {
+    const hit = (number: number, extra: Record<string, unknown>) => ({
+      number,
+      title: `Fix the crash ${number}`,
+      state: 'closed',
+      html_url: `https://github.com/octo/app/issues/${number}`,
+      user: { login: 'ana' },
+      ...extra,
+    });
+    const { send, urls } = await signedIn({
+      '/search/issues': () =>
+        json({
+          items: [
+            hit(1, { pull_request: { merged_at: isoDaysAgo(1) } }),
+            hit(2, { pull_request: { merged_at: null }, state: 'open' }),
+            hit(3, {}),
+          ],
+        }),
+    });
+    const res = await send('/api/search/issues?repo=octo/app&q=crash');
+    expect(res.status).toBe(200);
+    const { items } = (await res.json()) as { items: { number: number; kind: string; state: string }[] };
+    expect(items.map((i) => [i.number, i.kind, i.state])).toEqual([
+      [1, 'pull', 'merged'],
+      [2, 'pull', 'open'],
+      [3, 'issue', 'closed'],
+    ]);
+    expect(urls.find((u) => u.pathname === '/search/issues')?.searchParams.get('q')).toBe(
+      'repo:octo/app crash in:title',
+    );
+    expect((await send('/api/search/issues?repo=octo&q=crash')).status).toBe(400);
+    expect((await send('/api/search/issues?repo=octo/app/x&q=crash')).status).toBe(400);
+    expect((await send('/api/search/issues?repo=octo/app&q=a%22b')).status).toBe(400);
+  });
+
   it('the people in your organizations, each once, with where you know them from, and not you', async () => {
     const member = (login: string) => ({ login, avatar_url: `https://avatars/${login}` });
     const { send, calls } = await signedIn({
