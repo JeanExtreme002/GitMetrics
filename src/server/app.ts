@@ -4,6 +4,7 @@ import { Hono, type Context } from 'hono';
 import type {
   LaunchStatus,
   ActivityScope,
+  MonitorKind,
   AuthStatus,
   KnownPerson,
   PeopleResponse,
@@ -13,6 +14,7 @@ import type {
   SearchResponse,
   UpdateInfo,
 } from '../shared/types.js';
+import { MONITOR_KINDS } from '../shared/types.js';
 import { DeviceFlow, clientId, readGhToken, validateToken } from './auth.js';
 import { CollectionStore, TrafficCollector } from './collect.js';
 import { GitHubClient, GitHubError } from './github.js';
@@ -66,6 +68,7 @@ import {
   type LaunchEnvironment,
 } from './launch.js';
 import { mapLimit } from './util.js';
+import { MonitorStore, checkMonitored } from './monitor.js';
 
 const MINUTE = 60_000;
 const TABS = new Set<string>(['all', 'authored', 'assigned', 'involved', 'review', 'owned']);
@@ -90,6 +93,8 @@ export interface AppOptions {
    * so a GitMetrics left open for days collects every day even with nobody on the page.
    */
   collectEvery?: number;
+  /** How often the people you monitor are checked, in milliseconds; off when not given, as in tests. */
+  monitorEvery?: number;
   /** What the CLI found out about updates when it started. */
   update?: UpdateInfo;
   /** How to start this GitMetrics again, for a shortcut and the start with the computer. */
@@ -132,6 +137,21 @@ export function createApp(options: AppOptions = {}) {
     setTimeout(collect, 0).unref();
     setInterval(collect, options.collectEvery).unref();
   }
+
+  // Monitoring: the people you watch, checked on a clock; one check at a time. Each account keeps
+  // its own, and a check writes to the account it began for, even if another signs in meanwhile.
+  const monitorFor = (viewer: string) => new MonitorStore(config.dir, viewer);
+  let checking: Promise<void> | null = null;
+  const checkMonitor = () => {
+    const gh = github();
+    const viewer = config.auth?.login;
+    if (!gh || !viewer || checking) return checking;
+    checking = checkMonitored(gh, monitorFor(viewer))
+      .catch(() => {})
+      .finally(() => (checking = null));
+    return checking;
+  };
+  if (options.monitorEvery) setInterval(checkMonitor, options.monitorEvery).unref();
 
   const signIn = async (token: string, source: 'device' | 'token' | 'gh') => {
     const { viewer, scopes } = await validateToken(token, fetchImpl);
@@ -795,6 +815,48 @@ export function createApp(options: AppOptions = {}) {
     }
     return c.json({ ok: true });
   });
+  // Monitoring ----------------------------------------------------------------
+
+  // Behind sign-in, like everything here: the signed-in account's own.
+  const monitorOf = () => monitorFor(config.auth!.login);
+  app.get('/api/monitor', (c) => c.json(monitorOf().view()));
+  // Starts monitoring someone, or changes what for; with no kinds, stops.
+  app.put('/api/monitor/:login', async (c) => {
+    const login = c.req.param('login');
+    const body: unknown = await c.req.json().catch(() => null);
+    const { kinds, in: where, avatarUrl } = (body ?? {}) as Record<string, unknown>;
+    const scope = activityScope(typeof where === 'string' ? where : undefined);
+    const isKind = (k: unknown): k is MonitorKind => (MONITOR_KINDS as readonly unknown[]).includes(k);
+    if (
+      !ACCOUNT.test(login) ||
+      !scope ||
+      !Array.isArray(kinds) ||
+      !kinds.every(isKind) ||
+      typeof avatarUrl !== 'string' ||
+      !/^https:\/\//.test(avatarUrl)
+    ) {
+      return c.json({ error: 'Invalid monitoring.', status: 400 }, 400);
+    }
+    const monitor = monitorOf();
+    monitor.watch({ login, avatarUrl, scope, kinds: [...new Set(kinds)] });
+    return c.json(monitor.view());
+  });
+  app.delete('/api/monitor/:login', (c) => {
+    const monitor = monitorOf();
+    monitor.unwatch(c.req.param('login'));
+    return c.json(monitor.view());
+  });
+  app.post('/api/monitor/read', (c) => {
+    const monitor = monitorOf();
+    monitor.markRead();
+    return c.json(monitor.view());
+  });
+  app.post('/api/monitor/clear', (c) => {
+    const monitor = monitorOf();
+    monitor.clear();
+    return c.json(monitor.view());
+  });
+
   // Ends GitMetrics, once its answer is on its way: running in the background, it has no Ctrl+C.
   app.post('/api/quit', (c) => {
     if (!options.quit) return c.json({ error: 'Not available.', status: 400 }, 400);

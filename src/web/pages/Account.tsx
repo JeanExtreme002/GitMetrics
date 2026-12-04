@@ -10,6 +10,7 @@ import {
   Group,
   SimpleGrid,
   Skeleton,
+  Stack,
   Text,
   Title,
   Tooltip,
@@ -35,6 +36,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import type { AccountResponse, AccountTotals } from '../../shared/types';
+import { MonitorButton } from '../components/monitor';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { RepoCard, repoPath } from '../components/repo';
 import { EmptyState, ErrorState, MiniStat, PageSkeleton, RefreshButton } from '../components/ui';
@@ -425,8 +427,8 @@ export function Account() {
 
   return (
     <>
-      {/* Who it is on the left, its numbers and actions on the right, as on the home page. */}
-      <Group justify="space-between" align="center" gap="xl">
+      {/* Who it is on the left, its numbers and actions on the right, as on the home page; under the name when narrow. */}
+      <Group justify="space-between" align="center" gap="xl" className="account-head">
         <Group gap="lg" wrap="nowrap" align="center" miw={0} style={{ flex: '1 1 320px' }}>
           <Avatar src={account.avatarUrl} size={64} radius={user ? 'xl' : 'md'} />
           <Box miw={0} style={{ flex: 1 }}>
@@ -462,7 +464,8 @@ export function Account() {
             </Group>
           </Box>
         </Group>
-        <Group gap="xl" wrap="wrap" align="center" justify="flex-end">
+        {/* The numbers, and under them what can be done: a row each, so neither crowds the other. */}
+        <Stack gap="md" align="flex-end" className="account-side">
           <Stats account={account} totals={sums} />
           <Group gap="xs" wrap="nowrap">
             {/* A person's pull requests, opened and reviewed, where, when and with whom: Radar, on them. */}
@@ -478,9 +481,15 @@ export function Account() {
                 Radar
               </Button>
             )}
+            {/* Told in the bell what they do, anywhere on GitHub; Radar narrows it to a place. */}
+            {user && (
+              <MonitorButton
+                person={{ login: account.login, avatarUrl: account.avatarUrl, scope: { kind: 'all' } }}
+              />
+            )}
             <RefreshButton onRefresh={refresh} refreshing={refreshing} />
           </Group>
-        </Group>
+        </Stack>
       </Group>
       {/* The bio and the facts under the name, across the page's width, so they don't wrap early. */}
       <Box pl={{ base: 0, sm: 84 }} mt={12} mb={36}>

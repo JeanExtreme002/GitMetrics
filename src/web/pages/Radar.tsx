@@ -49,6 +49,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { ActivityPerson, ActivityPull, ActivityResponse } from '../../shared/types';
+import { MonitorButton } from '../components/monitor';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { PunchCard } from '../components/punch';
 import { ReportModal } from '../components/report';
@@ -1065,14 +1066,16 @@ function Pulls({
   );
 }
 
-/** What can be done with the person looked at: their report, and their page. */
-function WhoActions({ login, onReport }: { login: string; onReport: () => void }) {
+/** What can be done with the person looked at: their report, being told what they do, and their page. */
+function WhoActions({ data, onReport }: { data: ActivityResponse; onReport: () => void }) {
+  const login = data.user.login;
   return (
     <>
       {/* What they did, as a Markdown file. */}
       <Button {...PRIMARY_ACTION} leftSection={<IconFileText size={16} stroke={1.7} />} onClick={onReport}>
         Generate report
       </Button>
+      <MonitorButton person={{ login, avatarUrl: data.user.avatarUrl, scope: data.scope }} />
       <Button
         component={Link}
         to={`/a/${login}`}
@@ -1118,7 +1121,7 @@ function Who({ data, onReport }: { data: ActivityResponse; onReport: () => void 
         </Box>
         {/* Beside who they are, where there's room. */}
         <Group gap="xs" wrap="nowrap" ml="md" visibleFrom="md" style={{ flex: 'none' }}>
-          <WhoActions login={data.user.login} onReport={onReport} />
+          <WhoActions data={data} onReport={onReport} />
         </Group>
       </Group>
       {/* Where and over what, as two quiet facts, like the numbers below them. */}
@@ -1178,7 +1181,7 @@ function Who({ data, onReport }: { data: ActivityResponse; onReport: () => void 
       </Group>
       {/* On a phone, a row of their own under the rest, rather than over their name. */}
       <Group gap="xs" grow w="100%" hiddenFrom="md">
-        <WhoActions login={data.user.login} onReport={onReport} />
+        <WhoActions data={data} onReport={onReport} />
       </Group>
     </Group>
   );

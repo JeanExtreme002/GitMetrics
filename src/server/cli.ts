@@ -192,6 +192,8 @@ async function start(args: Args, update: UpdateInfo | undefined) {
     quit: () => process.exit(0),
     // Checked every hour; it collects once a day.
     collectEvery: 60 * 60_000,
+    // The people you monitor, checked every minute: one search query for everyone at once.
+    monitorEvery: 60_000,
   });
 
   serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => {

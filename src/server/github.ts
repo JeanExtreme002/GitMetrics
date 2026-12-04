@@ -21,12 +21,15 @@ interface RequestOptions {
   accept?: string;
   method?: string;
   body?: unknown;
+  /** The ETag of what was read before: unchanged, GitHub answers 304, and doesn't count it. */
+  etag?: string;
 }
 
 export interface Page<T> {
   data: T;
   lastPage: number;
   status: number;
+  etag?: string | null;
 }
 
 export function parseLastPage(link: string | null): number {
@@ -62,11 +65,17 @@ export class GitHubClient {
         'User-Agent': USER_AGENT,
         'X-GitHub-Api-Version': '2022-11-28',
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.etag ? { 'If-None-Match': options.etag } : {}),
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
 
     this.trackRateLimit(response.headers);
+
+    // Unchanged since the ETag it was asked with: nothing new to read.
+    if (response.status === 304) {
+      return { data: null as T, lastPage: 1, status: 304, etag: options.etag ?? null };
+    }
 
     if (!response.ok) {
       let message = response.statusText;
@@ -84,6 +93,7 @@ export class GitHubClient {
       data: (text ? JSON.parse(text) : null) as T,
       lastPage: parseLastPage(response.headers.get('link')),
       status: response.status,
+      etag: response.headers.get('etag'),
     };
   }
 
