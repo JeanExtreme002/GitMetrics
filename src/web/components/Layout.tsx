@@ -77,6 +77,7 @@ import {
 import { parseAccountQuery } from '../lib/accounts';
 import { parsePullQuery } from '../lib/pulls';
 import type { OverviewResponse, SearchResponse, SecurityResponse, UpdateInfo } from '../../shared/types';
+import { MonitorBell } from './monitor';
 import { PinButton, repoPath } from './repo';
 import { Logo } from './ui';
 import { LaunchOffer } from './launch';
@@ -586,7 +587,7 @@ const IS_MAC =
 
 function SearchButton() {
   return (
-    <UnstyledButton onClick={() => spotlight.open()} className="search-button" visibleFrom="sm">
+    <UnstyledButton onClick={() => spotlight.open()} className="search-button">
       <Group gap="xs" wrap="nowrap">
         <IconSearch size={16} stroke={1.6} />
         {/* What the search finds: repositories, accounts and pull requests, by name or by link. */}
@@ -939,13 +940,19 @@ export function Layout() {
             <UnstyledButton component={NavLink} to="/">
               <Group gap={10} wrap="nowrap">
                 <Logo />
-                <Text fw={700} fz={17} style={{ letterSpacing: -0.3 }}>
+                <Text fw={700} fz={17} style={{ letterSpacing: -0.3 }} className="brand-name">
                   GitMetrics
                 </Text>
               </Group>
             </UnstyledButton>
           </Group>
-          <SearchButton />
+          {/* The bell hangs beside the search, so the search stays centered. */}
+          <Box pos="relative" visibleFrom="sm">
+            <SearchButton />
+            <Box pos="absolute" left="calc(100% + 6px)" top={0}>
+              <MonitorBell />
+            </Box>
+          </Box>
           <Group gap="sm" wrap="nowrap">
             <ActionIcon
               variant="default"
@@ -956,7 +963,13 @@ export function Layout() {
             >
               <IconSearch size={18} stroke={1.6} />
             </ActionIcon>
-            <ColorSchemeToggle />
+            <Box hiddenFrom="sm">
+              <MonitorBell />
+            </Box>
+            {/* On a phone, Settings has it: the top bar keeps to search, the bell and you. */}
+            <Box visibleFrom="sm">
+              <ColorSchemeToggle />
+            </Box>
             <UserMenu />
           </Group>
         </Group>

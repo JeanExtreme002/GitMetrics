@@ -117,7 +117,7 @@ export function period(days: number, now = new Date()) {
   return { from: day(from), to: day(to) };
 }
 
-const qualifier = (scope: ActivityScope) =>
+export const qualifier = (scope: ActivityScope) =>
   scope.kind === 'account' ? ` user:${scope.name}` : scope.kind === 'repo' ? ` repo:${scope.name}` : '';
 
 const SEARCH = (fields: string, withLogin: boolean) => `

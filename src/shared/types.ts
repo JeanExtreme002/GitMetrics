@@ -951,3 +951,55 @@ export interface LaunchStatus {
   /** Whether they were offered already, on this computer, and aren't to be offered now. */
   offered: boolean;
 }
+
+// Monitoring ---------------------------------------------------------------------------------------
+
+/** What someone does that you can be told about: on pull requests, issues and code. */
+export const MONITOR_KINDS = [
+  'pr-opened',
+  'pr-pushed',
+  'pr-merged',
+  'pr-closed',
+  'pr-reviewed',
+  'pr-commented',
+  'issue-opened',
+  'issue-closed',
+  'issue-commented',
+  'created-ref',
+  'released',
+] as const;
+export type MonitorKind = (typeof MONITOR_KINDS)[number];
+
+/** Someone you monitor: where, for what, and from when. */
+export interface Watched {
+  login: string;
+  avatarUrl: string;
+  scope: ActivityScope;
+  kinds: MonitorKind[];
+  /** When you started: nothing they did before counts. */
+  since: string;
+}
+
+/** Something someone you monitor did. */
+export interface MonitorNotification {
+  id: string;
+  login: string;
+  avatarUrl: string;
+  kind: MonitorKind;
+  /** The pull request's or issue's title; the branch, tag or release name; or the commit's message. */
+  title: string;
+  repo: string;
+  /** The pull request's or issue's number, when it's one. */
+  number: number | null;
+  url: string;
+  /** For pushes, how many commits; for reviews, how it went. */
+  detail: string | null;
+  at: string;
+  read: boolean;
+}
+
+export interface MonitorResponse {
+  watched: Watched[];
+  notifications: MonitorNotification[];
+  unread: number;
+}
