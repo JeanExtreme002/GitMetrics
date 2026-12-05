@@ -300,10 +300,10 @@ async function windowsShortcut(
     `$s.Description = ${ps(COMMENT)}`,
     ...(icon ? [`$s.IconLocation = ${ps(icon)}`] : []),
     '$s.Save()',
-    // A copy on the desktop too; without one, the Start menu's is enough.
+    // A copy on the desktop too, its failure caught there so it never fails the rest: the Start menu's is enough.
     ...(desktop
       ? [
-          `Copy-Item -LiteralPath ${ps(file)} -Destination ${WINDOWS_DESKTOP} -Force -ErrorAction SilentlyContinue`,
+          `try { Copy-Item -LiteralPath ${ps(file)} -Destination ${WINDOWS_DESKTOP} -Force -ErrorAction Stop } catch {}`,
         ]
       : []),
   ].join('; ');
@@ -383,11 +383,15 @@ async function removeDesktopShortcut(e: LaunchEnvironment) {
   if (e.platform === 'win32') {
     await powershell(
       e,
-      `Remove-Item -LiteralPath ${WINDOWS_DESKTOP} -Force -ErrorAction SilentlyContinue`,
+      `try { Remove-Item -LiteralPath ${WINDOWS_DESKTOP} -Force -ErrorAction Stop } catch {}`,
     ).catch(() => {});
   } else if (e.platform === 'linux') {
     const dir = await linuxDesktop(e);
-    if (dir) rmSync(path.join(dir, 'gitmetrics.desktop'), { force: true });
+    try {
+      if (dir) rmSync(path.join(dir, 'gitmetrics.desktop'), { force: true });
+    } catch {
+      // A desktop it can't write to: the rest is done all the same.
+    }
   }
 }
 

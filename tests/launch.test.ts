@@ -272,6 +272,24 @@ describe('a shortcut and the start with the computer', () => {
     expect(existsSync(onDesktop)).toBe(false);
   });
 
+  it.skipIf(process.platform === 'win32')(
+    "on Linux: a desktop it can't write to never stops the apps menu entry from going",
+    async () => {
+      const desktop = path.join(home, 'Desktop');
+      mkdirSync(desktop, { recursive: true });
+      const e = environment('linux');
+      e.run = async (file) => (file === 'xdg-user-dir' ? desktop : undefined);
+      await setShortcut(e, true);
+      chmodSync(desktop, 0o555);
+      try {
+        await expect(setShortcut(e, false)).resolves.toBeUndefined();
+        expect(existsSync(launchPaths(e).shortcut)).toBe(false);
+      } finally {
+        chmodSync(desktop, 0o755);
+      }
+    },
+  );
+
   it('on Linux: no desktop, no desktop shortcut, and the apps menu still has it', async () => {
     const e = environment('linux');
     // With no desktop set, xdg-user-dir names the home folder; without it at all, it fails.
@@ -291,10 +309,12 @@ describe('a shortcut and the start with the computer', () => {
     const made = e.calls.at(-1)!.at(-1)!;
     expect(made).toContain(`Copy-Item -LiteralPath '${paths.shortcut}'`);
     expect(made).toContain("[Environment]::GetFolderPath('Desktop')) 'GitMetrics.lnk'");
+    // Caught in PowerShell, so a desktop it can't write to never fails the Start menu's.
+    expect(made).toMatch(/try \{ Copy-Item [^}]* -ErrorAction Stop \} catch \{\}$/);
     await setShortcut(e, false);
     const removed = e.calls.at(-1)!;
     expect(removed[0]).toBe('powershell.exe');
-    expect(removed.at(-1)).toContain('Remove-Item');
+    expect(removed.at(-1)).toMatch(/^try \{ Remove-Item [^}]* -ErrorAction Stop \} catch \{\}$/);
     expect(removed.at(-1)).toContain("GetFolderPath('Desktop')) 'GitMetrics.lnk'");
   });
 
@@ -383,7 +403,7 @@ describe('the launch routes', () => {
   it('sets up what was chosen, marks it offered, and refuses what it cannot do', async () => {
     const e = environment('linux');
     const send = await signedIn({
-      launch: { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env },
+      launch: { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env, run: e.run },
     });
     expect(await (await send('/api/launch')).json()).toEqual({
       supported: true,
@@ -412,7 +432,7 @@ describe('the launch routes', () => {
 
   it('is offered once more after a Not now, weeks on, and not at all once chosen in Settings', async () => {
     const e = environment('linux');
-    const launch = { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env };
+    const launch = { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env, run: e.run };
     const send = await signedIn({ launch });
     const file = path.join(home, 'data', 'config.json');
     const putOff = (ago: number) => {
