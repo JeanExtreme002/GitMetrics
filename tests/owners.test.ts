@@ -121,6 +121,21 @@ describe('whom to suggest for a pull request', () => {
     expect(suggestions.some((s) => s.login === 'octo/writers')).toBe(false);
   });
 
+  it("a team asked to review carries that to its members, when they're shown", () => {
+    const { suggestions } = buildSuggestions(
+      base({ teamMembers: new Map([['octo/writers', ['dee']]]), requested: new Set(['octo/writers']) }),
+    );
+    expect(suggestions.find((s) => s.login === 'dee')?.requested).toBe(true);
+  });
+
+  it('keeps every code owner, however many; only the others are limited', () => {
+    const owners = Array.from({ length: 60 }, (_, i) => `owner${i}`);
+    const { suggestions } = buildSuggestions(
+      base({ rules: parseCodeowners(`* ${owners.map((o) => `@${o}`).join(' ')}`) }),
+    );
+    expect(suggestions.filter((s) => s.ownsFiles > 0)).toHaveLength(60);
+  });
+
   it('says who was already asked or already reviewed', () => {
     const { suggestions } = buildSuggestions(
       base({ requested: new Set(['ana']), reviewed: new Set(['carl']) }),

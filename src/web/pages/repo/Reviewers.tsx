@@ -23,6 +23,8 @@ import {
 } from '../../components/ui';
 import { date, hours, num, percent, relative } from '../../lib/format';
 import { usePull, useRepoParams, useSection } from '../../lib/queries';
+import { api } from '../../lib/api';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSuggestions } from '../../components/suggest';
 
 /*
@@ -332,7 +334,8 @@ function PullContext({
       `${kept.teams.map((t) => `@${t}`).join(', ')} own files too, but GitHub doesn't show you the members.`,
     );
   // Owners missing from the ranking are worth knowing of; of all who changed the code, it's expected.
-  if (kept?.owners && away > 0) lines.push(`${num(away)} of them haven't reviewed here in this period.`);
+  if (kept?.owners && away > 0)
+    lines.push(`${num(away)} of them aren't among the reviewers of the pull requests read.`);
   return (
     <Group gap={8} wrap="nowrap" mb={12} align="flex-start">
       <IconFilter size={16} stroke={1.7} style={{ flex: 'none', marginTop: 2 }} />
@@ -388,6 +391,23 @@ export function Reviewers() {
       : data;
 
   const pull = usePull(owner, repo, pr);
+  // Refresh reads both again: the ranking, and for a pull request its code owners and who was asked.
+  const client = useQueryClient();
+  const [refreshingOwners, setRefreshingOwners] = useState(false);
+  const refresh = async () => {
+    if (!pr) return query.refresh();
+    setRefreshingOwners(true);
+    try {
+      await Promise.all([
+        query.refresh(),
+        api<SuggestionsResponse>(`/repos/${owner}/${repo}/pull/${pr}/reviewers?refresh=1`).then((fresh) =>
+          client.setQueryData(['pull-reviewers', owner.toLowerCase(), repo.toLowerCase(), pr], fresh),
+        ),
+      ]);
+    } finally {
+      setRefreshingOwners(false);
+    }
+  };
 
   return (
     <>
@@ -420,8 +440,8 @@ export function Reviewers() {
               </Button>
             </Box>
           }
-          onRefresh={query.refresh}
-          refreshing={query.refreshing}
+          onRefresh={refresh}
+          refreshing={query.refreshing || refreshingOwners}
         />
       ) : (
         <PageHeader

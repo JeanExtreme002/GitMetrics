@@ -510,7 +510,12 @@ describe('repository pages, end to end', () => {
     const codeowners = Buffer.from('/src/api/ @ana @octo\n/docs/ @octo/writers\n').toString('base64');
     const { send } = await signedIn({
       '/repos/octo/app/pulls/7': () =>
-        json({ user: { login: 'octo' }, requested_reviewers: [{ login: 'ana' }], requested_teams: [] }),
+        json({
+          user: { login: 'octo' },
+          base: { ref: 'main' },
+          requested_reviewers: [{ login: 'ana' }],
+          requested_teams: [],
+        }),
       '/repos/octo/app/pulls/7/files': () =>
         json([
           { filename: 'src/api/users.ts', changes: 30 },
@@ -550,6 +555,32 @@ describe('repository pages, end to end', () => {
     // Both folders' histories hold the same two commits: counted once each.
     expect(data.suggestions[2]).toMatchObject({ alreadyReviewed: true, changed: 2 });
     expect((await send('/api/repos/octo/app/pull/x/reviewers')).status).toBe(400);
+  });
+
+  it("a pull request's code owners come from its base branch, and an empty CODEOWNERS means none", async () => {
+    const root = Buffer.from('* @ana\n').toString('base64');
+    const { send, urls } = await signedIn({
+      '/repos/octo/app/pulls/8': () =>
+        json({
+          user: { login: 'octo' },
+          base: { ref: 'release-1' },
+          requested_reviewers: [],
+          requested_teams: [],
+        }),
+      '/repos/octo/app/pulls/8/files': () => json([{ filename: 'src/app.ts', changes: 3 }]),
+      '/repos/octo/app/pulls/8/reviews': () => json([]),
+      // An empty one where GitHub looks first: it wins over the root's.
+      '/repos/octo/app/contents/.github/CODEOWNERS': () => json({ content: '', encoding: 'base64' }),
+      '/repos/octo/app/contents/CODEOWNERS': () => json({ content: root, encoding: 'base64' }),
+      '/repos/octo/app/commits': () => json([]),
+    });
+    const data = (await (await send('/api/repos/octo/app/pull/8/reviewers')).json()) as {
+      codeowners: boolean;
+      ownedFiles: number;
+    };
+    expect(data).toMatchObject({ codeowners: true, ownedFiles: 0 });
+    const asked = urls.find((u) => u.pathname === '/repos/octo/app/contents/.github/CODEOWNERS');
+    expect(asked?.searchParams.get('ref')).toBe('release-1');
   });
 
   it('the reviewers page: the period read in windows, each pull request once', async () => {

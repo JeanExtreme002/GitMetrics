@@ -16,7 +16,7 @@ const FOLDERS = 5;
 const LATELY_DAYS = 182;
 /** Teams whose members are looked up, when GitHub shows them; past these, a team stays a team. */
 const TEAMS = 3;
-/** People suggested: enough to hold every code owner a large pull request has. */
+/** People suggested beside the code owners, who are all kept: those who changed the code the most. */
 const SHOWN = 50;
 
 export interface OwnerRule {
@@ -83,18 +83,23 @@ export function ownersOf(rules: OwnerRule[], path: string): { pattern: string; o
   return null;
 }
 
-/** The repository's CODEOWNERS, from wherever GitHub would read it; null when it has none. */
+/**
+ * The CODEOWNERS a pull request goes by: its base branch's, from the first place GitHub looks that
+ * has one, even an empty one, which then means no owners; null when there's none.
+ */
 export async function getCodeowners(
   gh: GitHubClient,
   owner: string,
   repo: string,
+  ref?: string,
 ): Promise<OwnerRule[] | null> {
   for (const path of CODEOWNERS_PATHS) {
     try {
       const file = await gh.get<{ content?: string; encoding?: string }>(
         `/repos/${owner}/${repo}/contents/${path}`,
+        { ref },
       );
-      if (file.content && file.encoding === 'base64') {
+      if (file.content !== undefined && file.encoding === 'base64') {
         return parseCodeowners(Buffer.from(file.content, 'base64').toString('utf8'));
       }
     } catch (error) {
@@ -109,6 +114,7 @@ export const folderOf = (path: string) => path.split('/').slice(0, -1).slice(0, 
 
 interface RawPull {
   user: { login: string } | null;
+  base: { ref: string };
   requested_reviewers: { login: string }[];
   requested_teams: { slug: string }[];
 }
@@ -181,17 +187,25 @@ export function buildSuggestions(input: SuggestionInput): SuggestionsResponse {
         const s = get(entry.login, team && !members ? 'team' : 'user');
         s.ownsFiles++;
         if (!s.owns.includes(rule.pattern) && s.owns.length < 3) s.owns.push(rule.pattern);
-        if (entry.via) s.via = entry.via;
+        if (entry.via) {
+          s.via = entry.via;
+          // The team was asked: so, through it, were they.
+          if (input.requested.has(key(entry.via))) s.requested = true;
+        }
       }
     }
   }
   // People who changed this code lately.
   for (const [k, who] of input.touched) if (k !== author) get(who.login, 'user');
 
-  const suggestions = [...people.values()]
+  // Every code owner; of the rest, who changed the code the most.
+  const sorted = [...people.values()]
     .filter((s) => s.kind === 'team' || !s.login.endsWith('[bot]'))
-    .sort((a, b) => b.ownsFiles - a.ownsFiles || b.changed - a.changed)
-    .slice(0, SHOWN);
+    .sort((a, b) => b.ownsFiles - a.ownsFiles || b.changed - a.changed);
+  const suggestions = [
+    ...sorted.filter((s) => s.ownsFiles > 0),
+    ...sorted.filter((s) => s.ownsFiles === 0).slice(0, SHOWN),
+  ];
   return {
     codeowners: input.rules !== null,
     files: input.files.length,
@@ -218,9 +232,10 @@ export async function getSuggestions(
     throw error;
   }
   const [files, rules, reviews] = await Promise.all([
-    gh.paginate<RawFile>(`${base}/pulls/${number}/files`, {}, { maxPages: 3 }),
-    getCodeowners(gh, owner, repo),
-    gh.paginate<RawReview>(`${base}/pulls/${number}/reviews`, {}, { maxPages: 1 }),
+    // Every file GitHub lists for it (up to its 3,000), and every review.
+    gh.paginate<RawFile>(`${base}/pulls/${number}/files`, {}, { maxPages: 30 }),
+    getCodeowners(gh, owner, repo, pull.base.ref),
+    gh.paginate<RawReview>(`${base}/pulls/${number}/reviews`, {}, { maxPages: 10 }),
   ]);
 
   // The folders it changes the most, and who changed them lately.
@@ -266,9 +281,11 @@ export async function getSuggestions(
   await mapLimit(teams, TEAMS, async (team) => {
     const [org, slug] = team.split('/');
     try {
-      const members = await gh.get<{ login: string }[]>(`/orgs/${org}/teams/${slug}/members`, {
-        per_page: 30,
-      });
+      const members = await gh.paginate<{ login: string }>(
+        `/orgs/${org}/teams/${slug}/members`,
+        {},
+        { maxPages: 5 },
+      );
       if (members.length)
         teamMembers.set(
           team,
