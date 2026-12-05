@@ -265,11 +265,11 @@ const KEEP_IT: Record<NonNullable<LaunchStatus['platform']>, { title: string; te
   },
   win32: {
     title: 'Keep it in your taskbar',
-    text: "It's in the Start menu now, in All apps. Right‑click it there, then More and Pin to taskbar.",
+    text: "It's on your desktop and in the Start menu now, in All apps. Right‑click it there, then More and Pin to taskbar.",
   },
   linux: {
     title: 'Keep it at hand',
-    text: "It's in your apps menu now. Right‑click it there to pin it to your dock or panel, a click away.",
+    text: "It's in your apps menu now, and on your desktop if it shows icons. Right‑click it in the menu to pin it to your dock or panel.",
   },
 };
 

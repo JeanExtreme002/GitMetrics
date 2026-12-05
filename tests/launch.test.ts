@@ -255,6 +255,49 @@ describe('a shortcut and the start with the computer', () => {
     expect(paths.autostart).toContain(path.join('Programs', 'Startup'));
   });
 
+  it('on Linux: on the desktop too, where there is one, launchable and trusted, and gone again', async () => {
+    const desktop = path.join(home, 'Área de Trabalho');
+    mkdirSync(desktop, { recursive: true });
+    const e = environment('linux');
+    e.run = async (file, args) => {
+      e.calls.push([file, ...args]);
+      return file === 'xdg-user-dir' ? `${desktop}\n` : undefined;
+    };
+    const onDesktop = path.join(desktop, 'gitmetrics.desktop');
+    await setShortcut(e, true);
+    expect(readFileSync(onDesktop, 'utf8')).toBe(readFileSync(launchPaths(e).shortcut, 'utf8'));
+    if (process.platform !== 'win32') expect(statSync(onDesktop).mode & 0o111).toBeTruthy();
+    expect(e.calls).toContainEqual(['gio', 'set', onDesktop, 'metadata::trusted', 'true']);
+    await setShortcut(e, false);
+    expect(existsSync(onDesktop)).toBe(false);
+  });
+
+  it('on Linux: no desktop, no desktop shortcut, and the apps menu still has it', async () => {
+    const e = environment('linux');
+    // With no desktop set, xdg-user-dir names the home folder; without it at all, it fails.
+    for (const answer of [async () => `${home}\n`, async () => Promise.reject(new Error('not found'))]) {
+      e.run = async (file) => (file === 'xdg-user-dir' ? answer() : undefined);
+      await setShortcut(e, true);
+      expect(existsSync(launchPaths(e).shortcut)).toBe(true);
+      expect(existsSync(path.join(home, 'gitmetrics.desktop'))).toBe(false);
+      await setShortcut(e, false);
+    }
+  });
+
+  it('on Windows: the Start menu shortcut copied to the desktop, and taken off it again', async () => {
+    const e = environment('win32');
+    const paths = launchPaths(e);
+    await setShortcut(e, true);
+    const made = e.calls.at(-1)!.at(-1)!;
+    expect(made).toContain(`Copy-Item -LiteralPath '${paths.shortcut}'`);
+    expect(made).toContain("[Environment]::GetFolderPath('Desktop')) 'GitMetrics.lnk'");
+    await setShortcut(e, false);
+    const removed = e.calls.at(-1)!;
+    expect(removed[0]).toBe('powershell.exe');
+    expect(removed.at(-1)).toContain('Remove-Item');
+    expect(removed.at(-1)).toContain("GetFolderPath('Desktop')) 'GitMetrics.lnk'");
+  });
+
   it("isn't offered where it can't be done", async () => {
     const e = environment('freebsd');
     expect(launchStatus(e)).toMatchObject({ supported: false });

@@ -26,7 +26,7 @@ export function useLaunchActions() {
 /** Each system's name for where its apps are. */
 export const SHORTCUT_PLACE: Record<NonNullable<LaunchStatus['platform']>, string> = {
   darwin: 'Applications',
-  win32: 'the Start menu',
+  win32: 'the Start menu and desktop',
   linux: 'the apps menu',
 };
 
@@ -34,8 +34,9 @@ export const SHORTCUT_PLACE: Record<NonNullable<LaunchStatus['platform']>, strin
 export const KEEP_IT_HINT: Record<NonNullable<LaunchStatus['platform']>, string> = {
   darwin: "It's in Applications, in your home folder: drag it to the Dock to keep it there.",
   win32:
-    'To keep it in the taskbar, right-click it in All apps, in the Start menu, then More and Pin to taskbar.',
-  linux: 'To keep it at hand, right-click it in the apps menu to pin it to your dock or panel.',
+    "It's on your desktop too. To keep it in the taskbar, right-click it in All apps, in the Start menu, then More and Pin to taskbar.",
+  linux:
+    'It goes on your desktop too, if it shows icons. To keep it at hand, right-click it in the apps menu to pin it to your dock or panel.',
 };
 
 // Installing from the browser ----------------------------------------------------------------------
