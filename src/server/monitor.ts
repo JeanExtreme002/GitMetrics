@@ -378,7 +378,11 @@ export function newNotifications(
   for (const item of found) {
     if (!person.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
     const id = `${item.kind}:${item.url}:${item.at}`;
-    if (seen.has(id)) continue;
+    // Found again: told already, and remembered afresh, so what's still around is the last to go.
+    if (seen.delete(id)) {
+      seen.add(id);
+      continue;
+    }
     seen.add(id);
     if (item.kind === 'pr-pushed') {
       const pull = `${item.repo}#${item.number}`;

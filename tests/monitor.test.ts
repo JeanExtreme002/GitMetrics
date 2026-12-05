@@ -230,31 +230,48 @@ describe('turning findings into notifications', () => {
     expect(notifications.map((n) => n.number).sort()).toEqual([7, 8]);
   });
 
-  it("remembers a branch or tag it told of while it's still in the feed, however much else was told since", () => {
-    const person = watched({ kinds: ['created-ref', 'pr-commented'] });
-    const branch = {
-      login: 'jane',
-      kind: 'created-ref' as const,
-      title: 'feature',
-      repo: 'octo/app',
-      number: null,
-      url: 'https://github.com/octo/app/tree/feature',
-      detail: 'branch',
-      at: AFTER,
-    };
-    let seen = newNotifications(person, [branch], new Set()).seen;
-    // Hundreds of comments told afterwards, in repositories whose events aren't public.
-    const comments = Array.from({ length: 500 }, (_, i) => ({
-      ...branch,
-      kind: 'pr-commented' as const,
-      title: 'Add search',
-      number: 7,
-      url: `https://github.com/octo/private/pull/7#issuecomment-${i}`,
-      detail: null,
-    }));
-    seen = newNotifications(person, comments, new Set(seen)).seen;
-    // A new public event changes the feed, and the branch comes back with it.
-    expect(newNotifications(person, [branch], new Set(seen)).notifications).toEqual([]);
+  const event = (kind: 'created-ref' | 'released', n = 0) => ({
+    login: 'jane',
+    kind,
+    title: `v1.${n}`,
+    repo: 'octo/app',
+    number: null,
+    url: `https://github.com/octo/app/${kind === 'released' ? 'releases/tag' : 'tree'}/v1.${n}`,
+    detail: kind === 'released' ? `v1.${n}` : 'tag',
+    at: AFTER,
+  });
+
+  it.each(['created-ref', 'released'] as const)(
+    "remembers a %s it told of while it's still in the feed, however much else was told since",
+    (kind) => {
+      const person = watched({ kinds: [kind, 'pr-commented'] });
+      const first = newNotifications(person, [event(kind)], new Set());
+      expect(first.notifications).toHaveLength(1);
+      // Hundreds of comments told afterwards, in repositories whose events aren't public.
+      const comments = Array.from({ length: 500 }, (_, i) => ({
+        ...event(kind),
+        kind: 'pr-commented' as const,
+        title: 'Add search',
+        number: 7,
+        url: `https://github.com/octo/private/pull/7#issuecomment-${i}`,
+        detail: null,
+      }));
+      const later = newNotifications(person, comments, new Set(first.seen));
+      // A new public event changes the feed, and the old one comes back with it.
+      expect(newNotifications(person, [event(kind)], new Set(later.seen)).notifications).toEqual([]);
+    },
+  );
+
+  it('keeps remembering what the feed still shows, even as late events keep arriving', () => {
+    const person = watched({ kinds: ['created-ref'] });
+    let seen = newNotifications(person, [event('created-ref')], new Set()).seen;
+    // Each read brings the old tag again, and a few events GitHub showed late.
+    for (let read = 1; read <= 100; read++) {
+      const late = Array.from({ length: 3 }, (_, i) => event('created-ref', read * 10 + i));
+      const result = newNotifications(person, [event('created-ref'), ...late], new Set(seen));
+      expect(result.notifications).toHaveLength(3);
+      seen = result.seen;
+    }
   });
 
   const found = (overrides = {}) => ({
