@@ -141,6 +141,30 @@ describe('what a search found', () => {
   });
 });
 
+describe('older reviews and comments on a pull request or issue updated again', () => {
+  // Found once more when someone else updates it; past what's remembered as told, they'd be told again.
+  const reviews = {
+    nodes: [
+      { author: { login: 'jane' }, state: 'APPROVED', submittedAt: BEFORE, url: 'https://r/old' },
+      { author: { login: 'jane' }, state: 'COMMENTED', submittedAt: AFTER, url: 'https://r/new' },
+    ],
+  };
+  const comments = {
+    nodes: [
+      { author: { login: 'jane' }, createdAt: BEFORE, url: 'https://c/old' },
+      { author: { login: 'jane' }, createdAt: AFTER, url: 'https://c/new' },
+    ],
+  };
+
+  it('are left out: only those since the last look count', () => {
+    const urls = (kind: 'pr-reviewed' | 'pr-commented' | 'issue-commented') =>
+      buildFromSearch(kind, 'jane', [pull({ reviews, comments })], SINCE).map((f) => f.url);
+    expect(urls('pr-reviewed')).toEqual(['https://r/new']);
+    expect(urls('pr-commented')).toEqual(['https://c/new']);
+    expect(urls('issue-commented')).toEqual(['https://c/new']);
+  });
+});
+
 describe('what their public events say', () => {
   const event = (type: string, payload: Record<string, unknown>, repo = 'octo/app') => ({
     type,

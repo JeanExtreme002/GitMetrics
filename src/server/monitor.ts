@@ -247,6 +247,10 @@ const REVIEW_STATE: Record<string, string> = {
  */
 export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem[], since = ''): Found[] {
   const me = (who: { login: string } | null | undefined) => who?.login.toLowerCase() === login.toLowerCase();
+  // Reviews, comments and commits come with the item, older ones too: only those since the last look
+  // count, or one already told would be told again once it's no longer remembered as seen.
+  const from = since ? Date.parse(since) : -Infinity;
+  const recent = (at: string) => Date.parse(at) >= from;
   const found: Found[] = [];
   for (const item of items) {
     if (!item.url || !item.repository) continue;
@@ -269,9 +273,8 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
     } else if (kind === 'pr-pushed') {
       // Each commit of theirs since the last look; told together, per pull request, once it's known
       // which are new (see newNotifications).
-      const from = since ? Date.parse(since) : -Infinity;
       for (const { commit } of item.commits?.nodes ?? []) {
-        if (!me(commit.author?.user) || Date.parse(commit.committedDate) < from) continue;
+        if (!me(commit.author?.user) || !recent(commit.committedDate)) continue;
         found.push({
           ...base,
           url: `${item.url}/commits/${commit.oid}`,
@@ -281,7 +284,7 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
       }
     } else if (kind === 'pr-reviewed') {
       for (const review of item.reviews?.nodes ?? []) {
-        if (!me(review.author) || review.state === 'PENDING') continue;
+        if (!me(review.author) || review.state === 'PENDING' || !recent(review.submittedAt)) continue;
         found.push({
           ...base,
           url: review.url,
@@ -291,7 +294,8 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
       }
     } else if (kind === 'pr-commented' || kind === 'issue-commented') {
       for (const comment of item.comments?.nodes ?? []) {
-        if (me(comment.author)) found.push({ ...base, url: comment.url, at: comment.createdAt });
+        if (me(comment.author) && recent(comment.createdAt))
+          found.push({ ...base, url: comment.url, at: comment.createdAt });
       }
     }
   }
