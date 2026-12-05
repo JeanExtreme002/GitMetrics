@@ -506,60 +506,72 @@ describe('repository pages, end to end', () => {
     return { ...github, send, page };
   }
 
-  it("a pull request's suggested reviewers: its code owners, who changed its code, never its author", async () => {
-    const codeowners = Buffer.from('/src/api/ @ana @octo\n/docs/ @octo/writers\n').toString('base64');
-    const { send } = await signedIn({
-      '/repos/octo/app/pulls/7': () =>
-        json({
-          user: { login: 'octo' },
-          base: { ref: 'main' },
-          requested_reviewers: [{ login: 'ana' }],
-          requested_teams: [],
-        }),
-      '/repos/octo/app/pulls/7/files': () =>
-        json([
-          { filename: 'src/api/users.ts', changes: 30 },
-          { filename: 'docs/api.md', changes: 4 },
-        ]),
-      // bo's review was given; ana's is a draft still pending, not a review.
-      '/repos/octo/app/pulls/7/reviews': () =>
-        json([
-          { user: { login: 'bo' }, state: 'COMMENTED' },
-          { user: { login: 'ana' }, state: 'PENDING' },
-        ]),
-      '/repos/octo/app/contents/.github/CODEOWNERS': () => json({ content: codeowners, encoding: 'base64' }),
-      '/repos/octo/app/commits': () =>
-        json([
-          { sha: 'a1', author: { login: 'bo', avatar_url: '' } },
-          { sha: 'b2', author: { login: 'bo', avatar_url: '' } },
-          { sha: 'c3', author: { login: 'dependabot[bot]', avatar_url: '', type: 'Bot' } },
-        ]),
-      '/orgs/octo/teams/writers/members': () => new Response('{"message":"Not Found"}', { status: 404 }),
-      '/graphql': () => json({ data: { search: { issueCount: 0, nodes: [] } } }),
-    });
+  /** A fake GitHub for pull request 7, with the CODEOWNERS given. */
+  const pullSeven = (codeowners: string) => ({
+    '/repos/octo/app/pulls/7': () =>
+      json({
+        user: { login: 'octo' },
+        base: { ref: 'main' },
+        requested_reviewers: [{ login: 'ana' }],
+        requested_teams: [],
+      }),
+    '/repos/octo/app/pulls/7/files': () =>
+      json([
+        { filename: 'src/api/users.ts', changes: 30 },
+        { filename: 'docs/api.md', changes: 4 },
+      ]),
+    // bo's review was given; ana's is a draft still pending, not a review.
+    '/repos/octo/app/pulls/7/reviews': () =>
+      json([
+        { user: { login: 'bo' }, state: 'COMMENTED' },
+        { user: { login: 'ana' }, state: 'PENDING' },
+      ]),
+    '/repos/octo/app/contents/.github/CODEOWNERS': () =>
+      json({ content: Buffer.from(codeowners).toString('base64'), encoding: 'base64' }),
+    '/repos/octo/app/commits': () =>
+      json([
+        { sha: 'a1', author: { login: 'bo', avatar_url: '' } },
+        { sha: 'b2', author: { login: 'bo', avatar_url: '' } },
+        { sha: 'c3', author: { login: 'dependabot[bot]', avatar_url: '', type: 'Bot' } },
+      ]),
+    '/orgs/octo/teams/writers/members': () => new Response('{"message":"Not Found"}', { status: 404 }),
+  });
+  type Suggested = {
+    codeowners: boolean;
+    ownedFiles: number;
+    suggestions: {
+      login: string;
+      kind: string;
+      requested: boolean;
+      alreadyReviewed: boolean;
+      changed: number;
+    }[];
+  };
+
+  it("a pull request's code owners, never its author; no history read when there are people to rank", async () => {
+    const { send, urls } = await signedIn(pullSeven('/src/api/ @ana @octo\n/docs/ @octo/writers\n'));
     const res = await send('/api/repos/octo/app/pull/7/reviewers');
     expect(res.status).toBe(200);
-    const data = (await res.json()) as {
-      codeowners: boolean;
-      ownedFiles: number;
-      suggestions: {
-        login: string;
-        kind: string;
-        requested: boolean;
-        alreadyReviewed: boolean;
-        changed: number;
-      }[];
-    };
+    const data = (await res.json()) as Suggested;
     expect(data).toMatchObject({ codeowners: true, ownedFiles: 2 });
     expect(data.suggestions.map((s) => [s.login, s.kind])).toEqual([
       ['ana', 'user'],
       ['octo/writers', 'team'],
-      ['bo', 'user'],
     ]);
     expect(data.suggestions[0]).toMatchObject({ requested: true, alreadyReviewed: false });
-    // Both folders' histories hold the same two commits: counted once each.
-    expect(data.suggestions[2]).toMatchObject({ alreadyReviewed: true, changed: 2 });
+    expect(urls.some((u) => u.pathname === '/repos/octo/app/commits')).toBe(false);
     expect((await send('/api/repos/octo/app/pull/x/reviewers')).status).toBe(400);
+  });
+
+  it('who changed its code, when its only owners are a team GitHub hides the members of', async () => {
+    const { send } = await signedIn(pullSeven('* @octo/writers\n'));
+    const data = (await (await send('/api/repos/octo/app/pull/7/reviewers')).json()) as Suggested;
+    expect(data.suggestions.map((s) => [s.login, s.kind])).toEqual([
+      ['octo/writers', 'team'],
+      ['bo', 'user'],
+    ]);
+    // Both folders' histories hold the same two commits: counted once each; bots left out.
+    expect(data.suggestions[1]).toMatchObject({ alreadyReviewed: true, changed: 2 });
   });
 
   it("a pull request's code owners come from its base branch, and an empty CODEOWNERS means none", async () => {

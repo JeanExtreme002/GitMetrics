@@ -244,36 +244,6 @@ export async function getSuggestions(
     gh.paginate<RawReview>(`${base}/pulls/${number}/reviews`, {}, { maxPages: 10 }),
   ]);
 
-  // The folders it changes the most, and who changed them lately.
-  const weight = new Map<string, number>();
-  for (const file of files)
-    weight.set(folderOf(file.filename), (weight.get(folderOf(file.filename)) ?? 0) + file.changes);
-  const folders = [...weight]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, FOLDERS)
-    .map(([folder]) => folder);
-  const since = new Date(now.getTime() - LATELY_DAYS * 86_400_000).toISOString();
-  const touched = new Map<string, { login: string; count: number; avatarUrl: string }>();
-  const seenCommits = new Set<string>();
-  await mapLimit(folders, FOLDERS, async (folder) => {
-    // Up to 300 commits a folder: a busy one's last months, without reading its whole history.
-    const commits = await gh.paginate<RawCommit>(
-      `${base}/commits`,
-      { path: folder || undefined, since },
-      { maxPages: 3 },
-    );
-    for (const commit of commits) {
-      // A commit in two of the folders counts once.
-      if (seenCommits.has(commit.sha)) continue;
-      seenCommits.add(commit.sha);
-      const who = commit.author;
-      if (!who || who.type === 'Bot' || who.login.endsWith('[bot]')) continue;
-      const entry = touched.get(key(who.login)) ?? { login: who.login, count: 0, avatarUrl: who.avatar_url };
-      entry.count++;
-      touched.set(key(who.login), entry);
-    }
-  });
-
   // The owning teams' members, when GitHub shows them to you; otherwise the team stays a team.
   const teams = [
     ...new Set(
@@ -300,6 +270,43 @@ export async function getSuggestions(
         );
     } catch {
       // Not shown to you: the team is suggested as a team.
+    }
+  });
+
+  // Who changed its code lately, from the folders it changes the most: only when there are no
+  // people to rank among its owners (none at all, or teams GitHub doesn't show the members of), as
+  // the ranking uses them only then, and reading them costs up to fifteen requests.
+  const weight = new Map<string, number>();
+  for (const file of files)
+    weight.set(folderOf(file.filename), (weight.get(folderOf(file.filename)) ?? 0) + file.changes);
+  const folders = [...weight]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, FOLDERS)
+    .map(([folder]) => folder);
+  const since = new Date(now.getTime() - LATELY_DAYS * 86_400_000).toISOString();
+  const touched = new Map<string, { login: string; count: number; avatarUrl: string }>();
+  const seenCommits = new Set<string>();
+  const author = key(pull.user?.login ?? '');
+  const people = files
+    .flatMap((f) => (rules ? (ownersOf(rules, f.filename)?.owners ?? []) : []))
+    .flatMap((o) => (o.includes('/') ? (teamMembers.get(key(o)) ?? []) : [o]))
+    .filter((login) => key(login) !== author);
+  await mapLimit(people.length ? [] : folders, FOLDERS, async (folder) => {
+    // Up to 300 commits a folder: a busy one's last months, without reading its whole history.
+    const commits = await gh.paginate<RawCommit>(
+      `${base}/commits`,
+      { path: folder || undefined, since },
+      { maxPages: 3 },
+    );
+    for (const commit of commits) {
+      // A commit in two of the folders counts once.
+      if (seenCommits.has(commit.sha)) continue;
+      seenCommits.add(commit.sha);
+      const who = commit.author;
+      if (!who || who.type === 'Bot' || who.login.endsWith('[bot]')) continue;
+      const entry = touched.get(key(who.login)) ?? { login: who.login, count: 0, avatarUrl: who.avatar_url };
+      entry.count++;
+      touched.set(key(who.login), entry);
     }
   });
 
