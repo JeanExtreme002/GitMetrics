@@ -1,0 +1,295 @@
+import type { ReviewerSuggestion, SuggestionsResponse } from '../../shared/types.js';
+import { GitHubError, type GitHubClient } from '../github.js';
+import { mapLimit } from '../util.js';
+
+/*
+ * Whom to ask for a review of one pull request: the code owners of the files it changes, and the
+ * people who changed that code lately, for the Reviewers page to narrow its ranking to. Only
+ * suggested: GitMetrics never asks anyone on GitHub itself.
+ */
+
+/** Where GitHub looks for a CODEOWNERS file, in its order. */
+const CODEOWNERS_PATHS = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'];
+/** Folders of the pull request whose recent history is read: those it changes the most. */
+const FOLDERS = 5;
+/** How far back "changed this code lately" looks. */
+const LATELY_DAYS = 182;
+/** Teams whose members are looked up, when GitHub shows them; past these, a team stays a team. */
+const TEAMS = 3;
+/** People suggested: enough to hold every code owner a large pull request has. */
+const SHOWN = 50;
+
+export interface OwnerRule {
+  pattern: string;
+  owners: string[];
+  match: RegExp;
+}
+
+/**
+ * A CODEOWNERS pattern as GitHub reads it, much like .gitignore: anchored to the root when it starts
+ * with or holds a slash; a trailing slash for a folder, anywhere; * within a name, ** across folders;
+ * and a pattern ending in a plain name covering everything under it, but one ending in a wildcard
+ * only what it names ("docs/*" is docs' own files, not those in its folders).
+ */
+export function ownerPattern(raw: string): RegExp {
+  let pattern = raw;
+  const folder = pattern.endsWith('/');
+  if (folder) pattern = pattern.slice(0, -1);
+  const anchored = pattern.startsWith('/') || pattern.includes('/');
+  pattern = pattern.replace(/^\//, '');
+  const last = pattern.split('/').at(-1) ?? '';
+  const wild = /[*?]/.test(last) && last !== '**';
+  let body = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i]!;
+    if (pattern.startsWith('**/', i)) {
+      body += '(?:.*/)?';
+      i += 2;
+    } else if (pattern.startsWith('/**', i) && i + 3 === pattern.length) {
+      body += '(?:/.*)?';
+      i += 2;
+    } else if (pattern.startsWith('**', i)) {
+      body += '.*';
+      i += 1;
+    } else if (char === '*') body += '[^/]*';
+    else if (char === '?') body += '[^/]';
+    else body += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  const start = anchored ? '^' : '^(?:.*/)?';
+  const end = folder ? '/.*$' : wild ? '$' : '(?:/.*)?$';
+  return new RegExp(start + body + end);
+}
+
+/** A CODEOWNERS file's rules, in order: comments, blank lines and emails left out. */
+export function parseCodeowners(text: string): OwnerRule[] {
+  const rules: OwnerRule[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const content = line.replace(/(^|\s)#.*$/, '').trim();
+    if (!content) continue;
+    const [pattern, ...rest] = content.split(/\s+/);
+    if (!pattern) continue;
+    const owners = rest.filter((o) => o.startsWith('@')).map((o) => o.slice(1));
+    rules.push({ pattern, owners, match: ownerPattern(pattern) });
+  }
+  return rules;
+}
+
+/** The owners of a path: the last rule that matches it wins, as on GitHub, even with no owners. */
+export function ownersOf(rules: OwnerRule[], path: string): { pattern: string; owners: string[] } | null {
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if (rule.match.test(path)) return { pattern: rule.pattern, owners: rule.owners };
+  }
+  return null;
+}
+
+/** The repository's CODEOWNERS, from wherever GitHub would read it; null when it has none. */
+export async function getCodeowners(
+  gh: GitHubClient,
+  owner: string,
+  repo: string,
+): Promise<OwnerRule[] | null> {
+  for (const path of CODEOWNERS_PATHS) {
+    try {
+      const file = await gh.get<{ content?: string; encoding?: string }>(
+        `/repos/${owner}/${repo}/contents/${path}`,
+      );
+      if (file.content && file.encoding === 'base64') {
+        return parseCodeowners(Buffer.from(file.content, 'base64').toString('utf8'));
+      }
+    } catch (error) {
+      if (!(error instanceof GitHubError && error.status === 404)) throw error;
+    }
+  }
+  return null;
+}
+
+/** The folder a file is in, two levels deep at most: what "this code" means for its history. */
+export const folderOf = (path: string) => path.split('/').slice(0, -1).slice(0, 2).join('/');
+
+interface RawPull {
+  user: { login: string } | null;
+  requested_reviewers: { login: string }[];
+  requested_teams: { slug: string }[];
+}
+interface RawFile {
+  filename: string;
+  changes: number;
+}
+interface RawCommit {
+  sha: string;
+  author: { login: string; avatar_url: string; type?: string } | null;
+}
+interface RawReview {
+  user: { login: string } | null;
+}
+
+export interface SuggestionInput {
+  owner: string;
+  author: string | null;
+  files: RawFile[];
+  rules: OwnerRule[] | null;
+  /** Commit authors in the pull request's folders lately, by lowercase login, with their commits. */
+  touched: Map<string, { login: string; count: number; avatarUrl: string }>;
+  /** Members of the owning teams GitHub showed. */
+  teamMembers: Map<string, string[]>;
+  requested: Set<string>;
+  reviewed: Set<string>;
+}
+
+const key = (login: string) => login.toLowerCase();
+
+/**
+ * Who to suggest, and why: code owners of the files changed first, by how many they own; then the
+ * people who changed that code lately.
+ */
+export function buildSuggestions(input: SuggestionInput): SuggestionsResponse {
+  const author = input.author ? key(input.author) : '';
+  const people = new Map<string, ReviewerSuggestion>();
+  const get = (login: string, kind: ReviewerSuggestion['kind']): ReviewerSuggestion => {
+    const k = key(login);
+    const existing = people.get(k);
+    if (existing) return existing;
+    const fresh: ReviewerSuggestion = {
+      login,
+      kind,
+      avatarUrl: kind === 'team' ? null : (input.touched.get(k)?.avatarUrl ?? null),
+      ownsFiles: 0,
+      owns: [],
+      via: null,
+      changed: input.touched.get(k)?.count ?? 0,
+      requested: input.requested.has(k),
+      alreadyReviewed: input.reviewed.has(k),
+    };
+    people.set(k, fresh);
+    return fresh;
+  };
+
+  // Code owners of each file changed: users, and teams (with their members, when GitHub shows them).
+  let owned = 0;
+  for (const file of input.files) {
+    const rule = input.rules ? ownersOf(input.rules, file.filename) : null;
+    if (!rule?.owners.length) continue;
+    owned++;
+    for (const owner of rule.owners) {
+      const team = owner.includes('/') ? owner : null;
+      const members = team ? input.teamMembers.get(key(team)) : undefined;
+      const entries =
+        team && members ? members.map((m) => ({ login: m, via: team })) : [{ login: owner, via: null }];
+      for (const entry of entries) {
+        if (key(entry.login) === author) continue;
+        const s = get(entry.login, team && !members ? 'team' : 'user');
+        s.ownsFiles++;
+        if (!s.owns.includes(rule.pattern) && s.owns.length < 3) s.owns.push(rule.pattern);
+        if (entry.via) s.via = entry.via;
+      }
+    }
+  }
+  // People who changed this code lately.
+  for (const [k, who] of input.touched) if (k !== author) get(who.login, 'user');
+
+  const suggestions = [...people.values()]
+    .filter((s) => s.kind === 'team' || !s.login.endsWith('[bot]'))
+    .sort((a, b) => b.ownsFiles - a.ownsFiles || b.changed - a.changed)
+    .slice(0, SHOWN);
+  return {
+    codeowners: input.rules !== null,
+    files: input.files.length,
+    ownedFiles: owned,
+    owner: input.owner,
+    suggestions,
+  };
+}
+
+/** Reads what a pull request's suggestions need: its files, the owners, the history, the requests. */
+export async function getSuggestions(
+  gh: GitHubClient,
+  owner: string,
+  repo: string,
+  number: number,
+  now = new Date(),
+): Promise<SuggestionsResponse | null> {
+  const base = `/repos/${owner}/${repo}`;
+  let pull: RawPull;
+  try {
+    pull = await gh.get<RawPull>(`${base}/pulls/${number}`);
+  } catch (error) {
+    if (error instanceof GitHubError && error.status === 404) return null;
+    throw error;
+  }
+  const [files, rules, reviews] = await Promise.all([
+    gh.paginate<RawFile>(`${base}/pulls/${number}/files`, {}, { maxPages: 3 }),
+    getCodeowners(gh, owner, repo),
+    gh.paginate<RawReview>(`${base}/pulls/${number}/reviews`, {}, { maxPages: 1 }),
+  ]);
+
+  // The folders it changes the most, and who changed them lately.
+  const weight = new Map<string, number>();
+  for (const file of files)
+    weight.set(folderOf(file.filename), (weight.get(folderOf(file.filename)) ?? 0) + file.changes);
+  const folders = [...weight]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, FOLDERS)
+    .map(([folder]) => folder);
+  const since = new Date(now.getTime() - LATELY_DAYS * 86_400_000).toISOString();
+  const touched = new Map<string, { login: string; count: number; avatarUrl: string }>();
+  const seenCommits = new Set<string>();
+  await mapLimit(folders, FOLDERS, async (folder) => {
+    const commits = await gh.get<RawCommit[]>(`${base}/commits`, {
+      path: folder || undefined,
+      since,
+      per_page: 100,
+    });
+    for (const commit of commits) {
+      // A commit in two of the folders counts once.
+      if (seenCommits.has(commit.sha)) continue;
+      seenCommits.add(commit.sha);
+      const who = commit.author;
+      if (!who || who.type === 'Bot' || who.login.endsWith('[bot]')) continue;
+      const entry = touched.get(key(who.login)) ?? { login: who.login, count: 0, avatarUrl: who.avatar_url };
+      entry.count++;
+      touched.set(key(who.login), entry);
+    }
+  });
+
+  // The owning teams' members, when GitHub shows them to you; otherwise the team stays a team.
+  const teams = [
+    ...new Set(
+      files
+        .map((f) => (rules ? ownersOf(rules, f.filename) : null))
+        .flatMap((r) => r?.owners ?? [])
+        .filter((o) => o.includes('/'))
+        .map(key),
+    ),
+  ].slice(0, TEAMS);
+  const teamMembers = new Map<string, string[]>();
+  await mapLimit(teams, TEAMS, async (team) => {
+    const [org, slug] = team.split('/');
+    try {
+      const members = await gh.get<{ login: string }[]>(`/orgs/${org}/teams/${slug}/members`, {
+        per_page: 30,
+      });
+      if (members.length)
+        teamMembers.set(
+          team,
+          members.map((m) => m.login),
+        );
+    } catch {
+      // Not shown to you: the team is suggested as a team.
+    }
+  });
+
+  return buildSuggestions({
+    owner,
+    author: pull.user?.login ?? null,
+    files,
+    rules,
+    touched,
+    teamMembers,
+    requested: new Set([
+      ...pull.requested_reviewers.map((r) => key(r.login)),
+      ...pull.requested_teams.map((t) => key(`${owner}/${t.slug}`)),
+    ]),
+    reviewed: new Set(reviews.map((r) => (r.user ? key(r.user.login) : '')).filter(Boolean)),
+  });
+}

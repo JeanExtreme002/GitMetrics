@@ -506,6 +506,52 @@ describe('repository pages, end to end', () => {
     return { ...github, send, page };
   }
 
+  it("a pull request's suggested reviewers: its code owners, who changed its code, never its author", async () => {
+    const codeowners = Buffer.from('/src/api/ @ana @octo\n/docs/ @octo/writers\n').toString('base64');
+    const { send } = await signedIn({
+      '/repos/octo/app/pulls/7': () =>
+        json({ user: { login: 'octo' }, requested_reviewers: [{ login: 'ana' }], requested_teams: [] }),
+      '/repos/octo/app/pulls/7/files': () =>
+        json([
+          { filename: 'src/api/users.ts', changes: 30 },
+          { filename: 'docs/api.md', changes: 4 },
+        ]),
+      '/repos/octo/app/pulls/7/reviews': () => json([{ user: { login: 'bo' } }]),
+      '/repos/octo/app/contents/.github/CODEOWNERS': () => json({ content: codeowners, encoding: 'base64' }),
+      '/repos/octo/app/commits': () =>
+        json([
+          { sha: 'a1', author: { login: 'bo', avatar_url: '' } },
+          { sha: 'b2', author: { login: 'bo', avatar_url: '' } },
+          { sha: 'c3', author: { login: 'dependabot[bot]', avatar_url: '', type: 'Bot' } },
+        ]),
+      '/orgs/octo/teams/writers/members': () => new Response('{"message":"Not Found"}', { status: 404 }),
+      '/graphql': () => json({ data: { search: { issueCount: 0, nodes: [] } } }),
+    });
+    const res = await send('/api/repos/octo/app/pull/7/reviewers');
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      codeowners: boolean;
+      ownedFiles: number;
+      suggestions: {
+        login: string;
+        kind: string;
+        requested: boolean;
+        alreadyReviewed: boolean;
+        changed: number;
+      }[];
+    };
+    expect(data).toMatchObject({ codeowners: true, ownedFiles: 2 });
+    expect(data.suggestions.map((s) => [s.login, s.kind])).toEqual([
+      ['ana', 'user'],
+      ['octo/writers', 'team'],
+      ['bo', 'user'],
+    ]);
+    expect(data.suggestions[0]).toMatchObject({ requested: true });
+    // Both folders' histories hold the same two commits: counted once each.
+    expect(data.suggestions[2]).toMatchObject({ alreadyReviewed: true, changed: 2 });
+    expect((await send('/api/repos/octo/app/pull/x/reviewers')).status).toBe(400);
+  });
+
   it('the reviewers page: the period read in windows, each pull request once', async () => {
     const reviewed = {
       number: 1,
