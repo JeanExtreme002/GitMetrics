@@ -54,6 +54,7 @@ import { getIssues, getMonthlyCounts, getPulls, windowMonths } from './metrics/p
 import { getDeployments, getReleases } from './metrics/releases.js';
 import { getActivityRanking, getTrafficRanking } from './metrics/rankings.js';
 import { getOverview, getRepo, listRepos, searchIssues, searchRepos } from './metrics/repos.js';
+import { REVIEWER_PERIODS, getReviewers, type ReviewerPeriod } from './metrics/reviewers.js';
 import { ACCOUNT, SEARCH_TEXT, getBaseline, getMyPulls } from './metrics/mine.js';
 import { getPullChurn } from './metrics/churn.js';
 import { getPull } from './metrics/pull.js';
@@ -738,6 +739,15 @@ export function createApp(options: AppOptions = {}) {
     actions: { ttl: 10 * MINUTE, load: (gh, o, r) => getActions(gh, o, r) },
     releases: { ttl: 30 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
     deployments: { ttl: 15 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
+    // About 650 pull requests with their reviews: read once an hour, or on Refresh.
+    reviewers: {
+      ttl: 60 * MINUTE,
+      load: (gh, o, r, c) => {
+        const months = Number(c.req.query('months') ?? 6);
+        const period = (REVIEWER_PERIODS as readonly number[]).includes(months) ? months : 6;
+        return getReviewers(gh, o, r, period as ReviewerPeriod);
+      },
+    },
   };
 
   // Monthly pull request or issue counts for any window, straight from GitHub search.
@@ -775,7 +785,7 @@ export function createApp(options: AppOptions = {}) {
     }
 
     const gh = github()!;
-    const key = `${config.auth!.login}:${owner}/${repo}:${section}:${c.req.query('commits') ?? ''}`;
+    const key = `${config.auth!.login}:${owner}/${repo}:${section}:${c.req.query('commits') ?? ''}:${c.req.query('months') ?? ''}`;
     const result = await memory.wrap(
       key,
       entry.ttl,
