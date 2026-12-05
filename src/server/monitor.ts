@@ -24,6 +24,11 @@ import { mapLimit } from './util.js';
 const MAX_NOTIFICATIONS = 200;
 /** What was already told about, per person, so a thing found twice is told once. */
 const MAX_SEEN = 400;
+/**
+ * Of that, what their public events told, kept apart: the feed read holds their latest 100 events,
+ * so a branch or tag in it is still remembered however much else was told since.
+ */
+const MAX_SEEN_EVENTS = 200;
 /** How far back each check looks past the last one: GitHub's search can be a few minutes late. */
 const OVERLAP_MS = 15 * 60_000;
 /** The latest items each search reads: a minute rarely brings more. */
@@ -373,7 +378,11 @@ export function newNotifications(
   for (const item of found) {
     if (!person.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
     const id = `${item.kind}:${item.url}:${item.at}`;
-    if (seen.has(id)) continue;
+    // Found again: told already, and remembered afresh, so what's still around is the last to go.
+    if (seen.delete(id)) {
+      seen.add(id);
+      continue;
+    }
     seen.add(id);
     if (item.kind === 'pr-pushed') {
       const pull = `${item.repo}#${item.number}`;
@@ -392,7 +401,15 @@ export function newNotifications(
       read: false,
     });
   }
-  return { notifications, seen: [...seen].slice(-MAX_SEEN) };
+  const ids = [...seen];
+  const fromEvents = (id: string) => FROM_EVENTS.some((kind) => id.startsWith(`${kind}:`));
+  return {
+    notifications,
+    seen: [
+      ...ids.filter((id) => !fromEvents(id)).slice(-MAX_SEEN),
+      ...ids.filter(fromEvents).slice(-MAX_SEEN_EVENTS),
+    ],
+  };
 }
 
 /** Checks everyone monitored once: their searches in a few queries, and the events of those who need them. */
