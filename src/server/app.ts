@@ -55,6 +55,7 @@ import { getDeployments, getReleases } from './metrics/releases.js';
 import { getActivityRanking, getTrafficRanking } from './metrics/rankings.js';
 import { getOverview, getRepo, listRepos, searchIssues, searchRepos } from './metrics/repos.js';
 import { REVIEWER_PERIODS, getReviewers, type ReviewerPeriod } from './metrics/reviewers.js';
+import { getSuggestions } from './metrics/owners.js';
 import { ACCOUNT, SEARCH_TEXT, getBaseline, getMyPulls } from './metrics/mine.js';
 import { getPullChurn } from './metrics/churn.js';
 import { getPull } from './metrics/pull.js';
@@ -361,6 +362,23 @@ export function createApp(options: AppOptions = {}) {
   });
 
   // One pull request, everything about it exact.
+  // Whom to ask for a review of a pull request: suggested only, as GitMetrics never asks on GitHub.
+  app.get('/api/repos/:owner/:repo/pull/:number/reviewers', async (c) => {
+    const { owner, repo, number } = c.req.param();
+    if (!NAME.test(owner) || !NAME.test(repo) || !/^\d{1,9}$/.test(number)) {
+      return c.json({ error: 'Invalid pull request.', status: 400 }, 400);
+    }
+    const gh = github()!;
+    const result = await memory.wrap(
+      `${config.auth!.login}:pull-reviewers:${owner}/${repo}#${number}`.toLowerCase(),
+      10 * MINUTE,
+      () => getSuggestions(gh, owner, repo, Number(number)),
+      c.req.query('refresh') === '1',
+    );
+    if (!result) return c.json({ error: 'Pull request not found.', status: 404 }, 404);
+    return c.json(result);
+  });
+
   app.get('/api/repos/:owner/:repo/pull/:number', async (c) => {
     const { owner, repo, number } = c.req.param();
     if (!NAME.test(owner) || !NAME.test(repo) || !/^\d{1,9}$/.test(number)) {

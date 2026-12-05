@@ -59,6 +59,7 @@ import { api } from '../../lib/api';
 import { date, dateTime, dayLabel, hours, num, percent, relative } from '../../lib/format';
 import { reviewerActivity, sharedFolder, span, type ReviewerPoint } from '../../lib/pulls';
 import { usePull, usePullChurn } from '../../lib/queries';
+import { FindReviewers } from '../../components/suggest';
 import { semantic } from '../../theme';
 import { stackedBars } from '../../lib/charts';
 
@@ -865,6 +866,12 @@ export function Pull() {
             </Text>
           </Title>
           <Group gap="xs" wrap="nowrap" style={{ flex: 'none' }}>
+            {/* Whom to ask for a review, while it's open; on a phone, below the title, for room. */}
+            {pull?.state === 'OPEN' && (
+              <Box visibleFrom="sm">
+                <FindReviewers owner={owner} repo={repo} number={number} />
+              </Box>
+            )}
             {pull && (
               <Tooltip label="Open on GitHub">
                 <ActionIcon
@@ -882,6 +889,11 @@ export function Pull() {
             <RefreshButton onRefresh={refresh} refreshing={refreshing} />
           </Group>
         </Group>
+        {pull?.state === 'OPEN' && (
+          <Box hiddenFrom="sm" mt="sm">
+            <FindReviewers owner={owner} repo={repo} number={number} />
+          </Box>
+        )}
         {pull && state && (
           <Group gap={10} wrap="wrap" align="center" mt={10}>
             <Badge

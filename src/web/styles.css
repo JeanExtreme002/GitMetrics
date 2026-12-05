@@ -869,8 +869,19 @@ a.bar-link:hover {
   background: var(--mantine-color-default-hover);
 }
 
-.reviewer-row {
-  grid-template-columns: 22px 26px minmax(0, 1fr) auto;
+/* A repository's reviewers, ranked: who, a bar to the best, how active, the number and its base. */
+.reviewer-rank {
+  grid-template-columns: 28px minmax(120px, 220px) 1fr 190px 92px 96px;
+}
+
+/* Compact once the content beside the sidebar can't fit the full row with room for its bar. */
+@media (max-width: 68em) {
+  .reviewer-rank {
+    grid-template-columns: 28px minmax(110px, 1fr) 60px 76px;
+  }
+  .reviewer-extra {
+    display: none;
+  }
 }
 
 .size-legend-row {

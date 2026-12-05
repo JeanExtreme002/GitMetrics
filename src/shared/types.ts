@@ -324,6 +324,36 @@ export interface ReviewersResponse {
   reviewers: ReviewerStats[];
 }
 
+/** Someone to ask for a review of a pull request, and why. */
+export interface ReviewerSuggestion {
+  /** A login, or org/team for a team whose members GitHub doesn't show you. */
+  login: string;
+  kind: 'user' | 'team';
+  avatarUrl: string | null;
+  /** Files of the pull request they own in CODEOWNERS. */
+  ownsFiles: number;
+  /** The CODEOWNERS patterns that make them an owner here, the first three. */
+  owns: string[];
+  /** The team they own the files through, when it's a team's. */
+  via: string | null;
+  /** Their commits, lately, in the folders the pull request changes the most. */
+  changed: number;
+  /** Already asked to review it, or already reviewed it. */
+  requested: boolean;
+  alreadyReviewed: boolean;
+}
+
+export interface SuggestionsResponse {
+  /** Whether the repository has a CODEOWNERS file. */
+  codeowners: boolean;
+  /** Files the pull request changes, and how many of them have owners. */
+  files: number;
+  ownedFiles: number;
+  /** The repository's owner, to name its teams. */
+  owner: string;
+  suggestions: ReviewerSuggestion[];
+}
+
 /** A pull request or an issue found in one repository, for the search scoped to it. */
 export interface IssueHit {
   number: number;
