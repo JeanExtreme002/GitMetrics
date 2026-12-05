@@ -1,10 +1,12 @@
-import { Anchor, Avatar, Badge, Box, Group, SegmentedControl, Select, Text } from '@mantine/core';
+import { Anchor, Avatar, Badge, Box, Button, Group, SegmentedControl, Select, Text } from '@mantine/core';
 import {
   IconClockHour4,
   IconFilter,
   IconGitPullRequest,
   IconInfoCircle,
   IconUserCheck,
+  IconUserQuestion,
+  IconUserSearch,
   IconUsers,
 } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
@@ -20,7 +22,7 @@ import {
   SectionHeader,
 } from '../../components/ui';
 import { date, hours, num, percent, relative } from '../../lib/format';
-import { useRepoParams, useSection } from '../../lib/queries';
+import { usePull, useRepoParams, useSection } from '../../lib/queries';
 import { useSuggestions } from '../../components/suggest';
 
 /*
@@ -35,10 +37,14 @@ interface Measure {
   value: string;
   label: string;
   caption: string;
+  /** The column of the number it ranks by. */
+  column: string;
   /** People ranked, best first, by the very number shown. */
   rank: (people: ReviewerStats[]) => ReviewerStats[];
   /** The number that puts them there, and what it's of. */
   show: (r: ReviewerStats) => { value: string; of: string };
+  /** How far along the bar: 1 for the best of those ranked. */
+  bar: (r: ReviewerStats, ranked: ReviewerStats[]) => number;
 }
 
 const enough = (people: ReviewerStats[]) => people.filter((r) => r.reviewed >= ENOUGH);
@@ -58,8 +64,10 @@ export const MEASURES: Measure[] = [
     label: 'Most reviews',
     caption:
       'Share of the reviewed pull requests they reviewed, each month weighing alike, so one busy stretch doesn’t decide it',
+    column: 'Share',
     rank: (people) => [...people].sort((a, b) => b.share - a.share || b.reviewed - a.reviewed),
     show: (r) => ({ value: percent(r.share), of: reviews(r.reviewed) }),
+    bar: (r, ranked) => r.share / Math.max(ranked[0]?.share ?? 0, 1e-9),
   },
   {
     value: 'fastest',
@@ -69,14 +77,19 @@ export const MEASURES: Measure[] = [
       enough(people)
         .filter((r) => r.medianHours != null)
         .sort((a, b) => a.medianHours! - b.medianHours! || b.reviewed - a.reviewed),
+    column: 'Median',
     show: (r) => ({ value: hours(r.medianHours), of: reviews(r.reviewed) }),
+    // The fastest fills it; twice as slow, half.
+    bar: (r, ranked) => Math.max(ranked[0]?.medianHours ?? 0, 0.05) / Math.max(r.medianHours ?? 0, 0.05),
   },
   {
     value: 'approves',
     label: 'Approves most',
     caption: 'Share of the pull requests they review that they approve',
+    column: 'Approved',
     rank: byRate((r) => r.approved),
     show: (r) => rate(r.approved, r.reviewed),
+    bar: (r) => r.approved / r.reviewed,
   },
   {
     value: 'thorough',
@@ -86,17 +99,22 @@ export const MEASURES: Measure[] = [
       enough(people).sort(
         (a, b) => b.comments / b.reviewed - a.comments / a.reviewed || b.reviewed - a.reviewed,
       ),
+    column: 'Comments',
     show: (r) => ({
       value: `${(r.comments / r.reviewed).toFixed(1)} per PR`,
-      of: `${num(r.comments)} ${r.comments === 1 ? 'comment' : 'comments'} on ${num(r.reviewed)}`,
+      of: `${num(r.comments)} on ${num(r.reviewed)}`,
     }),
+    bar: (r, ranked) =>
+      r.comments / r.reviewed / Math.max((ranked[0]?.comments ?? 0) / (ranked[0]?.reviewed || 1), 1e-9),
   },
   {
     value: 'quickest',
     label: 'Quickest to approve',
     caption: 'Share of the pull requests they review that they approve with no comment and no change asked',
+    column: 'Without a word',
     rank: byRate((r) => r.approvedPlain),
     show: (r) => rate(r.approvedPlain, r.reviewed),
+    bar: (r) => r.approvedPlain / r.reviewed,
   },
 ];
 
@@ -200,50 +218,72 @@ function Ranking({
   }
   return (
     <div className="rank-list lines-between">
-      {ranked.map((r, i) => (
-        <PersonAnchor
-          key={r.login}
-          login={r.login}
-          underline="never"
-          c="inherit"
-          className="pull-row reviewer-row"
-        >
-          <Text size="sm" c="dimmed" className="tabular" w={22} ta="right">
-            {i + 1}
-          </Text>
-          <Avatar src={r.avatarUrl} size={26} radius="xl" />
-          <Box miw={0}>
-            <Group gap={6} wrap="nowrap">
+      <div className="rank-row reviewer-rank rank-head">
+        <span />
+        <div className="rank-head-label">Reviewer</div>
+        <span />
+        <div className="rank-head-label reviewer-extra">Active</div>
+        <div className="rank-head-label rank-head-right">{measure.column}</div>
+        <div className="rank-head-label rank-head-right reviewer-extra">From</div>
+      </div>
+      {ranked.map((r, i) => {
+        const shown = measure.show(r);
+        const mark = marks?.get(r.login.toLowerCase());
+        return (
+          <PersonAnchor
+            key={r.login}
+            login={r.login}
+            underline="never"
+            c="inherit"
+            className="rank-row reviewer-rank"
+          >
+            <Text size="xs" c="dimmed" className="tabular rank-pos">
+              {String(i + 1).padStart(2, '0')}
+            </Text>
+            <Group gap={8} wrap="nowrap" miw={0}>
+              <Avatar src={r.avatarUrl} size={22} radius="xl" />
               <Text size="sm" fw={500} truncate>
                 {r.login}
               </Text>
-              {marks?.get(r.login.toLowerCase())?.asked && (
-                <Badge size="xs" variant="light" color="blue" tt="none">
+              {mark?.asked && (
+                <Badge size="xs" variant="light" color="blue" tt="none" style={{ flex: 'none' }}>
                   Asked
                 </Badge>
               )}
-              {marks?.get(r.login.toLowerCase())?.reviewed && (
-                <Badge size="xs" variant="light" color="teal" tt="none">
+              {mark?.reviewed && (
+                <Badge size="xs" variant="light" color="teal" tt="none" style={{ flex: 'none' }}>
                   Reviewed
                 </Badge>
               )}
             </Group>
-            <Text size="xs" c="dimmed" truncate>
-              Active in {r.activeMonths} of {data.months} {data.months === 1 ? 'month' : 'months'} · last
-              review {relative(r.lastReviewAt)}
+            <div className="rank-track">
+              <div
+                className="rank-fill"
+                style={{
+                  width: `${Math.min(1, Math.max(0, measure.bar(r, ranked))) * 100}%`,
+                  background: 'var(--mantine-color-teal-5)',
+                }}
+              />
+            </div>
+            <Text size="xs" c="dimmed" truncate className="reviewer-extra">
+              {r.activeMonths} of {data.months} {data.months === 1 ? 'month' : 'months'} ·{' '}
+              {relative(r.lastReviewAt)}
             </Text>
-          </Box>
-          {/* The number it's ranked by, and what it comes from. */}
-          <Box ta="right">
-            <Text size="sm" fw={600} className="tabular" style={{ whiteSpace: 'nowrap' }}>
-              {measure.show(r).value}
+            <Text size="sm" fw={600} ta="right" className="tabular" style={{ whiteSpace: 'nowrap' }}>
+              {shown.value}
             </Text>
-            <Text size="xs" c="dimmed" className="tabular" style={{ whiteSpace: 'nowrap' }}>
-              {measure.show(r).of}
+            <Text
+              size="xs"
+              c="dimmed"
+              ta="right"
+              className="tabular reviewer-extra"
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              {shown.of}
             </Text>
-          </Box>
-        </PersonAnchor>
-      ))}
+          </PersonAnchor>
+        );
+      })}
     </div>
   );
 }
@@ -267,67 +307,67 @@ export function forPull(data: SuggestionsResponse) {
   };
 }
 
-/** The ranking narrowed to one pull request's code owners: said plainly, with a way back to everyone. */
-function PullFilter({
-  owner,
-  repo,
-  number,
+/** For a pull request: whom the ranking is among, and anything worth knowing about who's missing. */
+function PullContext({
   data,
   reviewers,
 }: {
-  owner: string;
-  repo: string;
-  number: string;
   data: SuggestionsResponse | undefined;
   reviewers: ReviewersResponse;
 }) {
   const kept = data ? forPull(data) : null;
   const shown = kept ? reviewers.reviewers.filter((r) => kept.logins.has(r.login.toLowerCase())).length : 0;
   const away = kept ? kept.logins.size - shown : 0;
-  const pull = (
-    <Anchor component={Link} to={`/r/${owner}/${repo}/pull/${number}`} size="sm" fw={600}>
-      #{number}
-    </Anchor>
-  );
-  const notes: string[] = [];
-  if (kept && !kept.owners) {
-    notes.push(
-      kept.teams.length
-        ? `Its files belong to ${kept.teams.map((t) => `@${t}`).join(', ')}, whose members GitHub doesn't show you, so these are who changed its code lately.`
-        : 'This repository has no code owners for its files, so these are who changed its code lately.',
+  const lines: string[] = [];
+  if (!kept) lines.push('Finding the code owners of its files…');
+  else if (kept.owners)
+    lines.push('Ranked among the code owners of its files, by how they have reviewed here.');
+  else if (kept.teams.length)
+    lines.push(
+      `Its files belong to ${kept.teams.map((t) => `@${t}`).join(', ')}, whose members GitHub doesn't show you: ranked among who changed its code lately instead.`,
     );
-  } else if (kept?.teams.length) {
-    notes.push(
+  else lines.push('No code owners for its files: ranked among who changed its code lately.');
+  if (kept?.owners && kept.teams.length)
+    lines.push(
       `${kept.teams.map((t) => `@${t}`).join(', ')} own files too, but GitHub doesn't show you the members.`,
     );
-  }
   // Owners missing from the ranking are worth knowing of; of all who changed the code, it's expected.
-  if (kept?.owners && away > 0) notes.push(`${num(away)} of them haven't reviewed here in this period.`);
+  if (kept?.owners && away > 0) lines.push(`${num(away)} of them haven't reviewed here in this period.`);
   return (
-    <Box mb={24} className="pull-filter">
-      <Group gap={8} wrap="nowrap" justify="space-between" align="flex-start">
-        <Group gap={8} wrap="nowrap" align="flex-start" miw={0}>
-          <IconFilter size={16} stroke={1.7} style={{ flex: 'none', marginTop: 3 }} />
-          <Text size="sm">
-            {!kept ? (
-              <>Finding the code owners of {pull}…</>
-            ) : kept.owners ? (
-              <>Code owners of {pull}'s files</>
-            ) : (
-              <>Who changed {pull}'s code lately</>
-            )}
-          </Text>
-        </Group>
-        <Anchor component={Link} to="?" size="sm" style={{ flex: 'none' }}>
-          Show everyone
-        </Anchor>
-      </Group>
-      {notes.length > 0 && (
-        <Text size="xs" c="dimmed" mt={4} pl={24}>
-          {notes.join(' ')}
-        </Text>
-      )}
-    </Box>
+    <Group gap={8} wrap="nowrap" mb={12} align="flex-start">
+      <IconFilter size={16} stroke={1.7} style={{ flex: 'none', marginTop: 2 }} />
+      <Text size="sm">{lines.join(' ')}</Text>
+    </Group>
+  );
+}
+
+/** A pull request's own numbers, in place of the repository's: who's suggested, asked, reviewed. */
+function PullStatsRow({ data }: { data: SuggestionsResponse }) {
+  const kept = forPull(data);
+  const among = data.suggestions.filter((s) => s.kind === 'user' && kept.logins.has(s.login.toLowerCase()));
+  return (
+    <Counters>
+      <Counter
+        icon={IconUsers}
+        value={num(kept.logins.size)}
+        label={kept.owners ? 'Code owners' : 'Changed its code'}
+        hint={
+          kept.owners ? 'People who own its files in CODEOWNERS' : 'Who changed its code in the last 6 months'
+        }
+      />
+      <Counter
+        icon={IconUserQuestion}
+        value={num(among.filter((s) => s.requested).length)}
+        label="Asked"
+        hint="Of them, already asked to review it"
+      />
+      <Counter
+        icon={IconUserCheck}
+        value={num(among.filter((s) => s.alreadyReviewed).length)}
+        label="Reviewed"
+        hint="Of them, already reviewed it"
+      />
+    </Counters>
   );
 }
 
@@ -347,19 +387,56 @@ export function Reviewers() {
       ? { ...data, reviewers: data.reviewers.filter((r) => kept.logins.has(r.login.toLowerCase())) }
       : data;
 
+  const pull = usePull(owner, repo, pr);
+
   return (
     <>
-      <PageHeader
-        title="Reviewers"
-        icon={<IconUserCheck size={26} stroke={1.6} />}
-        description="Who reviews pull requests here, and how: to know whom to ask for a review."
-        stats={query.data ? <ReviewerStatsRow data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
-      />
+      {pr ? (
+        // For one pull request: its own title, numbers and way back, so it can't pass for the whole repository's.
+        <PageHeader
+          title={`Reviewers for #${pr}`}
+          icon={<IconUserSearch size={26} stroke={1.6} />}
+          description={
+            <>
+              <Anchor component={Link} to={`/r/${owner}/${repo}/pull/${pr}`} c="dimmed" inherit>
+                {pull.data?.title ?? `Pull request #${pr}`}
+              </Anchor>
+              {/* On a phone, the way back to everyone is here, for the title's room. */}
+              <Anchor component={Link} to="?" inherit display="block" mt={4} hiddenFrom="sm">
+                All reviewers
+              </Anchor>
+            </>
+          }
+          stats={suggestions.data ? <PullStatsRow data={suggestions.data} /> : undefined}
+          actions={
+            <Box visibleFrom="sm">
+              <Button
+                component={Link}
+                to="?"
+                variant="default"
+                leftSection={<IconUsers size={16} stroke={1.7} />}
+              >
+                All reviewers
+              </Button>
+            </Box>
+          }
+          onRefresh={query.refresh}
+          refreshing={query.refreshing}
+        />
+      ) : (
+        <PageHeader
+          title="Reviewers"
+          icon={<IconUserCheck size={26} stroke={1.6} />}
+          description="Who reviews pull requests here, and how: to know whom to ask for a review."
+          stats={query.data ? <ReviewerStatsRow data={query.data} /> : undefined}
+          onRefresh={query.refresh}
+          refreshing={query.refreshing}
+        />
+      )}
       <QueryView query={query}>
         {(data) => (
           <>
+            {pr && <PullContext data={suggestions.data} reviewers={data} />}
             <Scope data={data} months={months} />
             <SectionHeader
               title={measure.label}
@@ -384,10 +461,16 @@ export function Reviewers() {
               onChange={(v) => v && setMeasureValue(v)}
               data={MEASURES.map((m) => ({ value: m.value, label: m.label }))}
             />
-            {pr && (
-              <PullFilter owner={owner} repo={repo} number={pr} data={suggestions.data} reviewers={data} />
+            {pr && !kept ? (
+              // Not the whole repository's list in the meantime: it would pass for the pull request's.
+              <NoData>
+                {suggestions.error
+                  ? "Couldn't find its code owners. Refresh to try again."
+                  : 'Finding its code owners…'}
+              </NoData>
+            ) : (
+              <Ranking data={narrow(data)} measure={measure} marks={kept?.marks} />
             )}
-            <Ranking data={narrow(data)} measure={measure} marks={kept?.marks} />
           </>
         )}
       </QueryView>
