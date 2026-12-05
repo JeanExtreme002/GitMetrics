@@ -55,7 +55,8 @@ export type Section =
   | 'files'
   | 'actions'
   | 'releases'
-  | 'deployments';
+  | 'deployments'
+  | 'reviewers';
 
 const sectionUrl = (owner: string, repo: string, section: Section, params: Record<string, string>) => {
   const query = new URLSearchParams(params).toString();
