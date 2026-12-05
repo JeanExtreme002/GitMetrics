@@ -11,6 +11,8 @@ import type { LaunchStatus } from '../shared/types.js';
  * - Linux: a .desktop entry in the apps menu, and one in the XDG autostart folder.
  * - Windows: a shortcut in the Start menu, and one in its Startup folder.
  *
+ * On Linux and Windows, the shortcut among the apps also goes on the desktop, where there is one.
+ *
  * Both run a small launcher script kept in the data folder, which starts GitMetrics with the same
  * Node and the same command it was started with, quietly, with no terminal window.
  */
@@ -32,8 +34,8 @@ export interface LaunchEnvironment {
   /** The app's icon as a PNG, to give the shortcut a face. */
   icon: string | null;
   env: NodeJS.ProcessEnv;
-  /** Runs a system tool (PowerShell, sips, iconutil): a stand-in in tests. */
-  run?: (file: string, args: string[]) => Promise<void>;
+  /** Runs a system tool (PowerShell, sips, iconutil...), and gives what it printed: a stand-in in tests. */
+  run?: (file: string, args: string[]) => Promise<string | void>;
 }
 
 /** Where GitMetrics answers when nothing else asks for a port: where a shortcut finds it. */
@@ -53,9 +55,9 @@ const supported = (platform: NodeJS.Platform): platform is Platform =>
   platform === 'darwin' || platform === 'linux' || platform === 'win32';
 
 const runTool = (file: string, args: string[]) =>
-  new Promise<void>((resolve, reject) => {
-    execFile(file, args, { timeout: 20_000, windowsHide: true }, (error) =>
-      error ? reject(error) : resolve(),
+  new Promise<string>((resolve, reject) => {
+    execFile(file, args, { timeout: 20_000, windowsHide: true }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
     );
   });
 
@@ -262,8 +264,27 @@ export function pngToIco(png: Buffer): Buffer {
 /** A PowerShell string, single-quoted. */
 const ps = (text: string) => `'${text.replace(/'/g, "''")}'`;
 
-async function windowsShortcut(e: LaunchEnvironment, file: string, launcher: string, extra: string) {
-  const run = e.run ?? runTool;
+/** The desktop's own shortcut on Windows, wherever the system keeps the desktop (OneDrive too). */
+const WINDOWS_DESKTOP = `(Join-Path ([Environment]::GetFolderPath('Desktop')) '${NAME}.lnk')`;
+
+/** Runs a PowerShell command, quietly. */
+const powershell = (e: LaunchEnvironment, script: string) =>
+  (e.run ?? runTool)('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-Command',
+    script,
+  ]);
+
+async function windowsShortcut(
+  e: LaunchEnvironment,
+  file: string,
+  launcher: string,
+  extra: string,
+  desktop = false,
+) {
   let icon = '';
   if (e.icon) {
     icon = path.join(e.dataDir, 'gitmetrics.ico');
@@ -279,15 +300,14 @@ async function windowsShortcut(e: LaunchEnvironment, file: string, launcher: str
     `$s.Description = ${ps(COMMENT)}`,
     ...(icon ? [`$s.IconLocation = ${ps(icon)}`] : []),
     '$s.Save()',
+    // A copy on the desktop too, its failure caught there so it never fails the rest: the Start menu's is enough.
+    ...(desktop
+      ? [
+          `try { Copy-Item -LiteralPath ${ps(file)} -Destination ${WINDOWS_DESKTOP} -Force -ErrorAction Stop } catch {}`,
+        ]
+      : []),
   ].join('; ');
-  await run('powershell.exe', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-Command',
-    script,
-  ]);
+  await powershell(e, script);
 }
 
 async function macApp(e: LaunchEnvironment, app: string, launcher: string) {
@@ -330,24 +350,72 @@ async function macApp(e: LaunchEnvironment, app: string, launcher: string) {
   }
 }
 
-/** Adds GitMetrics to the computer's apps, or takes it away. */
+/**
+ * The desktop's folder on Linux, as the system names it in its language, from the XDG user dirs; null
+ * where there's none (a desktop that shows no icons, or no xdg-user-dir to ask).
+ */
+async function linuxDesktop(e: LaunchEnvironment): Promise<string | null> {
+  try {
+    const dir = ((await (e.run ?? runTool)('xdg-user-dir', ['DESKTOP'])) ?? '').trim();
+    // With no desktop set, it names the home folder itself.
+    return dir && path.resolve(dir) !== path.resolve(e.home) && existsSync(dir) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+/** On the Linux desktop: launchable, and trusted the way GNOME's own "Allow Launching" does. */
+async function linuxDesktopShortcut(e: LaunchEnvironment, entry: string) {
+  const dir = await linuxDesktop(e);
+  if (!dir) return;
+  const file = path.join(dir, 'gitmetrics.desktop');
+  try {
+    writeFileSync(file, entry);
+    chmodSync(file, 0o755);
+  } catch {
+    return;
+  }
+  await (e.run ?? runTool)('gio', ['set', file, 'metadata::trusted', 'true']).catch(() => {});
+}
+
+/** Takes its shortcut off the desktop, if it's there: never in the way of the rest. */
+async function removeDesktopShortcut(e: LaunchEnvironment) {
+  if (e.platform === 'win32') {
+    await powershell(
+      e,
+      `try { Remove-Item -LiteralPath ${WINDOWS_DESKTOP} -Force -ErrorAction Stop } catch {}`,
+    ).catch(() => {});
+  } else if (e.platform === 'linux') {
+    const dir = await linuxDesktop(e);
+    try {
+      if (dir) rmSync(path.join(dir, 'gitmetrics.desktop'), { force: true });
+    } catch {
+      // A desktop it can't write to: the rest is done all the same.
+    }
+  }
+}
+
+/** Adds GitMetrics to the computer's apps, and its desktop on Linux and Windows, or takes it away. */
 export async function setShortcut(e: LaunchEnvironment, enabled: boolean) {
   if (!supported(e.platform)) throw new Error('Not supported on this system.');
   const { shortcut } = launchPaths(e);
   if (!enabled) {
     rmSync(shortcut, { recursive: true, force: true });
+    await removeDesktopShortcut(e);
     return;
   }
   const launcher = writeLauncher(e);
   if (e.platform === 'darwin') return macApp(e, shortcut, launcher);
-  if (e.platform === 'win32') return windowsShortcut(e, shortcut, launcher, '');
+  if (e.platform === 'win32') return windowsShortcut(e, shortcut, launcher, '', true);
   let icon: string | null = null;
   if (e.icon) {
     icon = path.join(e.dataDir, 'gitmetrics.png');
     copyFileSync(e.icon, icon);
   }
+  const entry = desktopEntry(launcher, icon, false);
   mkdirSync(path.dirname(shortcut), { recursive: true });
-  writeFileSync(shortcut, desktopEntry(launcher, icon, false));
+  writeFileSync(shortcut, entry);
+  await linuxDesktopShortcut(e, entry);
 }
 
 /**

@@ -255,6 +255,69 @@ describe('a shortcut and the start with the computer', () => {
     expect(paths.autostart).toContain(path.join('Programs', 'Startup'));
   });
 
+  it('on Linux: on the desktop too, where there is one, launchable and trusted, and gone again', async () => {
+    const desktop = path.join(home, 'Área de Trabalho');
+    mkdirSync(desktop, { recursive: true });
+    const e = environment('linux');
+    e.run = async (file, args) => {
+      e.calls.push([file, ...args]);
+      return file === 'xdg-user-dir' ? `${desktop}\n` : undefined;
+    };
+    const onDesktop = path.join(desktop, 'gitmetrics.desktop');
+    await setShortcut(e, true);
+    expect(readFileSync(onDesktop, 'utf8')).toBe(readFileSync(launchPaths(e).shortcut, 'utf8'));
+    if (process.platform !== 'win32') expect(statSync(onDesktop).mode & 0o111).toBeTruthy();
+    expect(e.calls).toContainEqual(['gio', 'set', onDesktop, 'metadata::trusted', 'true']);
+    await setShortcut(e, false);
+    expect(existsSync(onDesktop)).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    "on Linux: a desktop it can't write to never stops the apps menu entry from going",
+    async () => {
+      const desktop = path.join(home, 'Desktop');
+      mkdirSync(desktop, { recursive: true });
+      const e = environment('linux');
+      e.run = async (file) => (file === 'xdg-user-dir' ? desktop : undefined);
+      await setShortcut(e, true);
+      chmodSync(desktop, 0o555);
+      try {
+        await expect(setShortcut(e, false)).resolves.toBeUndefined();
+        expect(existsSync(launchPaths(e).shortcut)).toBe(false);
+      } finally {
+        chmodSync(desktop, 0o755);
+      }
+    },
+  );
+
+  it('on Linux: no desktop, no desktop shortcut, and the apps menu still has it', async () => {
+    const e = environment('linux');
+    // With no desktop set, xdg-user-dir names the home folder; without it at all, it fails.
+    for (const answer of [async () => `${home}\n`, async () => Promise.reject(new Error('not found'))]) {
+      e.run = async (file) => (file === 'xdg-user-dir' ? answer() : undefined);
+      await setShortcut(e, true);
+      expect(existsSync(launchPaths(e).shortcut)).toBe(true);
+      expect(existsSync(path.join(home, 'gitmetrics.desktop'))).toBe(false);
+      await setShortcut(e, false);
+    }
+  });
+
+  it('on Windows: the Start menu shortcut copied to the desktop, and taken off it again', async () => {
+    const e = environment('win32');
+    const paths = launchPaths(e);
+    await setShortcut(e, true);
+    const made = e.calls.at(-1)!.at(-1)!;
+    expect(made).toContain(`Copy-Item -LiteralPath '${paths.shortcut}'`);
+    expect(made).toContain("[Environment]::GetFolderPath('Desktop')) 'GitMetrics.lnk'");
+    // Caught in PowerShell, so a desktop it can't write to never fails the Start menu's.
+    expect(made).toMatch(/try \{ Copy-Item [^}]* -ErrorAction Stop \} catch \{\}$/);
+    await setShortcut(e, false);
+    const removed = e.calls.at(-1)!;
+    expect(removed[0]).toBe('powershell.exe');
+    expect(removed.at(-1)).toMatch(/^try \{ Remove-Item [^}]* -ErrorAction Stop \} catch \{\}$/);
+    expect(removed.at(-1)).toContain("GetFolderPath('Desktop')) 'GitMetrics.lnk'");
+  });
+
   it("isn't offered where it can't be done", async () => {
     const e = environment('freebsd');
     expect(launchStatus(e)).toMatchObject({ supported: false });
@@ -340,7 +403,7 @@ describe('the launch routes', () => {
   it('sets up what was chosen, marks it offered, and refuses what it cannot do', async () => {
     const e = environment('linux');
     const send = await signedIn({
-      launch: { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env },
+      launch: { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env, run: e.run },
     });
     expect(await (await send('/api/launch')).json()).toEqual({
       supported: true,
@@ -369,7 +432,7 @@ describe('the launch routes', () => {
 
   it('is offered once more after a Not now, weeks on, and not at all once chosen in Settings', async () => {
     const e = environment('linux');
-    const launch = { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env };
+    const launch = { platform: e.platform, home, command: e.command, icon: e.icon, env: e.env, run: e.run };
     const send = await signedIn({ launch });
     const file = path.join(home, 'data', 'config.json');
     const putOff = (ago: number) => {
