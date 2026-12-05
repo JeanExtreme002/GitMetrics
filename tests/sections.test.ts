@@ -540,9 +540,45 @@ describe('repository pages, end to end', () => {
     expect(data.reviewers).toEqual([expect.objectContaining({ login: 'ana', reviewed: 1 })]);
     const windows = urls.filter((u) => u.pathname === '/graphql').length;
     expect(windows).toBeGreaterThanOrEqual(13);
+    // A period not offered is refused, not read as six months under a cache entry of its own.
+    const before = urls.length;
+    for (const bad of ['4', 'foo', '']) {
+      expect((await send(`/api/repos/octo/app/reviewers?months=${bad}`)).status, bad).toBe(400);
+    }
+    expect(urls.length).toBe(before);
     // Every other window read from its other end, so the sample spreads across each.
     expect(orders.filter((q) => q.includes('sort:created-asc'))).toHaveLength(6);
     expect(orders.filter((q) => q.includes('sort:created-desc'))).toHaveLength(7);
+  });
+
+  it('the reviewers page: a window GitHub fails is left out and said, not the whole page', async () => {
+    let asked = 0;
+    const reviewed = (number: number) => ({
+      number,
+      createdAt: isoDaysAgo(3),
+      closedAt: isoDaysAgo(2),
+      author: { login: 'octo', __typename: 'User' },
+      reviews: {
+        nodes: [
+          {
+            author: { login: 'ana', avatarUrl: '', __typename: 'User' },
+            state: 'APPROVED',
+            submittedAt: isoDaysAgo(2),
+            comments: { totalCount: 0 },
+          },
+        ],
+      },
+      timelineItems: { nodes: [] },
+    });
+    const { send } = await signedIn({
+      '/graphql': () =>
+        ++asked === 1
+          ? new Response(JSON.stringify({ message: 'Bad Gateway' }), { status: 502 })
+          : json({ data: { search: { issueCount: 1, nodes: [reviewed(asked)] } } }),
+    });
+    const res = await send('/api/repos/octo/app/reviewers?months=6');
+    expect(res.status).toBe(200);
+    expect((await res.json()) as { missed: number; pulls: number }).toMatchObject({ missed: 1, pulls: 12 });
   });
 
   it("the search scoped to an account searches only that account's repositories", async () => {

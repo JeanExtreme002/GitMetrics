@@ -318,6 +318,8 @@ export interface ReviewersResponse {
   to: string | null;
   /** Months with any review in what was read. */
   months: number;
+  /** Stretches of the period GitHub couldn't answer for in time, left out. */
+  missed: number;
   lastReviewAt: string | null;
   reviewers: ReviewerStats[];
 }

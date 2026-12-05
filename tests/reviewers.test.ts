@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { type RawReviewedPull, buildReviewers, reviewerWindows } from '../src/server/metrics/reviewers';
 
-const review = (login: string, state: string, submittedAt: string, comments = 0, bot = false) => ({
+const review = (
+  login: string,
+  state: string,
+  submittedAt: string,
+  comments = 0,
+  bot = false,
+  bodyText = '',
+) => ({
   author: { login, avatarUrl: `https://avatars/${login}`, __typename: bot ? 'Bot' : 'User' },
   state,
   submittedAt,
+  bodyText,
   comments: { totalCount: comments },
 });
 
@@ -128,7 +136,51 @@ describe('who reviews a repository', () => {
   });
 });
 
+describe('a busy pull request', () => {
+  it('still counts a reviewer past the first reviews read, and their last word, once', () => {
+    const early = Array.from({ length: 30 }, (_, i) =>
+      review('bo', 'COMMENTED', `2026-03-01T00:${String(i).padStart(2, '0')}:00Z`),
+    );
+    const late = review('ana', 'APPROVED', '2026-03-02T00:00:00Z');
+    const busy = {
+      ...pull(1, '2026-03-03T00:00:00Z', early),
+      latestReviews: { nodes: [early.at(-1)!, late] },
+    };
+    const result = build([busy]);
+    expect(of(result, 'ana')).toMatchObject({ reviewed: 1, approved: 1 });
+    // bo's latest review is among the first ones too: counted once.
+    expect(of(result, 'bo')).toMatchObject({ reviewed: 1 });
+  });
+});
+
+describe('a written summary', () => {
+  it('counts as a comment, so an approval with one is not an approval without a word', () => {
+    const result = build([
+      pull(1, '2026-03-01T00:00:00Z', [
+        review('ana', 'APPROVED', '2026-03-01T00:00:00Z', 0, false, 'Looks good, but watch the cache.'),
+      ]),
+      pull(2, '2026-03-02T00:00:00Z', [review('ana', 'APPROVED', '2026-03-02T00:00:00Z', 0, false, '  ')]),
+    ]);
+    expect(of(result, 'ana')).toMatchObject({ approved: 2, comments: 1, approvedPlain: 1 });
+  });
+});
+
 describe('the months of a period', () => {
+  it('are when they reviewed, not when the pull request closed; outside the period, not at all', () => {
+    const now = new Date('2026-07-15T00:00:00Z');
+    const pulls = [
+      // Both reviewed in the same stretch, closed months apart.
+      pull(1, '2026-07-01T00:00:00Z', [review('ana', 'APPROVED', '2026-02-01T00:00:00Z')]),
+      pull(2, '2026-03-20T00:00:00Z', [review('ana', 'APPROVED', '2026-02-02T00:00:00Z')]),
+      // Reviewed before the period began.
+      pull(3, '2026-02-10T00:00:00Z', [review('bo', 'APPROVED', '2025-12-01T00:00:00Z')]),
+    ];
+    const result = buildReviewers(pulls, { closed: 3, recent: true, period: { months: 6, now } });
+    expect(of(result, 'ana')?.activeMonths).toBe(1);
+    expect(of(result, 'bo')?.activeMonths).toBe(0);
+    expect(result.months).toBe(1);
+  });
+
   it('are equal stretches of it, however its calendar months fall', () => {
     const now = new Date('2026-07-15T00:00:00Z');
     const pulls = ['2026-07-14', '2026-06-01', '2026-02-01', '2026-01-16'].map((day, i) =>

@@ -110,7 +110,13 @@ function ReviewerStatsRow({ data }: { data: ReviewersResponse }) {
     .map((r) => r.medianHours)
     .filter((h): h is number => h != null)
     .sort((a, b) => a - b);
-  const middle = waits.length ? waits[Math.floor(waits.length / 2)]! : null;
+  const half = Math.floor(waits.length / 2);
+  // The median: the middle one, or the two middle ones' mean.
+  const middle = !waits.length
+    ? null
+    : waits.length % 2
+      ? waits[half]!
+      : (waits[half - 1]! + waits[half]!) / 2;
   return (
     <Counters>
       <Counter
@@ -142,7 +148,7 @@ function Scope({ data, months }: { data: ReviewersResponse; months: string }) {
   const lines: ReactNode[] = [];
   if (!data.recent) {
     lines.push(
-      `Few or no pull requests were closed in the last ${period}, so these come from the ${num(data.pulls)} most recent, ${span}.`,
+      `Few or no pull requests were closed in the last ${period}, so these come from the ${num(data.pulls)} closed pull requests with the latest activity, ${span}.`,
     );
   } else if (data.closed != null && data.closed > data.pulls) {
     lines.push(
@@ -150,6 +156,11 @@ function Scope({ data, months }: { data: ReviewersResponse; months: string }) {
     );
   } else {
     lines.push(`From the ${num(data.pulls)} pull requests ${span}.`);
+  }
+  if (data.missed) {
+    lines.push(
+      `GitHub couldn't answer for ${data.missed} of the period's 13 stretches in time: they're left out. Refresh to try again.`,
+    );
   }
   if (data.lastReviewAt && Date.now() - Date.parse(data.lastReviewAt) > HALF_YEAR) {
     lines.push(
@@ -249,6 +260,7 @@ export function Reviewers() {
             />
             <Select
               hiddenFrom="sm"
+              aria-label="Rank reviewers by"
               mb="md"
               allowDeselect={false}
               value={measure.value}

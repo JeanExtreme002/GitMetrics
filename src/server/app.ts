@@ -739,14 +739,11 @@ export function createApp(options: AppOptions = {}) {
     actions: { ttl: 10 * MINUTE, load: (gh, o, r) => getActions(gh, o, r) },
     releases: { ttl: 30 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
     deployments: { ttl: 15 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
-    // About 650 pull requests with their reviews: read once an hour, or on Refresh.
+    // About 650 pull requests with their reviews: read once an hour, or on Refresh. The period is
+    // checked before this, so only the three valid ones are ever read and kept.
     reviewers: {
       ttl: 60 * MINUTE,
-      load: (gh, o, r, c) => {
-        const months = Number(c.req.query('months') ?? 6);
-        const period = (REVIEWER_PERIODS as readonly number[]).includes(months) ? months : 6;
-        return getReviewers(gh, o, r, period as ReviewerPeriod);
-      },
+      load: (gh, o, r, c) => getReviewers(gh, o, r, Number(c.req.query('months') ?? 6) as ReviewerPeriod),
     },
   };
 
@@ -780,12 +777,20 @@ export function createApp(options: AppOptions = {}) {
     const { owner, repo, section } = c.req.param();
     const entry = sections[section];
     if (!entry) return c.json({ error: 'Unknown section.', status: 404 }, 404);
+    const months = c.req.query('months');
+    if (
+      section === 'reviewers' &&
+      months !== undefined &&
+      !(REVIEWER_PERIODS as readonly number[]).includes(Number(months))
+    ) {
+      return c.json({ error: 'Unknown period: 3, 6 or 12 months.', status: 400 }, 400);
+    }
     if (!NAME.test(owner) || !NAME.test(repo)) {
       return c.json({ error: 'Invalid repository name.', status: 400 }, 400);
     }
 
     const gh = github()!;
-    const key = `${config.auth!.login}:${owner}/${repo}:${section}:${c.req.query('commits') ?? ''}:${c.req.query('months') ?? ''}`;
+    const key = `${config.auth!.login}:${owner}/${repo}:${section}:${c.req.query('commits') ?? ''}:${section === 'reviewers' ? (months ?? '6') : ''}`;
     const result = await memory.wrap(
       key,
       entry.ttl,
