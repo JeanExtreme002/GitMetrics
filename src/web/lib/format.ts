@@ -19,6 +19,21 @@ export const compact = (value: number | null | undefined) =>
 export const percent = (ratio: number | null | undefined, digits = 0) =>
   ratio == null ? '—' : `${(ratio * 100).toFixed(digits)}%`;
 
+const SIZE_UNITS = ['KB', 'MB', 'GB', 'TB'];
+
+/** A size GitHub gives in kilobytes, as Git counts them (1,024 to the next): "840 KB", "12.4 MB", "1.1 GB". */
+export function diskSize(kb: number): string {
+  let value = kb;
+  let unit = 0;
+  // Rounded as shown (a decimal below 100), so 1,023.9 KB reads 1 MB rather than 1,024 KB.
+  const shown = (v: number) => (v < 100 ? Math.round(v * 10) / 10 : Math.round(v));
+  while (shown(value) >= 1024 && unit < SIZE_UNITS.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${integer.format(shown(value))} ${SIZE_UNITS[unit]}`;
+}
+
 export function duration(ms: number | null | undefined): string {
   if (ms == null || Number.isNaN(ms)) return '—';
   const s = Math.round(ms / 1000);
