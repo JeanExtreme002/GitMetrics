@@ -159,7 +159,10 @@ export class MemoryCache {
 
     const value = load();
     this.entries.set(key, { expires: Date.now() + ttlMs, value });
-    value.catch(() => this.entries.delete(key));
+    // A failure isn't kept, unless a refresh has put another load in its place meanwhile.
+    value.catch(() => {
+      if (this.entries.get(key)?.value === value) this.entries.delete(key);
+    });
     return value;
   }
 

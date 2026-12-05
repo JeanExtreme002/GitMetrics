@@ -116,6 +116,18 @@ describe('MemoryCache', () => {
     expect(await cache.wrap('k', 1000, load)).toBe(1);
     expect(await cache.wrap('k', 1000, load, true)).toBe(2);
   });
+
+  it("an older load failing after a refresh doesn't drop the refreshed value", async () => {
+    const cache = new MemoryCache();
+    let fail!: (error: Error) => void;
+    const old = cache.wrap('k', 60_000, () => new Promise<number>((_, reject) => (fail = reject)));
+    await cache.wrap('k', 60_000, async () => 2, true);
+    fail(new Error('timed out'));
+    await expect(old).rejects.toThrow('timed out');
+    let calls = 0;
+    expect(await cache.wrap('k', 60_000, async () => ++calls)).toBe(2);
+    expect(calls).toBe(0);
+  });
 });
 
 describe('local server', () => {

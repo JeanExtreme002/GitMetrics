@@ -124,10 +124,13 @@ export const timeTick = (spanDays: number) => (day: string) =>
 
 export const hourLabel = (hour: number) => `${hour % 12 === 0 ? 12 : hour % 12}${hour < 12 ? 'am' : 'pm'}`;
 
-/** GitHub renders ":snake:" style shortcodes as emoji; the API returns them raw, so drop them. */
+/**
+ * GitHub renders ":snake:" style shortcodes as emoji; the API returns them raw, so drop them. One
+ * stands apart from the words around it: node:20:alpine and 10:30:45 stay as written.
+ */
 export const cleanText = (text: string | null | undefined) =>
   (text ?? '')
-    .replace(/:[a-z0-9_+-]+:/gi, '')
+    .replace(/(?<!\w):[a-z0-9_+-]+:(?!\w)/gi, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,!?])/g, '$1')
     .trim();
