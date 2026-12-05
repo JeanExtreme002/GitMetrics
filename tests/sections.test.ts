@@ -521,7 +521,12 @@ describe('repository pages, end to end', () => {
           { filename: 'src/api/users.ts', changes: 30 },
           { filename: 'docs/api.md', changes: 4 },
         ]),
-      '/repos/octo/app/pulls/7/reviews': () => json([{ user: { login: 'bo' } }]),
+      // bo's review was given; ana's is a draft still pending, not a review.
+      '/repos/octo/app/pulls/7/reviews': () =>
+        json([
+          { user: { login: 'bo' }, state: 'COMMENTED' },
+          { user: { login: 'ana' }, state: 'PENDING' },
+        ]),
       '/repos/octo/app/contents/.github/CODEOWNERS': () => json({ content: codeowners, encoding: 'base64' }),
       '/repos/octo/app/commits': () =>
         json([
@@ -551,7 +556,7 @@ describe('repository pages, end to end', () => {
       ['octo/writers', 'team'],
       ['bo', 'user'],
     ]);
-    expect(data.suggestions[0]).toMatchObject({ requested: true });
+    expect(data.suggestions[0]).toMatchObject({ requested: true, alreadyReviewed: false });
     // Both folders' histories hold the same two commits: counted once each.
     expect(data.suggestions[2]).toMatchObject({ alreadyReviewed: true, changed: 2 });
     expect((await send('/api/repos/octo/app/pull/x/reviewers')).status).toBe(400);

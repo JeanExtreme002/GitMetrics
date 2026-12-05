@@ -192,6 +192,8 @@ export const usePull = (owner: string, repo: string, number: string) =>
   useQuery({
     queryKey: ['pull', owner.toLowerCase(), repo.toLowerCase(), number],
     queryFn: () => api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}`),
+    // Asked only with a number: the Reviewers page asks with none outside a pull request.
+    enabled: /^\d+$/.test(number),
     staleTime: 2 * 60_000,
   });
 

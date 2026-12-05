@@ -463,9 +463,9 @@ export function Reviewers() {
               caption={`${measure.caption}${measure.value === 'most' ? '' : `. People with ${ENOUGH} reviews or more`}`}
               right={<SegmentedControl size="xs" value={months} onChange={setMonths} data={PERIODS} />}
             />
-            {/* Every measure at a glance where there's room; a menu on a phone. */}
+            {/* Every measure at a glance where there's room; a menu where five wouldn't fit. */}
             <SegmentedControl
-              visibleFrom="sm"
+              visibleFrom="lg"
               fullWidth
               mb="md"
               value={measure.value}
@@ -473,7 +473,7 @@ export function Reviewers() {
               data={MEASURES.map((m) => ({ value: m.value, label: m.label }))}
             />
             <Select
-              hiddenFrom="sm"
+              hiddenFrom="lg"
               aria-label="Rank reviewers by"
               mb="md"
               allowDeselect={false}

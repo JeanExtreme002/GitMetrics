@@ -128,6 +128,17 @@ describe('whom to suggest for a pull request', () => {
     expect(suggestions.find((s) => s.login === 'dee')?.requested).toBe(true);
   });
 
+  it('counts a file once for someone who owns it directly and through a team', () => {
+    const { suggestions } = buildSuggestions(
+      base({
+        files: [{ filename: 'docs/api.md', changes: 5 }],
+        rules: parseCodeowners('/docs/ @dee @octo/writers'),
+        teamMembers: new Map([['octo/writers', ['dee']]]),
+      }),
+    );
+    expect(suggestions.find((s) => s.login === 'dee')?.ownsFiles).toBe(1);
+  });
+
   it('keeps every code owner, however many; only the others are limited', () => {
     const owners = Array.from({ length: 60 }, (_, i) => `owner${i}`);
     const { suggestions } = buildSuggestions(

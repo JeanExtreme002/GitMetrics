@@ -128,6 +128,7 @@ interface RawCommit {
 }
 interface RawReview {
   user: { login: string } | null;
+  state: string;
 }
 
 export interface SuggestionInput {
@@ -177,6 +178,8 @@ export function buildSuggestions(input: SuggestionInput): SuggestionsResponse {
     const rule = input.rules ? ownersOf(input.rules, file.filename) : null;
     if (!rule?.owners.length) continue;
     owned++;
+    // Each owner of the file once, whether named directly or through a team, or both.
+    const counted = new Set<string>();
     for (const owner of rule.owners) {
       const team = owner.includes('/') ? owner : null;
       const members = team ? input.teamMembers.get(key(team)) : undefined;
@@ -185,10 +188,13 @@ export function buildSuggestions(input: SuggestionInput): SuggestionsResponse {
       for (const entry of entries) {
         if (key(entry.login) === author) continue;
         const s = get(entry.login, team && !members ? 'team' : 'user');
-        s.ownsFiles++;
-        if (!s.owns.includes(rule.pattern) && s.owns.length < 3) s.owns.push(rule.pattern);
+        if (!counted.has(key(entry.login))) {
+          counted.add(key(entry.login));
+          s.ownsFiles++;
+          if (!s.owns.includes(rule.pattern) && s.owns.length < 3) s.owns.push(rule.pattern);
+        }
         if (entry.via) {
-          s.via = entry.via;
+          s.via ??= entry.via;
           // The team was asked: so, through it, were they.
           if (input.requested.has(key(entry.via))) s.requested = true;
         }
@@ -250,11 +256,12 @@ export async function getSuggestions(
   const touched = new Map<string, { login: string; count: number; avatarUrl: string }>();
   const seenCommits = new Set<string>();
   await mapLimit(folders, FOLDERS, async (folder) => {
-    const commits = await gh.get<RawCommit[]>(`${base}/commits`, {
-      path: folder || undefined,
-      since,
-      per_page: 100,
-    });
+    // Up to 300 commits a folder: a busy one's last months, without reading its whole history.
+    const commits = await gh.paginate<RawCommit>(
+      `${base}/commits`,
+      { path: folder || undefined, since },
+      { maxPages: 3 },
+    );
     for (const commit of commits) {
       // A commit in two of the folders counts once.
       if (seenCommits.has(commit.sha)) continue;
@@ -307,6 +314,7 @@ export async function getSuggestions(
       ...pull.requested_reviewers.map((r) => key(r.login)),
       ...pull.requested_teams.map((t) => key(`${owner}/${t.slug}`)),
     ]),
-    reviewed: new Set(reviews.map((r) => (r.user ? key(r.user.login) : '')).filter(Boolean)),
+    // Submitted reviews only: a draft one, still pending, isn't a review given.
+    reviewed: new Set(reviews.flatMap((r) => (r.state !== 'PENDING' && r.user ? [key(r.user.login)] : []))),
   });
 }
