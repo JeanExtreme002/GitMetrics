@@ -542,7 +542,7 @@ describe('repository pages, end to end', () => {
     expect(windows).toBeGreaterThanOrEqual(13);
     // A period not offered is refused, not read as six months under a cache entry of its own.
     const before = urls.length;
-    for (const bad of ['4', 'foo', '']) {
+    for (const bad of ['4', 'foo', '', '03', '3.0', '3e0']) {
       expect((await send(`/api/repos/octo/app/reviewers?months=${bad}`)).status, bad).toBe(400);
     }
     expect(urls.length).toBe(before);

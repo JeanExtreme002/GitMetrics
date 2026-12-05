@@ -228,9 +228,10 @@ export function buildReviewers(
     const at = pull.closedAt ?? pull.createdAt;
     closedAt.push(at);
     const byReviewer = new Map<string, RawReviewedPull['reviews']['nodes']>();
-    // The first reviews, and everyone's latest, each once.
+    // Everyone's latest and the first reviews, each once: the latest first, as only they carry the
+    // summary, so a review in both lists keeps it.
     const seenReviews = new Set<string>();
-    const all = [...pull.reviews.nodes, ...(pull.latestReviews?.nodes ?? [])].filter((r) => {
+    const all = [...(pull.latestReviews?.nodes ?? []), ...pull.reviews.nodes].filter((r) => {
       const id = `${r.author?.login ?? ''}:${r.submittedAt ?? ''}:${r.state}`;
       if (seenReviews.has(id)) return false;
       seenReviews.add(id);

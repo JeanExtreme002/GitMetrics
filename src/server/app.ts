@@ -777,12 +777,9 @@ export function createApp(options: AppOptions = {}) {
     const { owner, repo, section } = c.req.param();
     const entry = sections[section];
     if (!entry) return c.json({ error: 'Unknown section.', status: 404 }, 404);
+    // The period as one of its three spellings exactly, so "03" or "3.0" aren't read and kept again.
     const months = c.req.query('months');
-    if (
-      section === 'reviewers' &&
-      months !== undefined &&
-      !(REVIEWER_PERIODS as readonly number[]).includes(Number(months))
-    ) {
+    if (section === 'reviewers' && months !== undefined && !REVIEWER_PERIODS.map(String).includes(months)) {
       return c.json({ error: 'Unknown period: 3, 6 or 12 months.', status: 400 }, 400);
     }
     if (!NAME.test(owner) || !NAME.test(repo)) {

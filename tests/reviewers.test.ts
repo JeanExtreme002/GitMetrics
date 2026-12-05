@@ -154,6 +154,25 @@ describe('a busy pull request', () => {
 });
 
 describe('a written summary', () => {
+  it('is kept when the same review comes in both lists, as GitHub sends them', () => {
+    // The first reviews come without their summaries; everyone's latest, with them.
+    const { bodyText: _summary, ...bare } = review('ana', 'APPROVED', '2026-03-01T00:00:00Z');
+    void _summary;
+    const latest = review(
+      'ana',
+      'APPROVED',
+      '2026-03-01T00:00:00Z',
+      0,
+      false,
+      'Ship it once the cache is warm.',
+    );
+    const both = {
+      ...pull(1, '2026-03-02T00:00:00Z', [bare as ReturnType<typeof review>]),
+      latestReviews: { nodes: [latest] },
+    };
+    expect(of(build([both]), 'ana')).toMatchObject({ reviewed: 1, comments: 1, approvedPlain: 0 });
+  });
+
   it('counts as a comment, so an approval with one is not an approval without a word', () => {
     const result = build([
       pull(1, '2026-03-01T00:00:00Z', [
