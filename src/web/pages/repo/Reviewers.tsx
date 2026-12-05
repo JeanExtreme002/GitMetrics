@@ -1,13 +1,15 @@
-import { Avatar, Box, Group, SegmentedControl, Select, Text } from '@mantine/core';
+import { Anchor, Avatar, Badge, Box, Group, SegmentedControl, Select, Text } from '@mantine/core';
 import {
   IconClockHour4,
+  IconFilter,
   IconGitPullRequest,
   IconInfoCircle,
   IconUserCheck,
   IconUsers,
 } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
-import type { ReviewerStats, ReviewersResponse } from '../../../shared/types';
+import { Link, useSearchParams } from 'react-router';
+import type { ReviewerStats, ReviewersResponse, SuggestionsResponse } from '../../../shared/types';
 import {
   Counter,
   Counters,
@@ -18,7 +20,8 @@ import {
   SectionHeader,
 } from '../../components/ui';
 import { date, hours, num, percent, relative } from '../../lib/format';
-import { useSection } from '../../lib/queries';
+import { useRepoParams, useSection } from '../../lib/queries';
+import { useSuggestions } from '../../components/suggest';
 
 /*
  * Who reviews this repository's pull requests, and how, to know whom to ask for a review: ranked by
@@ -175,7 +178,16 @@ function Scope({ data, months }: { data: ReviewersResponse; months: string }) {
   );
 }
 
-function Ranking({ data, measure }: { data: ReviewersResponse; measure: Measure }) {
+function Ranking({
+  data,
+  measure,
+  marks,
+}: {
+  data: ReviewersResponse;
+  measure: Measure;
+  /** For a pull request: who was already asked, or already reviewed it. */
+  marks?: Map<string, { asked: boolean; reviewed: boolean }>;
+}) {
   const ranked = measure.rank(data.reviewers).slice(0, SHOWN);
   if (!ranked.length) {
     return (
@@ -201,9 +213,21 @@ function Ranking({ data, measure }: { data: ReviewersResponse; measure: Measure 
           </Text>
           <Avatar src={r.avatarUrl} size={26} radius="xl" />
           <Box miw={0}>
-            <Text size="sm" fw={500} truncate>
-              {r.login}
-            </Text>
+            <Group gap={6} wrap="nowrap">
+              <Text size="sm" fw={500} truncate>
+                {r.login}
+              </Text>
+              {marks?.get(r.login.toLowerCase())?.asked && (
+                <Badge size="xs" variant="light" color="blue" tt="none">
+                  Asked
+                </Badge>
+              )}
+              {marks?.get(r.login.toLowerCase())?.reviewed && (
+                <Badge size="xs" variant="light" color="teal" tt="none">
+                  Reviewed
+                </Badge>
+              )}
+            </Group>
             <Text size="xs" c="dimmed" truncate>
               Active in {r.activeMonths} of {data.months} {data.months === 1 ? 'month' : 'months'} · last
               review {relative(r.lastReviewAt)}
@@ -224,11 +248,104 @@ function Ranking({ data, measure }: { data: ReviewersResponse; measure: Measure 
   );
 }
 
+/**
+ * Whom a pull request's ranking keeps: the code owners of its files; or, when none of them have
+ * owners, those who changed its code lately. Teams GitHub doesn't show the members of stay out.
+ */
+export function forPull(data: SuggestionsResponse) {
+  const users = data.suggestions.filter((s) => s.kind === 'user');
+  const owners = users.filter((s) => s.ownsFiles > 0);
+  const kept = owners.length ? owners : users;
+  return {
+    owners: owners.length > 0,
+    logins: new Set(kept.map((s) => s.login.toLowerCase())),
+    teams: data.suggestions.filter((s) => s.kind === 'team').map((s) => s.login),
+    // Already asked to review it, or already reviewed it: said beside their name.
+    marks: new Map(
+      kept.map((s) => [s.login.toLowerCase(), { asked: s.requested, reviewed: s.alreadyReviewed }]),
+    ),
+  };
+}
+
+/** The ranking narrowed to one pull request's code owners: said plainly, with a way back to everyone. */
+function PullFilter({
+  owner,
+  repo,
+  number,
+  data,
+  reviewers,
+}: {
+  owner: string;
+  repo: string;
+  number: string;
+  data: SuggestionsResponse | undefined;
+  reviewers: ReviewersResponse;
+}) {
+  const kept = data ? forPull(data) : null;
+  const shown = kept ? reviewers.reviewers.filter((r) => kept.logins.has(r.login.toLowerCase())).length : 0;
+  const away = kept ? kept.logins.size - shown : 0;
+  const pull = (
+    <Anchor component={Link} to={`/r/${owner}/${repo}/pull/${number}`} size="sm" fw={600}>
+      #{number}
+    </Anchor>
+  );
+  const notes: string[] = [];
+  if (kept && !kept.owners) {
+    notes.push(
+      kept.teams.length
+        ? `Its files belong to ${kept.teams.map((t) => `@${t}`).join(', ')}, whose members GitHub doesn't show you, so these are who changed its code lately.`
+        : 'This repository has no code owners for its files, so these are who changed its code lately.',
+    );
+  } else if (kept?.teams.length) {
+    notes.push(
+      `${kept.teams.map((t) => `@${t}`).join(', ')} own files too, but GitHub doesn't show you the members.`,
+    );
+  }
+  // Owners missing from the ranking are worth knowing of; of all who changed the code, it's expected.
+  if (kept?.owners && away > 0) notes.push(`${num(away)} of them haven't reviewed here in this period.`);
+  return (
+    <Box mb={24} className="pull-filter">
+      <Group gap={8} wrap="nowrap" justify="space-between" align="flex-start">
+        <Group gap={8} wrap="nowrap" align="flex-start" miw={0}>
+          <IconFilter size={16} stroke={1.7} style={{ flex: 'none', marginTop: 3 }} />
+          <Text size="sm">
+            {!kept ? (
+              <>Finding the code owners of {pull}…</>
+            ) : kept.owners ? (
+              <>Code owners of {pull}'s files</>
+            ) : (
+              <>Who changed {pull}'s code lately</>
+            )}
+          </Text>
+        </Group>
+        <Anchor component={Link} to="?" size="sm" style={{ flex: 'none' }}>
+          Show everyone
+        </Anchor>
+      </Group>
+      {notes.length > 0 && (
+        <Text size="xs" c="dimmed" mt={4} pl={24}>
+          {notes.join(' ')}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
 export function Reviewers() {
   const [months, setMonths] = useState('6');
   const [measureValue, setMeasureValue] = useState('most');
   const query = useSection<ReviewersResponse>('reviewers', { months });
   const measure = MEASURES.find((m) => m.value === measureValue) ?? MEASURES[0]!;
+  // From a pull request's suggestions: its code owners only.
+  const [params] = useSearchParams();
+  const pr = /^\d{1,9}$/.test(params.get('pr') ?? '') ? params.get('pr')! : '';
+  const { owner, repo } = useRepoParams();
+  const suggestions = useSuggestions(owner, repo, pr, Boolean(pr));
+  const kept = pr && suggestions.data ? forPull(suggestions.data) : null;
+  const narrow = (data: ReviewersResponse): ReviewersResponse =>
+    kept
+      ? { ...data, reviewers: data.reviewers.filter((r) => kept.logins.has(r.login.toLowerCase())) }
+      : data;
 
   return (
     <>
@@ -267,7 +384,10 @@ export function Reviewers() {
               onChange={(v) => v && setMeasureValue(v)}
               data={MEASURES.map((m) => ({ value: m.value, label: m.label }))}
             />
-            <Ranking data={data} measure={measure} />
+            {pr && (
+              <PullFilter owner={owner} repo={repo} number={pr} data={suggestions.data} reviewers={data} />
+            )}
+            <Ranking data={narrow(data)} measure={measure} marks={kept?.marks} />
           </>
         )}
       </QueryView>
