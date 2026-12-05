@@ -869,6 +869,10 @@ a.bar-link:hover {
   background: var(--mantine-color-default-hover);
 }
 
+.reviewer-row {
+  grid-template-columns: 22px 26px minmax(0, 1fr) auto;
+}
+
 .size-legend-row {
   grid-template-columns: 10px 26px minmax(0, 1fr) 32px 40px;
   /* Same rhythm as the Top authors rows beside it, so both blocks end together. */

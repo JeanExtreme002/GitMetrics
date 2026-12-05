@@ -185,7 +185,7 @@ const DETAIL = {
 };
 
 /** A whole repository on a fake GitHub; `calls` records every path that was requested. */
-function fakeGitHub(overrides: Record<string, () => Response> = {}) {
+function fakeGitHub(overrides: Record<string, (init?: RequestInit) => Response> = {}) {
   const calls: string[] = [];
   const urls: URL[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -193,7 +193,7 @@ function fakeGitHub(overrides: Record<string, () => Response> = {}) {
     const p = url.pathname;
     calls.push(p);
     urls.push(url);
-    if (overrides[p]) return overrides[p]();
+    if (overrides[p]) return overrides[p](init);
 
     if (p === '/user')
       return json(
@@ -489,7 +489,7 @@ describe('repository pages, end to end', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function signedIn(overrides: Record<string, () => Response> = {}) {
+  async function signedIn(overrides: Record<string, (init?: RequestInit) => Response> = {}) {
     const github = fakeGitHub(overrides);
     const app = createApp({ dataDir: dir, fetchImpl: github.fetchImpl, ghToken: async () => 'gho_cli' });
     const send = (url: string, init: RequestInit = {}) =>
@@ -505,6 +505,81 @@ describe('repository pages, end to end', () => {
     };
     return { ...github, send, page };
   }
+
+  it('the reviewers page: the period read in windows, each pull request once', async () => {
+    const reviewed = {
+      number: 1,
+      createdAt: isoDaysAgo(3),
+      closedAt: isoDaysAgo(2),
+      author: { login: 'octo', __typename: 'User' },
+      reviews: {
+        nodes: [
+          {
+            author: { login: 'ana', avatarUrl: '', __typename: 'User' },
+            state: 'APPROVED',
+            submittedAt: isoDaysAgo(2),
+            comments: { totalCount: 0 },
+          },
+        ],
+      },
+      timelineItems: { nodes: [] },
+    };
+    const orders: string[] = [];
+    const { send, urls } = await signedIn({
+      '/graphql': (init) => {
+        const body = JSON.parse(String(init?.body)) as { variables: { q?: string } };
+        if (body.variables.q) orders.push(body.variables.q);
+        return json({ data: { search: { issueCount: 1, nodes: [reviewed] } } });
+      },
+    });
+    const res = await send('/api/repos/octo/app/reviewers?months=3');
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { pulls: number; reviewers: { login: string; reviewed: number }[] };
+    // Found in every window, read once.
+    expect(data.pulls).toBe(1);
+    expect(data.reviewers).toEqual([expect.objectContaining({ login: 'ana', reviewed: 1 })]);
+    const windows = urls.filter((u) => u.pathname === '/graphql').length;
+    expect(windows).toBeGreaterThanOrEqual(13);
+    // A period not offered is refused, not read as six months under a cache entry of its own.
+    const before = urls.length;
+    for (const bad of ['4', 'foo', '', '03', '3.0', '3e0']) {
+      expect((await send(`/api/repos/octo/app/reviewers?months=${bad}`)).status, bad).toBe(400);
+    }
+    expect(urls.length).toBe(before);
+    // Every other window read from its other end, so the sample spreads across each.
+    expect(orders.filter((q) => q.includes('sort:created-asc'))).toHaveLength(6);
+    expect(orders.filter((q) => q.includes('sort:created-desc'))).toHaveLength(7);
+  });
+
+  it('the reviewers page: a window GitHub fails is left out and said, not the whole page', async () => {
+    let asked = 0;
+    const reviewed = (number: number) => ({
+      number,
+      createdAt: isoDaysAgo(3),
+      closedAt: isoDaysAgo(2),
+      author: { login: 'octo', __typename: 'User' },
+      reviews: {
+        nodes: [
+          {
+            author: { login: 'ana', avatarUrl: '', __typename: 'User' },
+            state: 'APPROVED',
+            submittedAt: isoDaysAgo(2),
+            comments: { totalCount: 0 },
+          },
+        ],
+      },
+      timelineItems: { nodes: [] },
+    });
+    const { send } = await signedIn({
+      '/graphql': () =>
+        ++asked === 1
+          ? new Response(JSON.stringify({ message: 'Bad Gateway' }), { status: 502 })
+          : json({ data: { search: { issueCount: 1, nodes: [reviewed(asked)] } } }),
+    });
+    const res = await send('/api/repos/octo/app/reviewers?months=6');
+    expect(res.status).toBe(200);
+    expect((await res.json()) as { missed: number; pulls: number }).toMatchObject({ missed: 1, pulls: 12 });
+  });
 
   it("the search scoped to an account searches only that account's repositories", async () => {
     const { send, urls } = await signedIn({ '/search/repositories': () => json({ items: [REPO] }) });

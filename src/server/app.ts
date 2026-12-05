@@ -54,6 +54,7 @@ import { getIssues, getMonthlyCounts, getPulls, windowMonths } from './metrics/p
 import { getDeployments, getReleases } from './metrics/releases.js';
 import { getActivityRanking, getTrafficRanking } from './metrics/rankings.js';
 import { getOverview, getRepo, listRepos, searchIssues, searchRepos } from './metrics/repos.js';
+import { REVIEWER_PERIODS, getReviewers, type ReviewerPeriod } from './metrics/reviewers.js';
 import { ACCOUNT, SEARCH_TEXT, getBaseline, getMyPulls } from './metrics/mine.js';
 import { getPullChurn } from './metrics/churn.js';
 import { getPull } from './metrics/pull.js';
@@ -738,6 +739,12 @@ export function createApp(options: AppOptions = {}) {
     actions: { ttl: 10 * MINUTE, load: (gh, o, r) => getActions(gh, o, r) },
     releases: { ttl: 30 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
     deployments: { ttl: 15 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
+    // About 650 pull requests with their reviews: read once an hour, or on Refresh. The period is
+    // checked before this, so only the three valid ones are ever read and kept.
+    reviewers: {
+      ttl: 60 * MINUTE,
+      load: (gh, o, r, c) => getReviewers(gh, o, r, Number(c.req.query('months') ?? 6) as ReviewerPeriod),
+    },
   };
 
   // Monthly pull request or issue counts for any window, straight from GitHub search.
@@ -770,12 +777,17 @@ export function createApp(options: AppOptions = {}) {
     const { owner, repo, section } = c.req.param();
     const entry = sections[section];
     if (!entry) return c.json({ error: 'Unknown section.', status: 404 }, 404);
+    // The period as one of its three spellings exactly, so "03" or "3.0" aren't read and kept again.
+    const months = c.req.query('months');
+    if (section === 'reviewers' && months !== undefined && !REVIEWER_PERIODS.map(String).includes(months)) {
+      return c.json({ error: 'Unknown period: 3, 6 or 12 months.', status: 400 }, 400);
+    }
     if (!NAME.test(owner) || !NAME.test(repo)) {
       return c.json({ error: 'Invalid repository name.', status: 400 }, 400);
     }
 
     const gh = github()!;
-    const key = `${config.auth!.login}:${owner}/${repo}:${section}:${c.req.query('commits') ?? ''}`;
+    const key = `${config.auth!.login}:${owner}/${repo}:${section}:${c.req.query('commits') ?? ''}:${section === 'reviewers' ? (months ?? '6') : ''}`;
     const result = await memory.wrap(
       key,
       entry.ttl,

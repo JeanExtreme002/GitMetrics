@@ -46,6 +46,7 @@ import {
   IconStar,
   IconSun,
   IconTag,
+  IconUserCheck,
   IconUsers,
   IconUser,
   IconWorld,
@@ -106,6 +107,7 @@ export const REPO_SECTIONS: { group: string; items: NavItem[] }[] = [
     items: [
       { to: 'commits', label: 'Commits', icon: icon(IconGitCommit) },
       { to: 'pulls', label: 'Pull requests', icon: icon(IconGitPullRequest) },
+      { to: 'reviewers', label: 'Reviewers', icon: icon(IconUserCheck) },
       { to: 'issues', label: 'Issues', icon: icon(IconCircleDot) },
       { to: 'contributors', label: 'Contributors', icon: icon(IconUsers) },
     ],

@@ -285,6 +285,45 @@ export interface SearchResponse {
   repos: RepoSummary[];
 }
 
+/** One person who reviews a repository's pull requests, from the pull requests read. */
+export interface ReviewerStats {
+  login: string;
+  avatarUrl: string;
+  /** Pull requests they reviewed. */
+  reviewed: number;
+  /** Their share of each month's reviewed pull requests, averaged: each month weighs the same. */
+  share: number;
+  /** Months, of those with any review, in which they reviewed. */
+  activeMonths: number;
+  /** Median hours from being asked (or from the opening) to their first review. */
+  medianHours: number | null;
+  /** Pull requests they approved. */
+  approved: number;
+  /** Review comments they left in the code, on all the pull requests they reviewed. */
+  comments: number;
+  /** Pull requests they approved with no comment and no change asked. */
+  approvedPlain: number;
+  lastReviewAt: string;
+}
+
+export interface ReviewersResponse {
+  /** Pull requests read. */
+  pulls: number;
+  /** Closed in the period on GitHub; null when the most recent were read instead. */
+  closed: number | null;
+  /** False when the period held too few, and the most recent closed pull requests were read. */
+  recent: boolean;
+  /** The first and last day the pull requests read were closed. */
+  from: string | null;
+  to: string | null;
+  /** Months with any review in what was read. */
+  months: number;
+  /** Stretches of the period GitHub couldn't answer for in time, left out. */
+  missed: number;
+  lastReviewAt: string | null;
+  reviewers: ReviewerStats[];
+}
+
 /** A pull request or an issue found in one repository, for the search scoped to it. */
 export interface IssueHit {
   number: number;
