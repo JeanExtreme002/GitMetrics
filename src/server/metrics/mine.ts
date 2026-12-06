@@ -182,7 +182,7 @@ export interface RawListPull {
 }
 
 type Role = Exclude<PullFilter, 'all'>;
-type SearchResult = { search: { issueCount: number; nodes: (RawListPull | object)[] } };
+type SearchResult = { search: { issueCount: number; nodes: (RawListPull | object | null)[] } };
 
 const same = (a: string | null | undefined, b: string) => (a ?? '').toLowerCase() === b.toLowerCase();
 
@@ -334,7 +334,8 @@ export async function getMyPulls(
   const byKey = new Map<string, { raw: RawListPull; roles: Set<Role> }>();
   filters.forEach((filter, i) => {
     for (const node of results[i]!.search.nodes) {
-      if (!('number' in node)) continue;
+      // Not a pull request, or one GitHub couldn't give (its organization's single sign-on not allowed).
+      if (!node || !('number' in node)) continue;
       const key = `${node.repository.nameWithOwner}#${node.number}`;
       const entry = byKey.get(key) ?? { raw: node, roles: new Set<Role>() };
       entry.roles.add(filter);

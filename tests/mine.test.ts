@@ -200,6 +200,13 @@ describe('your pull requests', () => {
     expect(result.counts).toEqual({ all: 2, authored: 1, assigned: 0, involved: 12, review: 1, owned: 0 });
   });
 
+  it("skips a pull request GitHub couldn't give, as an organization's single sign-on does", async () => {
+    const mine = pull({ number: 1, author: { login: 'me', avatarUrl: '' } });
+    const { gh } = github({ authored: [null as unknown as RawListPull, mine] });
+    const result = await getMyPulls(gh, 'me', 'open');
+    expect(result.pulls.map((p) => p.number)).toEqual([1]);
+  });
+
   it("keeps one account's repositories when asked, and only takes real account names", () => {
     expect(
       Object.values(searchQueries('open', 'octo-org')).every(

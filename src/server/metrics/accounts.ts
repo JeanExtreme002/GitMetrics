@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types.js';
 import { GitHubError, type GitHubClient } from '../github.js';
 import { type RawRepo, toSummary } from './repos.js';
+import { present } from '../util.js';
 
 /*
  * A user's or an organization's page: who it is, and the repositories it owns. Counts come from
@@ -99,7 +100,7 @@ interface SourceNode {
 interface SourcesPage {
   totalCount?: number;
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
-  nodes: SourceNode[];
+  nodes: (SourceNode | null)[];
 }
 
 export interface RawAccount {
@@ -129,8 +130,9 @@ export interface RawAccount {
   archived: { totalCount: number };
   private: { totalCount: number };
   privateOnly?: { totalCount: number };
-  repos: { nodes: RawGraphRepo[] };
-  top: { nodes: RawGraphRepo[] };
+  // Null where GitHub couldn't give one (an organization's single sign-on not allowed for the token).
+  repos: { nodes: (RawGraphRepo | null)[] };
+  top: { nodes: (RawGraphRepo | null)[] };
 }
 
 export const fromGraph = (r: RawGraphRepo): RepoSummary => ({
@@ -187,8 +189,10 @@ export function buildAccount(raw: RawAccount): AccountResponse {
       private: raw.privateOnly?.totalCount ?? raw.private.totalCount,
       internal: Math.max(0, raw.private.totalCount - (raw.privateOnly?.totalCount ?? raw.private.totalCount)),
     },
-    repos: raw.repos.nodes.map(fromGraph),
-    top: raw.top.nodes.filter((r) => r.stargazerCount > 0).map(fromGraph),
+    repos: present(raw.repos.nodes).map(fromGraph),
+    top: present(raw.top.nodes)
+      .filter((r) => r.stargazerCount > 0)
+      .map(fromGraph),
   };
 }
 
@@ -241,6 +245,7 @@ export function buildTotals(sources: SourceNode[]): AccountTotals {
  */
 export async function getAccountTotals(gh: GitHubClient, login: string): Promise<AccountTotals | null> {
   const nodes: SourceNode[] = [];
+  let unreadable = 0;
   let after: string | null = null;
   let total = 0;
   do {
@@ -252,11 +257,15 @@ export async function getAccountTotals(gh: GitHubClient, login: string): Promise
     if (!page) return null;
     total = page.totalCount ?? total;
     if (total > MAX_SOURCES) return null;
-    nodes.push(...page.nodes);
+    // One GitHub couldn't give (its organization's single sign-on not allowed for the token) is left
+    // out, but counts as read: the totals are over every repository you can see.
+    const given = present(page.nodes);
+    unreadable += page.nodes.length - given.length;
+    nodes.push(...given);
     after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
   } while (after);
   // Repositories created or deleted while reading would make the totals uneven: none then.
-  return nodes.length === total ? buildTotals(nodes) : null;
+  return nodes.length + unreadable === total ? buildTotals(nodes) : null;
 }
 
 /**

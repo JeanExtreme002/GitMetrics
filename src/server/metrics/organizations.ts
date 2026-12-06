@@ -11,7 +11,7 @@ import type {
 } from '../../shared/types.js';
 import { SEVERITIES } from '../../shared/types.js';
 import type { GitHubClient } from '../github.js';
-import { mapLimit } from '../util.js';
+import { mapLimit, present } from '../util.js';
 
 /*
  * The pages of an organization beyond its overview: its people, its teams, how well kept and how
@@ -26,8 +26,9 @@ const DAY_MS = 86_400_000;
 interface Page<T> {
   totalCount: number;
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
-  nodes?: T[];
-  edges?: T[];
+  // Null where GitHub couldn't give one (an organization's single sign-on not allowed for the token).
+  nodes?: (T | null)[];
+  edges?: (T | null)[];
 }
 
 /**
@@ -43,6 +44,7 @@ async function readPages<T>(
   allOrNothing = false,
 ): Promise<{ items: T[]; total: number; complete: boolean; found: boolean }> {
   const items: T[] = [];
+  let unreadable = 0;
   let after: string | null = null;
   let total = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -53,11 +55,16 @@ async function readPages<T>(
     // More than can be read: no use reading the rest when only all of it would do. A list still
     // shows what was read, saying there's more.
     if (allOrNothing && total > MAX_PAGES * 100) return { items, total, complete: false, found: true };
-    items.push(...(connection.nodes ?? connection.edges ?? []));
+    // One GitHub couldn't give (its organization's single sign-on not allowed for the token) is left
+    // out, but counts as read: what's measured is everything you can see, as GitHub's own lists do.
+    const answered = connection.nodes ?? connection.edges ?? [];
+    const given = present<T>(answered);
+    unreadable += answered.length - given.length;
+    items.push(...given);
     after = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
     if (!after) break;
   }
-  return { items, total, complete: !after && items.length === total, found: true };
+  return { items, total, complete: !after && items.length + unreadable === total, found: true };
 }
 
 // People ------------------------------------------------------------------------------------------
