@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  type QueryMeta,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import type {
@@ -58,6 +64,13 @@ export type Section =
   | 'deployments'
   | 'reviewers';
 
+/**
+ * A read made ahead, before anyone opened its page, says so: the local server then doesn't count it as
+ * a visit to the repository, which would keep its traffic collected for a year.
+ */
+const ahead = (meta: QueryMeta | undefined): RequestInit | undefined =>
+  meta?.ahead ? { headers: { 'X-GitMetrics-Ahead': '1' } } : undefined;
+
 const sectionUrl = (owner: string, repo: string, section: Section, params: Record<string, string>) => {
   const query = new URLSearchParams(params).toString();
   return `/repos/${owner}/${repo}/${section}${query ? `?${query}` : ''}`;
@@ -74,7 +87,7 @@ export const sectionQuery = <T>(
   params: Record<string, string> = {},
 ) => ({
   queryKey: ['section', owner, repo, section, params],
-  queryFn: () => api<T>(sectionUrl(owner, repo, section, params)),
+  queryFn: ({ meta }: { meta?: QueryMeta }) => api<T>(sectionUrl(owner, repo, section, params), ahead(meta)),
   staleTime: 5 * 60_000,
 });
 
@@ -192,7 +205,8 @@ export const useBaseline = (repo: string) =>
 
 export const pullQuery = (owner: string, repo: string, number: string) => ({
   queryKey: ['pull', owner.toLowerCase(), repo.toLowerCase(), number],
-  queryFn: () => api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}`),
+  queryFn: ({ meta }: { meta?: QueryMeta }) =>
+    api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}`, ahead(meta)),
   staleTime: 2 * 60_000,
 });
 

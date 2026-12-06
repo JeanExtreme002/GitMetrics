@@ -1,4 +1,4 @@
-import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, type QueryKey, type QueryMeta, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
 import type { AccountResponse, RateLimitInfo } from '../../shared/types';
 import { accountPageQuery, accountQuery, accountReposQuery, accountTotalsQuery } from './queries';
@@ -15,9 +15,15 @@ import { accountPageQuery, accountQuery, accountReposQuery, accountTotalsQuery }
 /** What can be loaded ahead: the same options the page itself uses, so both share one cache. */
 export interface Ahead {
   queryKey: QueryKey;
-  queryFn: () => Promise<unknown>;
+  queryFn: (context: { meta?: QueryMeta }) => Promise<unknown>;
   staleTime: number;
 }
+
+/** An answer GitHub is still working out, as a section says it (`pending`, `historyPending`). */
+const unfinished = (data: unknown) => {
+  const answer = data as { pending?: boolean; historyPending?: boolean } | null | undefined;
+  return Boolean(answer?.pending || answer?.historyPending);
+};
 
 /** Requests left this hour below which nothing is loaded ahead: the pages opened come first. */
 export const KEEP_FOR_PAGES = 1000;
@@ -45,8 +51,13 @@ export async function prefetchInTurn(
     // The budget as it is now, not as last polled: the local server knows it from GitHub's answers.
     await client.refetchQueries({ queryKey: ['rate-limit'], exact: true });
     if (stopped() || !roomToPrefetch(client)) return;
-    // A failure is the page's to show, if it's opened: here it's only not loaded ahead.
-    await client.prefetchQuery(options);
+    // A failure is the page's to show, if it's opened: here it's only not loaded ahead. Marked as a
+    // read ahead, which the local server doesn't count as a visit.
+    await client.prefetchQuery({ ...options, meta: { ahead: true } });
+    // Still being worked out: kept, but checked again as soon as its page opens.
+    if (unfinished(client.getQueryData(options.queryKey))) {
+      await client.invalidateQueries({ queryKey: options.queryKey, exact: true, refetchType: 'none' });
+    }
   }
 }
 

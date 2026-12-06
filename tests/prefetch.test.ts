@@ -55,8 +55,8 @@ describe('loading ahead, in turn', () => {
     let left = false;
     const list = [ahead('people', log), ahead('teams', log)];
     const first = list[0]!.queryFn;
-    list[0]!.queryFn = async () => {
-      const value = await first();
+    list[0]!.queryFn = async (context) => {
+      const value = await first(context);
       left = true;
       return value;
     };
@@ -68,6 +68,23 @@ describe('loading ahead, in turn', () => {
     const none: string[] = [];
     await prefetchInTurn(low, [ahead('people', none)]);
     expect(none).toEqual([]);
+  });
+
+  it('says each read is made ahead, and gets an unfinished answer checked again when its page opens', async () => {
+    const c = client();
+    const seen: unknown[] = [];
+    const contributors: Ahead = {
+      queryKey: ['contributors'],
+      staleTime: 60_000,
+      queryFn: async ({ meta }) => {
+        seen.push(meta?.ahead);
+        return { pending: true };
+      },
+    };
+    await prefetchInTurn(c, [contributors]);
+    expect(seen).toEqual([true]);
+    expect(c.getQueryData(['contributors'])).toEqual({ pending: true });
+    expect(c.getQueryState(['contributors'])?.isInvalidated).toBe(true);
   });
 
   it("keeps to GraphQL's budget too, which most of what's loaded ahead spends", async () => {

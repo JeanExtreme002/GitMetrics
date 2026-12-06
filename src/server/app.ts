@@ -258,11 +258,18 @@ export function createApp(options: AppOptions = {}) {
   });
 
   // A repository opened in GitMetrics keeps its traffic collected for a year. Only once its page
-  // loaded, so a mistyped address doesn't count; the pull request list's baselines aren't visits.
+  // loaded, so a mistyped address doesn't count; the pull request list's baselines aren't visits,
+  // nor what the app reads ahead before anyone opens it.
   app.use('/api/repos/:owner/:repo/*', async (c, next) => {
     await next();
     const { owner, repo } = c.req.param();
-    if (c.res.status !== 200 || !NAME.test(owner) || !NAME.test(repo) || c.req.path.endsWith('/baseline'))
+    if (
+      c.res.status !== 200 ||
+      !NAME.test(owner) ||
+      !NAME.test(repo) ||
+      c.req.path.endsWith('/baseline') ||
+      c.req.header('x-gitmetrics-ahead') === '1'
+    )
       return;
     collection.visit(config.auth!.login, `${owner}/${repo}`);
   });
@@ -273,7 +280,7 @@ export function createApp(options: AppOptions = {}) {
     // Read it fresh when unknown or when the hourly window has already reset.
     const passed = (reading: { resetAt: string } | null | undefined) =>
       !reading || new Date(reading.resetAt).getTime() <= Date.now();
-    if (passed(gh.rateLimit)) {
+    if (passed(gh.rateLimit) || passed(gh.graphqlRateLimit)) {
       type Budget = { limit: number; remaining: number; reset: number };
       const { resources } = await gh.get<{ resources: { core: Budget; graphql?: Budget } }>('/rate_limit');
       const reading = (budget: Budget) => ({
@@ -284,7 +291,8 @@ export function createApp(options: AppOptions = {}) {
       gh.rateLimit = reading(resources.core);
       if (resources.graphql) gh.graphqlRateLimit = reading(resources.graphql);
     }
-    // GraphQL's, as last read, while its hour lasts: what's loaded ahead keeps to both.
+    // GraphQL's too, read with REST's whenever either isn't known for this hour: what's loaded
+    // ahead keeps to both.
     return c.json({
       ...gh.rateLimit!,
       graphql: passed(gh.graphqlRateLimit) ? null : gh.graphqlRateLimit,
