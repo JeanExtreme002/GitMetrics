@@ -202,8 +202,10 @@ describe('your pull requests', () => {
   });
 
   it('reads a pull request reopened since the closed search looked, without its review requests', () => {
-    const { timelineItems: _t, reviewRequests: _r, ...closedShape } = pull({ number: 4, state: 'OPEN' });
-    expect(toMyPull(closedShape as RawListPull, 'me', ['review']).reviewRequestedAt).toBeNull();
+    const closedShape = pull({ number: 4, state: 'OPEN' });
+    delete closedShape.timelineItems;
+    delete closedShape.reviewRequests;
+    expect(toMyPull(closedShape, 'me', ['review']).reviewRequestedAt).toBeNull();
   });
 
   it("skips a pull request GitHub couldn't give, as an organization's single sign-on does", async () => {
