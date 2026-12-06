@@ -40,13 +40,7 @@ import { PRIMARY_ACTION } from './ui';
  */
 
 /** What's offered ticked the first time: their pull requests, but not each push, which can be many. */
-const FIRST_CHOICE: MonitorKind[] = [
-  'pr-opened',
-  'pr-merged',
-  'pr-closed',
-  'pr-reviewed',
-  'pr-commented',
-];
+const FIRST_CHOICE: MonitorKind[] = ['pr-opened', 'pr-merged', 'pr-closed', 'pr-reviewed', 'pr-commented'];
 
 /** "All of GitHub" in the choice of where: not a name an account or repository can have. */
 const ANYWHERE = '*';
