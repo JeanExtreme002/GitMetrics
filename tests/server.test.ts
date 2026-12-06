@@ -62,6 +62,31 @@ describe('GitHubClient', () => {
     expect(gh.rateLimit?.remaining).toBe(4999);
   });
 
+  it("keeps GraphQL's budget apart from REST's", async () => {
+    const headers = (resource: string, remaining: string) => ({
+      'x-ratelimit-limit': '5000',
+      'x-ratelimit-remaining': remaining,
+      'x-ratelimit-reset': '1700000000',
+      'x-ratelimit-resource': resource,
+    });
+    const gh = new GitHubClient(
+      't',
+      fakeFetch((url) =>
+        url.pathname === '/graphql'
+          ? json({ data: { ok: true } }, { headers: headers('graphql', '120') })
+          : url.pathname.startsWith('/search/')
+            ? json([], { headers: headers('search', '9') })
+            : json([], { headers: headers('core', '4000') }),
+      ),
+    );
+    await gh.get('/items');
+    await gh.graphql('query { ok }');
+    // Another resource's budget (search's) changes neither.
+    await gh.get('/search/issues');
+    expect(gh.rateLimit?.remaining).toBe(4000);
+    expect(gh.graphqlRateLimit?.remaining).toBe(120);
+  });
+
   it('retries statistics until GitHub has computed them', async () => {
     let calls = 0;
     const gh = new GitHubClient(
@@ -205,10 +230,19 @@ describe('local server', () => {
       return json([{ name: 'bug_report.yml' }]);
     }
     if (url.pathname === '/rate_limit') {
-      return json({ resources: { core: { limit: 5000, remaining: 4321, reset: 1_700_000_000 } } });
+      return json({
+        resources: {
+          core: { limit: 5000, remaining: 4321, reset: budgetReset },
+          ...(graphqlBudget ? { graphql: graphqlBudget } : {}),
+        },
+      });
     }
     return undefined;
   };
+
+  /** What GitHub's /rate_limit says: its hour's end, and GraphQL's budget when it gives one. */
+  let budgetReset = 1_700_000_000;
+  let graphqlBudget: { limit: number; remaining: number; reset: number } | undefined;
 
   const request = (app: ReturnType<typeof createApp>, url: string, init: RequestInit = {}) =>
     app.request(url, { ...init, headers: { host: 'localhost:4280', ...init.headers } });
@@ -300,6 +334,29 @@ describe('local server', () => {
       remaining: 4321,
     });
     expect((await request(app, '/api/repos/oct%20cat/hello/stars')).status).toBe(400);
+  });
+
+  it("reports GraphQL's budget beside REST's, read again once either's hour is over", async () => {
+    const app = make();
+    await request(app, '/api/auth/token', {
+      method: 'POST',
+      headers: { 'x-gitmetrics': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'ghp_test' }),
+    });
+    const hour = Math.floor(Date.now() / 1000) + 3600;
+    budgetReset = hour;
+    // GitHub giving no GraphQL budget: none reported, rather than a guess.
+    graphqlBudget = undefined;
+    expect((await (await request(app, '/api/rate-limit')).json()).graphql).toBeNull();
+    // REST's still known for the hour, GraphQL's not: read again, and both reported.
+    graphqlBudget = { limit: 5000, remaining: 812, reset: hour };
+    const both = await (await request(app, '/api/rate-limit')).json();
+    expect(both).toMatchObject({ remaining: 4321, graphql: { limit: 5000, remaining: 812 } });
+    // Both known for the hour: not read again, GitHub's answers keep them up to date.
+    graphqlBudget = { limit: 5000, remaining: 1, reset: hour };
+    expect((await (await request(app, '/api/rate-limit')).json()).graphql.remaining).toBe(812);
+    budgetReset = 1_700_000_000;
+    graphqlBudget = undefined;
   });
 
   it('saves favorites and signs out', async () => {

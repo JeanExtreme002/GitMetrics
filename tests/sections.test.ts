@@ -848,6 +848,13 @@ describe('repository pages, end to end', () => {
       '/repos/octo/app/traffic/views': traffic('views'),
       '/repos/octo/app/traffic/clones': traffic('clones'),
     });
+    // Read ahead, before anyone opened it: loaded, but not a visit.
+    const ahead = await send('/api/repos/octo/app/stars', { headers: { 'x-gitmetrics-ahead': '1' } });
+    expect(ahead.status).toBe(200);
+    const file = path.join(dir, 'collection.json');
+    const visits = () =>
+      existsSync(file) ? Object.keys(JSON.parse(readFileSync(file, 'utf8')).octo?.visits ?? {}) : [];
+    expect(visits()).toEqual([]);
     // Opening a repository's page: a visit, and the first request starts today's collection.
     await page('stars');
     const history = path.join(dir, 'traffic', 'octo__app.json');

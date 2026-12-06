@@ -23,7 +23,8 @@ import { LanguagesDonut, RecentActivity, SectionTitle } from '../components/over
 import { RepoCard } from '../components/repo';
 import { EmptyState, ErrorState, MiniStat, PageSkeleton } from '../components/ui';
 import { compact, num, percent } from '../lib/format';
-import { useAuth, useRepos } from '../lib/queries';
+import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
+import { useAuth, useOwners, useRepos } from '../lib/queries';
 
 function greeting() {
   const hour = new Date().getHours();
@@ -179,6 +180,9 @@ function Languages({ repos, owned }: { repos: RepoSummary[]; owned: number }) {
   );
 }
 
+/** Accounts whose overview is loaded ahead from the home page: enough for most, never dozens. */
+const OWNERS_AHEAD = 5;
+
 export function Home() {
   const { data: auth } = useAuth();
   const repos = useRepos();
@@ -190,6 +194,14 @@ export function Home() {
     void client.prefetchQuery(rankingQuery('activity'));
   }, [client]);
   const login = viewer?.login.toLowerCase() ?? '';
+
+  // The overviews of the accounts in the sidebar, the first few, so opening one is quick.
+  const owners = useOwners();
+  const others = owners.filter((o) => o.login.toLowerCase() !== login).slice(0, OWNERS_AHEAD);
+  usePrefetchWhenReady(
+    repos.isSuccess && Boolean(login),
+    others.flatMap((o) => accountAhead(o.login)),
+  );
 
   const all = useMemo(() => repos.data?.repos ?? [], [repos.data]);
   const mine = useMemo(() => all.filter((r) => r.owner.toLowerCase() === login), [all, login]);

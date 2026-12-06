@@ -43,6 +43,7 @@ import { EmptyState, ErrorState, MiniStat, PageSkeleton, RefreshButton } from '.
 import { ApiError, api } from '../lib/api';
 import { cleanText, compact, date, num, percent, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
+import { orgPagesAhead, usePrefetchWhenReady } from '../lib/prefetch';
 import { accountKey, useAccount, useAccountTotals, useAuth } from '../lib/queries';
 
 /** A theme color (like blue.5) as a CSS value. */
@@ -335,6 +336,13 @@ export function Account() {
   const { data: auth } = useAuth();
   const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+
+  // An organization's other pages, once its overview is here, so they open at once.
+  const organization = query.data?.kind === 'organization' ? query.data : null;
+  usePrefetchWhenReady(
+    Boolean(organization) && !totals.isLoading,
+    organization ? orgPagesAhead(login, organization) : [],
+  );
 
   if (query.isLoading) return <PageSkeleton />;
   const app =

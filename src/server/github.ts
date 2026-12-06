@@ -40,6 +40,8 @@ export function parseLastPage(link: string | null): number {
 
 export class GitHubClient {
   rateLimit: RateLimitInfo | null = null;
+  /** GraphQL's budget, counted apart from REST's. */
+  graphqlRateLimit: RateLimitInfo['graphql'] = null;
 
   constructor(
     private readonly token: string,
@@ -162,12 +164,14 @@ export class GitHubClient {
     const remaining = headers.get('x-ratelimit-remaining');
     const reset = headers.get('x-ratelimit-reset');
     const resource = headers.get('x-ratelimit-resource');
-    if (!limit || !remaining || !reset || (resource && resource !== 'core')) return;
-    this.rateLimit = {
+    if (!limit || !remaining || !reset) return;
+    const reading = {
       limit: Number(limit),
       remaining: Number(remaining),
       resetAt: new Date(Number(reset) * 1000).toISOString(),
     };
+    if (resource === 'graphql') this.graphqlRateLimit = reading;
+    else if (!resource || resource === 'core') this.rateLimit = reading;
   }
 }
 

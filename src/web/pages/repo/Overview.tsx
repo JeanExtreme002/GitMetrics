@@ -16,6 +16,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
+import { useQuery } from '@tanstack/react-query';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import {
   IconArchive,
@@ -54,7 +55,8 @@ import {
   timeTick,
 } from '../../lib/format';
 import { languageColor } from '../../lib/languages';
-import { useRepoParams, useSection } from '../../lib/queries';
+import { usePrefetchWhenReady } from '../../lib/prefetch';
+import { sectionQuery, useRepoParams, useSection } from '../../lib/queries';
 import { semantic } from '../../theme';
 
 type Growth = 'stars' | 'commits';
@@ -357,6 +359,15 @@ function Health({ health }: { health: NonNullable<OverviewResponse['health']> })
 
 export function Overview() {
   const query = useSection<OverviewResponse>('overview');
+  // Once it's here, with the Stars and Commits it shows (or their failure), the sections cheap to
+  // read, so they open at once. Contributors also gets GitHub to start working out its statistics.
+  const { owner, repo } = useRepoParams();
+  const stars = useQuery({ ...sectionQuery(owner, repo, 'stars'), enabled: false });
+  const commits = useQuery({ ...sectionQuery(owner, repo, 'commits'), enabled: false });
+  usePrefetchWhenReady(query.isSuccess && stars.status !== 'pending' && commits.status !== 'pending', [
+    sectionQuery(owner, repo, 'contributors'),
+    sectionQuery(owner, repo, 'releases'),
+  ]);
   return (
     <QueryView query={query}>
       {({ repo, totals, languages, health, latestRelease }) => (

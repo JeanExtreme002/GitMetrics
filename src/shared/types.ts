@@ -37,6 +37,8 @@ export interface RateLimitInfo {
   limit: number;
   remaining: number;
   resetAt: string;
+  /** GraphQL's own hourly budget, in points, apart from the REST one above; null until known. */
+  graphql?: { limit: number; remaining: number; resetAt: string } | null;
 }
 
 export interface RepoSummary {
