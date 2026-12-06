@@ -32,10 +32,10 @@ import {
   IconStar,
   IconUsers,
 } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import type { AccountResponse, AccountTotals } from '../../shared/types';
+import type { AccountResponse, AccountTotals, SecurityResponse } from '../../shared/types';
 import { MonitorButton } from '../components/monitor';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { RepoCard, repoPath } from '../components/repo';
@@ -43,7 +43,8 @@ import { EmptyState, ErrorState, MiniStat, PageSkeleton, RefreshButton } from '.
 import { ApiError, api } from '../lib/api';
 import { cleanText, compact, date, num, percent, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
-import { accountKey, useAccount, useAccountTotals, useAuth } from '../lib/queries';
+import { orgPagesAhead, usePrefetchWhenReady } from '../lib/prefetch';
+import { accountKey, accountPageQuery, useAccount, useAccountTotals, useAuth } from '../lib/queries';
 
 /** A theme color (like blue.5) as a CSS value. */
 const cssColor = (color: string) => `var(--mantine-color-${color.replace('.', '-')})`;
@@ -335,6 +336,21 @@ export function Account() {
   const { data: auth } = useAuth();
   const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+
+  // An organization's other pages, once its overview is here, so they open at once.
+  const organization = query.data?.kind === 'organization' ? query.data : null;
+  usePrefetchWhenReady(
+    Boolean(organization) && !totals.isLoading,
+    organization ? orgPagesAhead(login, organization) : [],
+  );
+  // Then its alerts in detail, when Security found some: the slowest of them, read last.
+  const security = useQuery({
+    ...accountPageQuery<{ security: SecurityResponse | null }>(login, 'security'),
+    enabled: false,
+  });
+  usePrefetchWhenReady(Boolean(organization && security.data?.security?.alerts?.open), [
+    accountPageQuery(login, 'alerts'),
+  ]);
 
   if (query.isLoading) return <PageSkeleton />;
   const app =

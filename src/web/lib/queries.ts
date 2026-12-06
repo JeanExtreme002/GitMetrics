@@ -63,7 +63,10 @@ const sectionUrl = (owner: string, repo: string, section: Section, params: Recor
   return `/repos/${owner}/${repo}/${section}${query ? `?${query}` : ''}`;
 };
 
-/** Query options for one section, shared by the pages and the sidebar so they hit the same cache. */
+/**
+ * Query options for one section, shared by the pages, the sidebar and what's loaded ahead, so they
+ * all hit the same cache.
+ */
 export const sectionQuery = <T>(
   owner: string,
   repo: string,
@@ -72,6 +75,7 @@ export const sectionQuery = <T>(
 ) => ({
   queryKey: ['section', owner, repo, section, params],
   queryFn: () => api<T>(sectionUrl(owner, repo, section, params)),
+  staleTime: 5 * 60_000,
 });
 
 /**
@@ -86,10 +90,8 @@ export function useSection<T>(section: Section, params: Record<string, string> =
   const [refreshing, setRefreshing] = useState(false);
 
   const query = useQuery({
-    queryKey,
-    queryFn: () => api<T>(sectionUrl(owner, repo, section, params)),
+    ...sectionQuery<T>(owner, repo, section, params),
     enabled: Boolean(owner && repo),
-    staleTime: 5 * 60_000,
     refetchInterval: (q) => {
       const data = q.state.data as { pending?: boolean; historyPending?: boolean } | undefined;
       // Nothing to show yet: poll fast. Partial data on screen: check back less often.
@@ -188,13 +190,17 @@ export const useBaseline = (repo: string) =>
     staleTime: 60 * 60_000,
   });
 
+export const pullQuery = (owner: string, repo: string, number: string) => ({
+  queryKey: ['pull', owner.toLowerCase(), repo.toLowerCase(), number],
+  queryFn: () => api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}`),
+  staleTime: 2 * 60_000,
+});
+
 export const usePull = (owner: string, repo: string, number: string) =>
   useQuery({
-    queryKey: ['pull', owner.toLowerCase(), repo.toLowerCase(), number],
-    queryFn: () => api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}`),
+    ...pullQuery(owner, repo, number),
     // Asked only with a number: the Reviewers page asks with none outside a pull request.
     enabled: /^\d+$/.test(number),
-    staleTime: 2 * 60_000,
   });
 
 /** Which files and folders a pull request's commits keep coming back to; null past GitHub's limits. */
@@ -209,32 +215,34 @@ export const usePullChurn = (owner: string, repo: string, number: string) =>
 
 export const accountKey = (login: string) => ['account', login.toLowerCase()];
 
+export const accountQuery = (login: string) => ({
+  queryKey: accountKey(login),
+  queryFn: () => api<AccountResponse>(`/accounts/${login}`),
+  staleTime: 10 * 60_000,
+});
+
 /** A user or an organization. */
-export const useAccount = (login: string) =>
-  useQuery({
-    queryKey: accountKey(login),
-    queryFn: () => api<AccountResponse>(`/accounts/${login}`),
-    staleTime: 10 * 60_000,
-    enabled: Boolean(login),
-  });
+export const useAccount = (login: string) => useQuery({ ...accountQuery(login), enabled: Boolean(login) });
+
+export const accountTotalsQuery = (login: string) => ({
+  queryKey: ['account-totals', login.toLowerCase()],
+  queryFn: () => api<{ totals: AccountTotals | null }>(`/accounts/${login}/totals`),
+  staleTime: 10 * 60_000,
+});
 
 /** Stars, forks and languages over an account's repositories; null when there are too many. */
-export const useAccountTotals = (login: string) =>
-  useQuery({
-    queryKey: ['account-totals', login.toLowerCase()],
-    queryFn: () => api<{ totals: AccountTotals | null }>(`/accounts/${login}/totals`),
-    staleTime: 10 * 60_000,
-  });
+export const useAccountTotals = (login: string) => useQuery(accountTotalsQuery(login));
+
+export const accountReposQuery = (login: string, organization = false) => ({
+  queryKey: ['account-repos', login.toLowerCase(), organization],
+  queryFn: () =>
+    api<AccountReposResponse>(`/accounts/${login}/repos${organization ? '?kind=organization' : ''}`),
+  staleTime: 10 * 60_000,
+});
 
 /** The repositories of an account outside your own list. */
 export const useAccountRepos = (login: string, enabled: boolean, organization = false) =>
-  useQuery({
-    queryKey: ['account-repos', login.toLowerCase(), organization],
-    queryFn: () =>
-      api<AccountReposResponse>(`/accounts/${login}/repos${organization ? '?kind=organization' : ''}`),
-    enabled,
-    staleTime: 10 * 60_000,
-  });
+  useQuery({ ...accountReposQuery(login, organization), enabled });
 
 /** Accounts whose login matches, for the quick search; people alone, with `users`. */
 export const useAccountSearch = (text: string, enabled: boolean, { users = false } = {}) =>
@@ -263,14 +271,15 @@ export const useKnownPeople = (enabled: boolean) =>
 
 /** An organization's people, teams, security and quality, and sponsors: one query per page. */
 export const accountPageKey = (login: string, page: string) => [`account-${page}`, login.toLowerCase()];
+export const accountPageQuery = <T>(login: string, page: string) => ({
+  queryKey: accountPageKey(login, page),
+  queryFn: () => api<T>(`/accounts/${login}/${page}`),
+  staleTime: 10 * 60_000,
+});
 const accountPage =
   <T>(page: string) =>
   (login: string) =>
-    useQuery({
-      queryKey: accountPageKey(login, page),
-      queryFn: () => api<T>(`/accounts/${login}/${page}`),
-      staleTime: 10 * 60_000,
-    });
+    useQuery(accountPageQuery<T>(login, page));
 export const usePeople = accountPage<PeopleResponse>('people');
 export const useTeams = accountPage<TeamsResponse>('teams');
 export const useQuality = accountPage<{ quality: QualityResponse | null }>('quality');
@@ -282,22 +291,11 @@ export const useSponsors = accountPage<SponsorsResponse>('sponsors');
  * isn't an organization just has none.
  */
 export const useOrgMembers = (login: string, enabled: boolean) =>
-  useQuery({
-    queryKey: accountPageKey(login, 'people'),
-    queryFn: () => api<PeopleResponse>(`/accounts/${login}/people`),
-    enabled,
-    staleTime: 10 * 60_000,
-    retry: false,
-  });
+  useQuery({ ...accountPageQuery<PeopleResponse>(login, 'people'), enabled, retry: false });
 
 /** Open Dependabot alerts by severity, asked once the page has found some. */
 export const useAlertDetails = (login: string, enabled: boolean) =>
-  useQuery({
-    queryKey: accountPageKey(login, 'alerts'),
-    queryFn: () => api<AlertDetailsResponse>(`/accounts/${login}/alerts`),
-    enabled,
-    staleTime: 10 * 60_000,
-  });
+  useQuery({ ...accountPageQuery<AlertDetailsResponse>(login, 'alerts'), enabled });
 
 /** The teams one member of an organization belongs to, by slug. */
 export const useMemberTeams = (login: string, member: string | null) =>

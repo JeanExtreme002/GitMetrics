@@ -54,7 +54,8 @@ import {
   timeTick,
 } from '../../lib/format';
 import { languageColor } from '../../lib/languages';
-import { useRepoParams, useSection } from '../../lib/queries';
+import { usePrefetchWhenReady } from '../../lib/prefetch';
+import { sectionQuery, useRepoParams, useSection } from '../../lib/queries';
 import { semantic } from '../../theme';
 
 type Growth = 'stars' | 'commits';
@@ -357,6 +358,13 @@ function Health({ health }: { health: NonNullable<OverviewResponse['health']> })
 
 export function Overview() {
   const query = useSection<OverviewResponse>('overview');
+  // Once it's here, the sections cheap to read, so they open at once. The overview already reads
+  // Stars and Commits; Contributors also gets GitHub to start working out its statistics early.
+  const { owner, repo } = useRepoParams();
+  usePrefetchWhenReady(query.isSuccess, [
+    sectionQuery(owner, repo, 'contributors'),
+    sectionQuery(owner, repo, 'releases'),
+  ]);
   return (
     <QueryView query={query}>
       {({ repo, totals, languages, health, latestRelease }) => (

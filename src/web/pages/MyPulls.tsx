@@ -44,7 +44,8 @@ import {
   STATUSES,
   type PullStatus,
 } from '../lib/pulls';
-import { myPullsPath, useAuth, useBaseline, useMyPulls, useOwners } from '../lib/queries';
+import { usePrefetchIntent } from '../lib/prefetch';
+import { myPullsPath, pullQuery, useAuth, useBaseline, useMyPulls, useOwners } from '../lib/queries';
 
 const FILTERS: { value: PullFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -68,8 +69,14 @@ const EMPTY: Record<PullFilter, string> = {
 function PullRow({ pull }: { pull: MyPull }) {
   const baseline = useBaseline(pull.repo);
   const signals = pullSignals(pull, baseline.data);
+  // Its page, loaded when the pointer rests on it.
+  const intent = usePrefetchIntent();
   return (
-    <Link to={`/r/${pull.owner}/${pull.name}/pull/${pull.number}`} className="my-pull-row">
+    <Link
+      to={`/r/${pull.owner}/${pull.name}/pull/${pull.number}`}
+      className="my-pull-row"
+      {...intent(pullQuery(pull.owner, pull.name, String(pull.number)))}
+    >
       <Avatar src={pull.ownerAvatarUrl} size={26} radius="md" />
       <Box miw={0}>
         <Group gap={6} wrap="nowrap">

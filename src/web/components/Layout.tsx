@@ -65,9 +65,13 @@ import { compact, num } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { useRecentRepos } from '../lib/recent';
 import { snoozed, type Dismissed } from '../lib/update';
+import { accountAhead, usePrefetchIntent, type Ahead } from '../lib/prefetch';
 import {
   sectionQuery,
   accountPageKey,
+  accountPageQuery,
+  accountReposQuery,
+  type Section,
   useAccount,
   useAccountSearch,
   useAuth,
@@ -123,6 +127,12 @@ export const REPO_SECTIONS: { group: string; items: NavItem[] }[] = [
   },
 ];
 
+/**
+ * The sections loaded when the pointer rests on their link: cheap for GitHub. Not Traffic (only with
+ * push access), nor those reading hundreds of things: Reviewers, Hotspots, Actions and Deployments.
+ */
+const AHEAD_SECTIONS = new Set(['stars', 'commits', 'pulls', 'issues', 'contributors', 'releases']);
+
 function NavItemLink({
   to,
   label,
@@ -132,13 +142,17 @@ function NavItemLink({
   active,
   title,
   onClick,
+  ahead,
 }: NavItem & {
   end?: boolean;
   right?: ReactNode;
   active?: boolean;
   title?: string;
   onClick?: () => void;
+  /** What the page it opens reads, loaded when the pointer rests on it. */
+  ahead?: Ahead | Ahead[] | null;
 }) {
+  const intent = usePrefetchIntent();
   return (
     <NavLink
       to={to}
@@ -146,6 +160,7 @@ function NavItemLink({
       title={title}
       style={{ textDecoration: 'none', color: 'inherit' }}
       onClick={onClick}
+      {...intent(ahead)}
     >
       {({ isActive }) => (
         <MantineNavLink
@@ -242,6 +257,13 @@ function RepoNavigation({
               end={!item.to}
               right={counts[item.to] != null ? <Count>{compact(counts[item.to]!)}</Count> : undefined}
               onClick={onNavigate}
+              ahead={
+                item.to === ''
+                  ? sectionQuery(owner, repo, 'overview')
+                  : AHEAD_SECTIONS.has(item.to)
+                    ? sectionQuery(owner, repo, item.to as Section)
+                    : null
+              }
             />
           ))}
         </Box>
@@ -292,6 +314,13 @@ function OrgNavigation({ login, onNavigate }: { login: string; onNavigate: () =>
           end={!item.to}
           right={count != null ? <Count>{compact(count)}</Count> : undefined}
           onClick={onNavigate}
+          ahead={
+            item.to === ''
+              ? accountAhead(login)
+              : item.to === 'repositories'
+                ? accountReposQuery(login, true)
+                : accountPageQuery(login, item.to)
+          }
         />
       ))}
     </>
@@ -427,6 +456,7 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
                 }
                 right={<Count>{o.count}</Count>}
                 onClick={onNavigate}
+                ahead={accountAhead(o.login)}
               />
             ))}
           </div>
