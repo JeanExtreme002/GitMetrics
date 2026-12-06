@@ -1,5 +1,5 @@
 import type { IssueItem, IssuesResponse, PersonCount, PullItem, PullsResponse } from '../../shared/types.js';
-import type { GitHubClient } from '../github.js';
+import { GitHubError, type GitHubClient } from '../github.js';
 import { hoursBetween, lastMonths, median, monthsBetween, toMonth } from '../util.js';
 
 /** Pull requests and issues share most of their analysis, so they live together. */
@@ -88,12 +88,14 @@ async function collect<T>(
   const nodes: T[] = [];
   let counts: Counts = {};
   for (let page = 0; page < MAX_PAGES; page++) {
-    const data: { repository: Counts & Record<string, Connection<T>> } = await gh.graphql(query, {
+    const data: { repository: (Counts & Record<string, Connection<T>>) | null } = await gh.graphql(query, {
       owner,
       name,
       cursor,
     });
     const repo = data.repository;
+    // Renamed, deleted or out of reach: GitHub's GraphQL answers with none rather than failing.
+    if (!repo) throw new GitHubError(404, 'Repository not found.');
     counts = repo as Counts;
     const connection = repo[field] as Connection<T>;
     nodes.push(...connection.nodes);

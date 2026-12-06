@@ -964,6 +964,21 @@ describe('repository pages, end to end', () => {
     expect(commits.recent).toEqual([expect.objectContaining({ sha: 'c3', author: 'ana' })]);
   });
 
+  it('pull requests and issues: not found for a repository GitHub no longer shows', async () => {
+    const { send } = await signedIn({
+      '/graphql': () =>
+        json({
+          data: { repository: null },
+          errors: [
+            { type: 'NOT_FOUND', message: "Could not resolve to a Repository with the name 'octo/app'." },
+          ],
+        }),
+    });
+    for (const section of ['pulls', 'issues']) {
+      expect((await send(`/api/repos/octo/app/${section}`)).status, section).toBe(404);
+    }
+  });
+
   it('pull requests: counts, sizes and the exact monthly chart', async () => {
     const { page } = await signedIn();
     const pulls = await page<{
