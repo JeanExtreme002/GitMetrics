@@ -110,12 +110,11 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     let edgeAt = 0;
     // What's on the screen, as the canvas sees it: the light calendar keeps clear around it.
     let clearing = { x: 0, y: 0, rx: 0, ry: 0 };
-    const place = () => {
+    // The light calendar's clearing follows what's on the screen as it grows: unlike the horizon, it
+    // goes where the content is.
+    const clear = () => {
       const content = above?.current?.getBoundingClientRect();
       const area = canvas.getBoundingClientRect();
-      const under = content ? content.bottom - area.top + CLEAR : 0;
-      // Under what's on the screen, wherever it ends: a short window pushes it down.
-      edgeAt = Math.min(height - LEAST_FLOOR, Math.max(height * (width < 640 ? 0.8 : 0.74), under));
       clearing = content
         ? {
             x: content.left - area.left + content.width / 2,
@@ -124,6 +123,13 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
             ry: content.height / 2 + CLEARING_ROOM,
           }
         : { x: width / 2, y: height / 2, rx: 0, ry: 0 };
+    };
+    const place = () => {
+      const content = above?.current?.getBoundingClientRect();
+      const under = content ? content.bottom - canvas.getBoundingClientRect().top + CLEAR : 0;
+      // Under what's on the screen, wherever it ends: a short window pushes it down.
+      edgeAt = Math.min(height - LEAST_FLOOR, Math.max(height * (width < 640 ? 0.8 : 0.74), under));
+      clear();
     };
 
     // The light scheme's own: a contribution calendar laid flat across the screen, as on GitHub,
@@ -300,8 +306,15 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     start();
     // The canvas grows with the page; the horizon is placed again only when the window changes size.
     const redraw = () => draw(still ? 0 : performance.now());
+    // The canvas grows with the page: resized, and the clearing follows; the horizon stays.
     const observer = new ResizeObserver(() => {
       resize();
+      clear();
+      redraw();
+    });
+    // What's on the screen grows (an opened field): only the clearing follows, and nothing is resized.
+    const contentObserver = new ResizeObserver(() => {
+      clear();
       redraw();
     });
     const windowResized = () => {
@@ -310,11 +323,13 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       redraw();
     };
     observer.observe(canvas);
+    if (above?.current) contentObserver.observe(above.current);
     window.addEventListener('resize', windowResized);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      contentObserver.disconnect();
       window.removeEventListener('resize', windowResized);
       document.removeEventListener('visibilitychange', visibility);
     };
