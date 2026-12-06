@@ -338,15 +338,18 @@ export function EmptyState({
 
 /**
  * A person's name or row, leading to their page in GitMetrics. An account with no page here (an app
- * like dependabot[bot], or a commit author GitHub doesn't know) opens on GitHub instead.
+ * like dependabot[bot], or a commit author GitHub doesn't know) opens on GitHub instead. `bot` says
+ * it's an app GitHub named without its [bot], as dependabot: its page is GitHub's for apps.
  */
 export function PersonAnchor({
   login,
   url,
+  bot = false,
   children,
   ...props
-}: AnchorProps & { login: string; url?: string; children: ReactNode; title?: string }) {
-  return LOGIN.test(login) ? (
+}: AnchorProps & { login: string; url?: string; bot?: boolean; children: ReactNode; title?: string }) {
+  if (bot) url ??= `https://github.com/apps/${encodeURIComponent(login)}`;
+  return !bot && LOGIN.test(login) ? (
     <Anchor component={Link} to={`/a/${login}`} {...props}>
       {children}
     </Anchor>

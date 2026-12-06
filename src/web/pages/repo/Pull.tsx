@@ -925,6 +925,7 @@ export function Pull() {
                 // The author's face and name, a way to their page.
                 <PersonAnchor
                   login={pull.author}
+                  bot={pull.authorBot}
                   inherit
                   fw={600}
                   c="var(--mantine-color-text)"

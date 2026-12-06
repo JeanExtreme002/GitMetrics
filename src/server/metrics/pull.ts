@@ -109,7 +109,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
     pullRequest(number: $number) {
       id number title url state isDraft createdAt mergedAt closedAt reviewDecision mergeable
       additions deletions changedFiles baseRefName headRefName
-      author { login avatarUrl }
+      author { __typename login avatarUrl }
       participants { totalCount }
       ${(Object.keys(CONNECTIONS) as Connection[]).map(alias).join('\n      ')}
       latest: commits(last: 1) { nodes { commit { id statusCheckRollup { ${CHECKS} } } } }
@@ -469,6 +469,7 @@ export function buildPull(raw: RawPull, repo: string, now = new Date()): PullDet
     url: raw.url,
     author,
     authorAvatarUrl: raw.author?.avatarUrl ?? null,
+    ...(isBot(raw.author) ? { authorBot: true } : {}),
     state: raw.state,
     isDraft: raw.isDraft,
     createdAt: raw.createdAt,

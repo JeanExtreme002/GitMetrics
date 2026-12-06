@@ -479,6 +479,8 @@ export interface PersonCount {
   login: string;
   avatarUrl: string;
   count: number;
+  /** An app, as dependabot: its login has no page in GitMetrics. */
+  bot?: boolean;
 }
 
 export interface PullItem {
@@ -866,6 +868,8 @@ export interface PullDetail {
   url: string;
   author: string | null;
   authorAvatarUrl: string | null;
+  /** The author is an app, as dependabot: its login has no page in GitMetrics. */
+  authorBot?: boolean;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
   isDraft: boolean;
   createdAt: string;

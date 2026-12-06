@@ -7,6 +7,7 @@ import { hoursBetween, lastMonths, median, monthsBetween, toMonth } from '../uti
 const MAX_PAGES = 3;
 
 interface Author {
+  __typename?: string;
   login: string;
   avatarUrl: string;
 }
@@ -47,7 +48,7 @@ query ($owner: String!, $name: String!, $cursor: String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number title url state createdAt mergedAt closedAt additions deletions isDraft
-        author { login avatarUrl }
+        author { __typename login avatarUrl }
       }
     }
   }
@@ -62,7 +63,7 @@ query ($owner: String!, $name: String!, $cursor: String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number title url state createdAt closedAt
-        author { login avatarUrl }
+        author { __typename login avatarUrl }
         comments { totalCount }
         labels(first: 6) { nodes { name color } }
       }
@@ -109,7 +110,13 @@ export function topAuthors(items: { author: Author | null }[], limit = 8): Perso
   const map = new Map<string, PersonCount>();
   for (const { author } of items) {
     if (!author) continue;
-    const entry = map.get(author.login) ?? { login: author.login, avatarUrl: author.avatarUrl, count: 0 };
+    const entry = map.get(author.login) ?? {
+      login: author.login,
+      avatarUrl: author.avatarUrl,
+      count: 0,
+      // An app (dependabot), named without the [bot] its account has: its page is on GitHub.
+      ...(author.__typename === 'Bot' ? { bot: true } : {}),
+    };
     entry.count++;
     map.set(author.login, entry);
   }

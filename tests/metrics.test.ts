@@ -13,6 +13,7 @@ import {
   monthBounds,
   monthlySearchQuery,
   sizeLabel,
+  topAuthors,
   windowMonths,
   type RawIssue,
   type RawPull,
@@ -102,6 +103,15 @@ describe('pull requests', () => {
     // The same open pull requests, the most recently opened first.
     expect(result.openNewest.map((p) => p.number)).toEqual([5, 3]);
     expect(result.topAuthors).toEqual([{ login: 'octocat', avatarUrl: '', count: 4 }]);
+  });
+
+  it('marks an app among the authors, which GitHub names without its [bot]', () => {
+    const app = { __typename: 'Bot', login: 'dependabot', avatarUrl: '' };
+    const person = { __typename: 'User', login: 'ana', avatarUrl: '' };
+    expect(topAuthors([{ author: app }, { author: app }, { author: person }])).toEqual([
+      { login: 'dependabot', avatarUrl: '', count: 2, bot: true },
+      { login: 'ana', avatarUrl: '', count: 1 },
+    ]);
   });
 });
 
