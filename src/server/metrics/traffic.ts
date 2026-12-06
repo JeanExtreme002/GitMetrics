@@ -57,7 +57,11 @@ export async function getTraffic(
       trackedSince: tracked[0] ?? null,
     };
   } catch (error) {
-    if (error instanceof GitHubError && (error.status === 403 || error.status === 404)) {
+    // No push access: said so. A used-up limit is GitHub's 403 too, but passes, said as what it is.
+    if (
+      error instanceof GitHubError &&
+      (error.status === 404 || (error.status === 403 && !/rate limit/i.test(error.message)))
+    ) {
       return {
         available: false,
         reason: 'Traffic is only visible to people with push access to this repository.',
