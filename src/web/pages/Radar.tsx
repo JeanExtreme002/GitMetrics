@@ -54,7 +54,7 @@ import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { PunchCard } from '../components/punch';
 import { ReportModal } from '../components/report';
 import { EmptyState, ErrorState, PRIMARY_ACTION, PageHeader } from '../components/ui';
-import { parseAccountQuery } from '../lib/accounts';
+import { LOGIN, parseAccountQuery } from '../lib/accounts';
 import { ApiError, api } from '../lib/api';
 import { dayLabel, hourLabel, hours, num, percent, relative } from '../lib/format';
 import {
@@ -84,8 +84,8 @@ const PERIODS = [
   // As far back as can be asked for.
   { value: '730', label: '2 years' },
 ];
-const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
-const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\/[A-Za-z0-9_.-]{1,100}$/;
+/** owner/name: the owner a login, as an account's. */
+const REPO = new RegExp(`${LOGIN.source.slice(0, -1)}\\/[A-Za-z0-9_.-]{1,100}$`);
 
 const cssColor = (color: string) => `var(--mantine-color-${color.replace('.', '-')})`;
 const COLORS = { opened: 'blue.5', reviews: 'teal.5' } as const;

@@ -1,5 +1,8 @@
-/** A GitHub login: letters, digits and single hyphens, up to 39 characters (as the server checks). */
-export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+/**
+ * A GitHub login: letters, digits and single hyphens, up to 39 characters (as the server checks); an
+ * Enterprise Managed User's ends in an underscore and its enterprise's short code, as jdoe_acme.
+ */
+export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|[-_](?=[A-Za-z0-9])){0,38}$/;
 
 /**
  * An account typed or pasted in the quick search. A link to it (github.com/login) or @login asks

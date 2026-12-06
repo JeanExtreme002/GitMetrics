@@ -260,8 +260,11 @@ export function toMyPull(raw: RawListPull, login: string, roles: Role[]): MyPull
   };
 }
 
-/** A GitHub account name: letters, digits and single hyphens, at most 39 characters. */
-export const ACCOUNT = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+/**
+ * A GitHub account name: letters, digits and single hyphens, at most 39 characters; an Enterprise
+ * Managed User's ends in an underscore and its enterprise's short code, as jdoe_acme.
+ */
+export const ACCOUNT = /^[A-Za-z0-9](?:[A-Za-z0-9]|[-_](?=[A-Za-z0-9])){0,38}$/;
 
 /**
  * Words to look for in titles, descriptions and comments: letters (accents too), digits, dots,

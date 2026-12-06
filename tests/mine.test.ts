@@ -214,8 +214,22 @@ describe('your pull requests', () => {
       ),
     ).toBe(true);
     expect(searchQueries('open').authored).not.toContain('user:');
-    for (const ok of ['octo', 'Octo-Org', 'a1', 'x'.repeat(39)]) expect(ACCOUNT.test(ok), ok).toBe(true);
-    for (const bad of ['', '-octo', 'octo-', 'oc--to', 'a b', 'user:x', 'a/b', 'x'.repeat(40)]) {
+    // An Enterprise Managed User's too, its enterprise's short code after an underscore.
+    for (const ok of ['octo', 'Octo-Org', 'a1', 'jdoe_acme', 'x'.repeat(39)])
+      expect(ACCOUNT.test(ok), ok).toBe(true);
+    for (const bad of [
+      '',
+      '-octo',
+      'octo-',
+      'oc--to',
+      'jdoe_',
+      '_jdoe',
+      'a_-b',
+      'a b',
+      'user:x',
+      'a/b',
+      'x'.repeat(40),
+    ]) {
       expect(ACCOUNT.test(bad), bad).toBe(false);
     }
   });
