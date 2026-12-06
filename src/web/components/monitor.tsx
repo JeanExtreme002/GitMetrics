@@ -39,10 +39,9 @@ import { PRIMARY_ACTION } from './ui';
  * minute while GitMetrics runs; this side only chooses and shows.
  */
 
-/** What's offered ticked the first time: everything about their pull requests. */
+/** What's offered ticked the first time: their pull requests, but not each push, which can be many. */
 const FIRST_CHOICE: MonitorKind[] = [
   'pr-opened',
-  'pr-pushed',
   'pr-merged',
   'pr-closed',
   'pr-reviewed',

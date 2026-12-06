@@ -23,6 +23,7 @@ import {
   IconBook2,
   IconCalendar,
   IconCheck,
+  IconDatabase,
   IconEye,
   IconGitCommit,
   IconGitFork,
@@ -45,6 +46,7 @@ import {
   compact,
   date,
   dayLabel,
+  diskSize,
   num,
   percent,
   relative,
@@ -407,6 +409,13 @@ export function Overview() {
             <Meta icon={IconCalendar}>Created {date(repo.createdAt)}</Meta>
             <Meta icon={IconHistory}>Updated {relative(repo.pushedAt)}</Meta>
             {totals.commits !== null && <Meta icon={IconGitCommit}>{num(totals.commits)} commits</Meta>}
+            {repo.sizeKb > 0 && (
+              <Tooltip label="Its size on GitHub, with its whole history; files kept with Git LFS aside">
+                <Box>
+                  <Meta icon={IconDatabase}>{diskSize(repo.sizeKb)}</Meta>
+                </Box>
+              </Tooltip>
+            )}
             {repo.homepage && (
               <Meta icon={IconLink}>
                 <Anchor href={repo.homepage} target="_blank" size="xs" c="inherit" underline="hover">
