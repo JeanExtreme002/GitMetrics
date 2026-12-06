@@ -1021,6 +1021,15 @@ describe('repository pages, end to end', () => {
     expect(people.historyPending).toBe(false);
   });
 
+  it('files: an empty repository has none, rather than failing', async () => {
+    const { page } = await signedIn({
+      '/repos/octo/app/commits': () =>
+        new Response(JSON.stringify({ message: 'Git Repository is empty.' }), { status: 409 }),
+    });
+    const files = await page<{ commitsAnalyzed: number; files: unknown[] }>('files');
+    expect(files).toMatchObject({ commitsAnalyzed: 0, files: [] });
+  });
+
   it('contributors: an empty repository has none, rather than failing', async () => {
     const empty = () => new Response(null, { status: 204 });
     const { page } = await signedIn({

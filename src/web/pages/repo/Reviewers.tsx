@@ -169,7 +169,10 @@ function Scope({ data, months }: { data: ReviewersResponse; months: string }) {
   const span = `closed between ${date(data.from)} and ${date(data.to)}`;
   const period = months === '12' ? 'year' : `${months} months`;
   const lines: ReactNode[] = [];
-  if (!data.recent) {
+  if (!data.pulls) {
+    // Nothing closed yet: no stretch of days to name.
+    lines.push('No pull request has been closed here yet.');
+  } else if (!data.recent) {
     lines.push(
       `Few or no pull requests were closed in the last ${period}, so these come from the ${num(data.pulls)} closed pull requests with the latest activity, ${span}.`,
     );

@@ -389,7 +389,8 @@ export function ReportModal({
                 {reportFileName(data)}
               </Text>
               <Text size="sm" c="dimmed" mt={2}>
-                {num(step.pulls)} pull requests · {size(new Blob([step.markdown]).size)}
+                {num(step.pulls)} {step.pulls === 1 ? 'pull request' : 'pull requests'} ·{' '}
+                {size(new Blob([step.markdown]).size)}
               </Text>
               <Text size="xs" c="dimmed" mt={6}>
                 {[
