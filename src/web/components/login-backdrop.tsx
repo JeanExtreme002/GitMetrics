@@ -183,7 +183,9 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       const eye = 4;
       // The horizon as the eye meets it, under the card, where the floor's rows get too thin to
       // see; the point they run to lies a little above it.
-      const edge = edgeAt;
+      // Where it was placed, but never past the floor the canvas has now: a page that grew and then
+      // shrank back (a field opened, the window resized, the field closed) keeps a floor to show.
+      const edge = Math.min(edgeAt, height - LEAST_FLOOR);
       const horizon = edge - Math.sqrt(focal * eye * THINNEST);
       const farthest = (focal * eye) / (edge - horizon);
       const seconds = still ? 0 : time / 1000;
