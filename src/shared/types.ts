@@ -459,6 +459,8 @@ export interface CommitItem {
 
 export interface CommitsResponse {
   pending: boolean;
+  /** Code frequency or the punch card still being computed by GitHub: asked again shortly. */
+  historyPending?: boolean;
   weekly: { week: string; commits: number }[];
   daily: Record<string, number>;
   codeFrequency: { week: string; additions: number; deletions: number }[] | null;

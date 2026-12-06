@@ -1,5 +1,5 @@
 import type { CommitItem, CommitsResponse } from '../../shared/types.js';
-import { type GitHubClient, optional } from '../github.js';
+import { type GitHubClient, GitHubError, optional } from '../github.js';
 import { toDay } from '../util.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -31,6 +31,8 @@ export function buildCommits(
   codeFrequency: [number, number, number][] | null,
   punchCard: [number, number, number][] | null,
   recent: CommitItem[],
+  /** GitHub refused code frequency, as it does past 10,000 commits: not to be waited for. */
+  frequencyRefused = false,
 ): CommitsResponse {
   const weeks = activity ?? [];
   const daily: Record<string, number> = {};
@@ -52,8 +54,11 @@ export function buildCommits(
   const busiestDay = argmax(byDay);
 
   const lastYear = weeks.reduce((sum, w) => sum + w.total, 0);
+  const pending = activity === null;
   return {
-    pending: activity === null,
+    pending,
+    // The rest still being worked out: asked again, and the page says so meanwhile.
+    historyPending: !pending && ((codeFrequency === null && !frequencyRefused) || punchCard === null),
     weekly: weeks.map((w) => ({ week: toDay(w.week * 1000), commits: w.total })),
     daily,
     codeFrequency: codeFrequency
@@ -79,11 +84,24 @@ export async function getCommits(gh: GitHubClient, owner: string, repo: string):
   const base = `/repos/${owner}/${repo}`;
   const [activity, frequency, punch, recent] = await Promise.all([
     optional(gh.stats<RawWeek[]>(`${base}/stats/commit_activity`), null),
-    // GitHub refuses code frequency for repositories with 10k+ commits (422).
-    optional(gh.stats<[number, number, number][]>(`${base}/stats/code_frequency`), null),
+    // GitHub refuses code frequency for repositories with 10k+ commits (422): told apart from
+    // still being computed, which is waited for.
+    optional(
+      gh.stats<[number, number, number][]>(`${base}/stats/code_frequency`).catch((error: unknown) => {
+        if (error instanceof GitHubError && error.status === 422) return 'refused' as const;
+        throw error;
+      }),
+      null,
+    ),
     optional(gh.stats<[number, number, number][]>(`${base}/stats/punch_card`), null),
     // The latest, for the list that starts short and shows more on request.
     optional(gh.get<RawCommit[]>(`${base}/commits`, { per_page: 30 }), []),
   ]);
-  return buildCommits(activity, frequency, punch, recent.map(toCommitItem));
+  return buildCommits(
+    activity,
+    frequency === 'refused' ? null : frequency,
+    punch,
+    recent.map(toCommitItem),
+    frequency === 'refused',
+  );
 }

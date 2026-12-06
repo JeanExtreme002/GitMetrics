@@ -210,7 +210,12 @@ function GrowthChart() {
         <Skeleton height={260} radius="md" />
       ) : (
         <NoData>
-          {data ? 'GitHub is still computing commit statistics.' : "Couldn't load the commit activity."}
+          {!data
+            ? "Couldn't load the commit activity."
+            : data.pending
+              ? 'GitHub is still computing commit statistics.'
+              : // Answered with no weeks at all: a repository with no commits.
+                'No commits yet.'}
         </NoData>
       );
   }

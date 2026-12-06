@@ -53,6 +53,14 @@ describe('commits', () => {
   it('reports pending stats', () => {
     expect(buildCommits(null, null, null, []).pending).toBe(true);
   });
+
+  it('waits for code frequency still being computed, but not for one GitHub refuses past 10,000 commits', () => {
+    const week = Date.UTC(2025, 5, 1) / 1000;
+    const activity = [{ week, total: 1, days: [1, 0, 0, 0, 0, 0, 0] }];
+    expect(buildCommits(activity, null, [], []).historyPending).toBe(true);
+    expect(buildCommits(activity, null, [], [], true).historyPending).toBe(false);
+    expect(buildCommits(activity, [], [], []).historyPending).toBe(false);
+  });
 });
 
 const pull = (overrides: Partial<RawPull>): RawPull => ({
