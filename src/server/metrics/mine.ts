@@ -176,8 +176,9 @@ export interface RawListPull {
       author?: (Login & { __typename?: string }) | null;
     }[];
   };
-  reviewRequests: { nodes: { requestedReviewer: Reviewer | null }[] };
-  timelineItems: { nodes: { createdAt?: string; requestedReviewer?: Reviewer | null }[] };
+  // Only read for open pull requests: the closed list doesn't ask for them.
+  reviewRequests?: { nodes: { requestedReviewer: Reviewer | null }[] };
+  timelineItems?: { nodes: { createdAt?: string; requestedReviewer?: Reviewer | null }[] };
   commits?: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: RawCheck[] } } | null } }[] };
 }
 
@@ -206,7 +207,7 @@ export function firstReviewAt(pull: {
  * request names you (team members aren't listed, so any team request counts).
  */
 export function reviewRequestedAt(pull: RawListPull, login: string, requested: boolean): string | null {
-  const events = pull.timelineItems.nodes.filter((e) => e.createdAt);
+  const events = (pull.timelineItems?.nodes ?? []).filter((e) => e.createdAt);
   const latest = (list: typeof events) =>
     list
       .map((e) => e.createdAt!)
@@ -253,8 +254,12 @@ export function toMyPull(raw: RawListPull, login: string, roles: Role[]): MyPull
     conflicts: raw.state === 'OPEN' && raw.mergeable === 'CONFLICTING',
     comments: commentCount(raw),
     checks: checksState(readChecks(contexts)),
+    // Only with its requests read: the closed list can find one reopened since GitHub's search last
+    // looked, open now, without them.
     reviewRequestedAt:
-      raw.state === 'OPEN' && roles.includes('review') ? reviewRequestedAt(raw, login, true) : null,
+      raw.state === 'OPEN' && roles.includes('review') && raw.timelineItems
+        ? reviewRequestedAt(raw, login, true)
+        : null,
     firstReviewAt: raw.reviews ? firstReviewAt(raw) : null,
     roles,
   };

@@ -10,6 +10,7 @@ import {
   readChecks,
   reviewRequestedAt,
   searchQueries,
+  toMyPull,
   type RawListPull,
 } from '../src/server/metrics/mine';
 
@@ -198,6 +199,11 @@ describe('your pull requests', () => {
       [1, ['authored', 'involved'], null],
     ]);
     expect(result.counts).toEqual({ all: 2, authored: 1, assigned: 0, involved: 12, review: 1, owned: 0 });
+  });
+
+  it('reads a pull request reopened since the closed search looked, without its review requests', () => {
+    const { timelineItems: _t, reviewRequests: _r, ...closedShape } = pull({ number: 4, state: 'OPEN' });
+    expect(toMyPull(closedShape as RawListPull, 'me', ['review']).reviewRequestedAt).toBeNull();
   });
 
   it("skips a pull request GitHub couldn't give, as an organization's single sign-on does", async () => {
