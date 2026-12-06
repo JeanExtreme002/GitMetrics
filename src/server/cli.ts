@@ -119,7 +119,11 @@ async function checkForUpdate(): Promise<UpdateInfo | undefined> {
   return updateInfo(version(), await latestVersion(defaultDataDir()), kind);
 }
 
-/** Hands over to the newer version through npx; if that can't start, runs this one instead. */
+/**
+ * Hands over to the newer version through npx; if that can't start, or fails (npx's registry, a
+ * company mirror say, may not have it yet), runs this one instead. Stopped on purpose, or quit from
+ * the app, it simply ends.
+ */
 function relaunch(args: Args, update: UpdateInfo) {
   console.log(`\n  Updating GitMetrics ${update.current} → ${update.latest}…`);
   const windows = process.platform === 'win32';
@@ -129,14 +133,31 @@ function relaunch(args: Args, update: UpdateInfo) {
     ['--yes', `${PACKAGE}@${update.latest}`, ...process.argv.slice(2)],
     { stdio: 'inherit', shell: windows, env: { ...process.env, [RELAUNCHED]: '1' } },
   );
-  const forward = (signal: NodeJS.Signals) => () => child.kill(signal);
-  process.on('SIGINT', forward('SIGINT'));
-  process.on('SIGTERM', forward('SIGTERM'));
-  child.on('exit', (code) => process.exit(code ?? 0));
-  child.on('error', () => {
+  let stopping = false;
+  const forward = (signal: NodeJS.Signals) => () => {
+    stopping = true;
+    child.kill(signal);
+  };
+  const onInterrupt = forward('SIGINT');
+  const onTerminate = forward('SIGTERM');
+  process.on('SIGINT', onInterrupt);
+  process.on('SIGTERM', onTerminate);
+  let fellBack = false;
+  const fallBack = () => {
+    if (fellBack) return;
+    fellBack = true;
+    // This one runs now: Ctrl+C stops it again, as usual.
+    process.off('SIGINT', onInterrupt);
+    process.off('SIGTERM', onTerminate);
     console.log(`  Couldn't update, starting ${update.current} instead.`);
     void start(args, update);
+  };
+  child.on('exit', (code) => {
+    if (fellBack) return;
+    if (code && !stopping) fallBack();
+    else process.exit(code ?? 0);
   });
+  child.on('error', fallBack);
 }
 
 /**
