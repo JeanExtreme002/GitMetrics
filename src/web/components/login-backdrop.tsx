@@ -75,13 +75,24 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     let width = 0;
     let height = 0;
 
+    // Only when its size changes: setting a canvas's size clears it, which would flash it dark.
     const resize = () => {
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w === width && h === height && canvas.width === Math.round(w * ratio)) return;
+      width = w;
+      height = h;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    };
+    // Where what's on the screen ends, read when it opens and when the window changes size, not as it
+    // changes: an opened field grows the card over the floor, and the floor stays where it was.
+    let under = 0;
+    const place = () => {
+      const content = above?.current?.getBoundingClientRect();
+      under = content ? content.bottom - canvas.getBoundingClientRect().top + CLEAR : 0;
     };
 
     const draw = (time: number) => {
@@ -95,9 +106,6 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       // The horizon as the eye meets it, under the card, where the floor's rows get too thin to
       // see; the point they run to lies a little above it.
       // Under what's on the screen, wherever it ends: a short window or an opened field pushes it down.
-      const content = above?.current?.getBoundingClientRect();
-      const top = canvas.getBoundingClientRect().top;
-      const under = content ? content.bottom - top + CLEAR : 0;
       const edge = Math.min(height - LEAST_FLOOR, Math.max(height * (narrow ? 0.8 : 0.74), under));
       const horizon = edge - Math.sqrt(focal * eye * THINNEST);
       const farthest = (focal * eye) / (edge - horizon);
@@ -215,13 +223,14 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     const visibility = () => (document.hidden ? cancelAnimationFrame(frame) : start());
 
     resize();
+    place();
     start();
     const observer = new ResizeObserver(() => {
       resize();
-      if (still) draw(0);
+      place();
+      draw(still ? 0 : performance.now());
     });
     observer.observe(canvas);
-    if (above?.current) observer.observe(above.current);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       cancelAnimationFrame(frame);
