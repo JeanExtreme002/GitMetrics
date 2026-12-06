@@ -32,6 +32,9 @@
     <main>
       <section class="hero">
         <div class="dots" aria-hidden="true"></div>
+        <!-- The app's sign-in floor: a contribution calendar running to a red horizon, behind the app.
+             On a phone, where the picture fades out over it, the red warmth instead. -->
+        <canvas class="floor" data-floor aria-hidden="true"></canvas>
         <div class="glow" aria-hidden="true"></div>
         <div class="container hero-inner">
           <a
@@ -95,7 +98,7 @@
                 /img/overview-1600.webp 1600w,
                 /img/overview-2080.webp 2080w
               "
-              sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc(100vw - 40px), 1040px"
+              sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc((100vw - 40px) * 1.082), 1126px"
             />
             <img
               src="/overview.png"
@@ -449,6 +452,8 @@
         <!-- The same sky as at the top, so the page begins and ends under it. -->
         <div class="dots" aria-hidden="true"></div>
         <div class="planet" aria-hidden="true"></div>
+        <!-- Its surface: a contribution calendar wrapped around it, turning toward you. -->
+        <canvas class="planet-surface" data-planet aria-hidden="true"></canvas>
         <div class="container cta-inner">
           <h2>Install once, <span class="accent">run it anytime.</span></h2>
           <!-- The command takes the width of the sentence under it. -->
