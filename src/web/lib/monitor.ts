@@ -33,8 +33,15 @@ export function useMonitorActions() {
       mutationFn: (login: string) => api<MonitorResponse>(`/monitor/${login}`, { method: 'DELETE' }),
       onSuccess: done,
     }),
-    read: useMutation({ mutationFn: () => post<MonitorResponse>('/monitor/read'), onSuccess: done }),
-    clear: useMutation({ mutationFn: () => post<MonitorResponse>('/monitor/clear'), onSuccess: done }),
+    // Only what the list showed: one found meanwhile stays new.
+    read: useMutation({
+      mutationFn: (ids: string[]) => post<MonitorResponse>('/monitor/read', { ids }),
+      onSuccess: done,
+    }),
+    clear: useMutation({
+      mutationFn: (ids: string[]) => post<MonitorResponse>('/monitor/clear', { ids }),
+      onSuccess: done,
+    }),
   };
 }
 

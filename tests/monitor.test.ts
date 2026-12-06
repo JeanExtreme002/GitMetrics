@@ -548,5 +548,18 @@ describe('the monitoring routes', () => {
     store.write({ ...store.read(), notifications: [notification] });
     expect((await (await send('/api/monitor/read', { method: 'POST' })).json()).unread).toBe(0);
     expect((await (await send('/api/monitor/clear', { method: 'POST' })).json()).notifications).toEqual([]);
+
+    // Only what the list showed: one found since it was last read stays new, and isn't cleared.
+    const late = { ...notification, id: '2', title: 'Fix search' };
+    store.write({ ...store.read(), notifications: [late, notification] });
+    const shown = (path: string) =>
+      send(path, { method: 'POST', body: JSON.stringify({ ids: ['1'] }) }).then((r) => r.json());
+    const read = await shown('/api/monitor/read');
+    expect(read.notifications.map((n: { id: string; read: boolean }) => [n.id, n.read])).toEqual([
+      ['2', false],
+      ['1', true],
+    ]);
+    const cleared = await shown('/api/monitor/clear');
+    expect(cleared.notifications.map((n: { id: string }) => n.id)).toEqual(['2']);
   });
 });

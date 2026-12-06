@@ -246,7 +246,7 @@ export function MonitorBell() {
     // Back to what's new next time, once the box has gone.
     setTimeout(() => setView('notifications'), 200);
     // Seen once the list closes, so what's new stays marked while it's open.
-    if (unread) read.mutate();
+    if (unread) read.mutate((data?.notifications ?? []).filter((n) => !n.read).map((n) => n.id));
   };
   return (
     <Popover
@@ -322,7 +322,10 @@ export function MonitorBell() {
                   </UnstyledButton>
                 )}
                 {!!data?.notifications.length && (
-                  <UnstyledButton className="group-action" onClick={() => clear.mutate()}>
+                  <UnstyledButton
+                    className="group-action"
+                    onClick={() => clear.mutate((data?.notifications ?? []).map((n) => n.id))}
+                  >
                     Clear
                   </UnstyledButton>
                 )}

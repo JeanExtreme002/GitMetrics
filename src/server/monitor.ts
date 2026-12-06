@@ -134,13 +134,27 @@ export class MonitorStore {
     });
   }
 
-  markRead() {
+  /**
+   * Marks read what was shown (`ids`), or everything: one found since the list was last read stays
+   * new, so it isn't marked read before it was seen.
+   */
+  markRead(ids?: readonly string[]) {
     const stored = this.read();
-    this.write({ ...stored, notifications: stored.notifications.map((n) => ({ ...n, read: true })) });
+    const shown = ids && new Set(ids);
+    this.write({
+      ...stored,
+      notifications: stored.notifications.map((n) => (!shown || shown.has(n.id) ? { ...n, read: true } : n)),
+    });
   }
 
-  clear() {
-    this.write({ ...this.read(), notifications: [] });
+  /** Clears what was shown (`ids`), or everything: one found since stays, as it was never seen. */
+  clear(ids?: readonly string[]) {
+    const stored = this.read();
+    const shown = ids && new Set(ids);
+    this.write({
+      ...stored,
+      notifications: shown ? stored.notifications.filter((n) => !shown.has(n.id)) : [],
+    });
   }
 }
 

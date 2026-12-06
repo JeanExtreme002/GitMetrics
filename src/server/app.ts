@@ -924,14 +924,20 @@ export function createApp(options: AppOptions = {}) {
     monitor.unwatch(c.req.param('login'));
     return c.json(monitor.view());
   });
-  app.post('/api/monitor/read', (c) => {
+  /** The notifications the list showed, by id, as sent with read and clear; none sent, all of them. */
+  const shownIds = async (c: Context) => {
+    const body = (await c.req.json().catch(() => null)) as { ids?: unknown } | null;
+    const ids = body?.ids;
+    return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? (ids as string[]) : undefined;
+  };
+  app.post('/api/monitor/read', async (c) => {
     const monitor = monitorOf();
-    monitor.markRead();
+    monitor.markRead(await shownIds(c));
     return c.json(monitor.view());
   });
-  app.post('/api/monitor/clear', (c) => {
+  app.post('/api/monitor/clear', async (c) => {
     const monitor = monitorOf();
-    monitor.clear();
+    monitor.clear(await shownIds(c));
     return c.json(monitor.view());
   });
 
