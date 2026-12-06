@@ -108,9 +108,11 @@ export async function getContributors(
     optional(gh.stats<RawContributorStats[]>(`${base}/stats/contributors`), null),
     optional(gh.count(`${base}/contributors`, { anon: 1 }), null),
   ]);
+  // An empty repository answers with no content at all: nobody, then.
   const fallback =
     stats && stats.length
       ? []
-      : await optional(gh.get<RawContributor[]>(`${base}/contributors`, { per_page: 100 }), []);
+      : ((await optional(gh.get<RawContributor[] | null>(`${base}/contributors`, { per_page: 100 }), [])) ??
+        []);
   return buildContributors(stats, fallback, total);
 }

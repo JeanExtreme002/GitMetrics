@@ -1006,6 +1006,16 @@ describe('repository pages, end to end', () => {
     expect(people.historyPending).toBe(false);
   });
 
+  it('contributors: an empty repository has none, rather than failing', async () => {
+    const empty = () => new Response(null, { status: 204 });
+    const { page } = await signedIn({
+      '/repos/octo/app/stats/contributors': empty,
+      '/repos/octo/app/contributors': empty,
+    });
+    const people = await page<{ total: number | null; contributors: unknown[] }>('contributors');
+    expect(people.contributors).toEqual([]);
+  });
+
   it('contributors: an answer GitHub is still computing is not cached', async () => {
     vi.useFakeTimers();
     let ready = false;
