@@ -1428,6 +1428,15 @@ a.pull-row {
   color: var(--mantine-color-teal-5);
 }
 
+/* Something didn't work: in red. */
+.toast.failed .toast-icon {
+  color: var(--mantine-color-red-5);
+}
+
+.toast.failed .toast-fill {
+  background: color-mix(in srgb, var(--mantine-color-red-5) 14%, transparent);
+}
+
 /* The time left, as a soft tint filling the toast from the left. */
 .toast-fill {
   position: absolute;

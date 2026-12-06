@@ -110,13 +110,29 @@ export function Counter({
 
 /**
  * "Refresh" keeps its label while it works; only the icon spins. On phones it is the icon alone,
- * so the page title beside it keeps its line.
+ * so the page title beside it keeps its line. If it fails, a toast says why; what was on the
+ * screen stays.
  */
-export function RefreshButton({ onRefresh, refreshing }: { onRefresh: () => void; refreshing?: boolean }) {
+export function RefreshButton({ onRefresh, refreshing }: { onRefresh: () => unknown; refreshing?: boolean }) {
   const icon = <IconRefresh size={16} stroke={1.8} className={refreshing ? 'spin' : undefined} />;
-  const refresh = () => !refreshing && onRefresh();
+  const [failed, setFailed] = useState<{ id: number; why: string } | null>(null);
+  const refresh = () => {
+    if (refreshing) return;
+    Promise.resolve(onRefresh()).catch((error: unknown) =>
+      setFailed({ id: Date.now(), why: failure(error).title }),
+    );
+  };
   return (
     <>
+      {failed && (
+        <Toast
+          id={failed.id}
+          failed
+          icon={<IconAlertTriangle size={15} stroke={2.2} className="toast-icon" />}
+        >
+          Couldn&apos;t refresh. {failed.why}.
+        </Toast>
+      )}
       <Button variant="default" leftSection={icon} onClick={refresh} aria-busy={refreshing} visibleFrom="sm">
         Refresh
       </Button>
@@ -193,7 +209,7 @@ export function PageHeader({
   actions?: ReactNode;
   /** Small numbers shown beside the title on wide screens and under the description otherwise. */
   stats?: ReactNode;
-  onRefresh?: () => void;
+  onRefresh?: () => unknown;
   refreshing?: boolean;
   /** From which breakpoint the stats sit beside the title; pages with many stats need more room. */
   statsFrom?: 'lg' | 'xl';
@@ -615,7 +631,18 @@ export function MiniStat({
  * A small toast at the bottom of the screen: a fill runs across it while it shows, and when the
  * fill ends the toast goes. Give it a new `id` to show it again, the fill starting over.
  */
-export function Toast({ id, icon, children }: { id: number; icon?: ReactNode; children: ReactNode }) {
+export function Toast({
+  id,
+  icon,
+  failed = false,
+  children,
+}: {
+  id: number;
+  icon?: ReactNode;
+  /** Something didn't work: in red. */
+  failed?: boolean;
+  children: ReactNode;
+}) {
   const [gone, setGone] = useState<number | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   if (!id || gone === id) return null;
@@ -623,7 +650,7 @@ export function Toast({ id, icon, children }: { id: number; icon?: ReactNode; ch
     <div
       key={id}
       role="status"
-      className={leaving === id ? 'toast leaving' : 'toast'}
+      className={['toast', failed && 'failed', leaving === id && 'leaving'].filter(Boolean).join(' ')}
       onAnimationEnd={(e) => {
         if (e.animationName === 'toast-out') setGone(id);
       }}
