@@ -370,7 +370,12 @@ export function buildPull(raw: RawPull, repo: string, now = new Date()): PullDet
   const firstReview =
     [reviews[0]?.submittedAt, codeReviews[0]?.createdAt].filter((t): t is string => !!t).sort()[0] ?? null;
   const approvedAt = finalApproval(reviews);
-  const ready = raw.events.find((e) => e.__typename === 'ReadyForReviewEvent')?.createdAt ?? null;
+  // When it first became ready, if it opened as a draft: its first switch is then to ready. One
+  // opened ready and sent back to draft later was ready from the start.
+  const firstSwitch = raw.events.find(
+    (e) => e.__typename === 'ReadyForReviewEvent' || e.__typename === 'ConvertToDraftEvent',
+  );
+  const ready = firstSwitch?.__typename === 'ReadyForReviewEvent' ? (firstSwitch.createdAt ?? null) : null;
   // Review time starts when the pull request was ready for it.
   const reviewStart = ready ?? raw.createdAt;
 
@@ -576,7 +581,16 @@ export function buildPull(raw: RawPull, repo: string, now = new Date()): PullDet
     // Only when GitHub knows: right after a push it may still be working it out.
     conflicts: open && raw.mergeable === 'CONFLICTING',
     waitingOn: open
-      ? waitingOn(raw, reviewers, checksState(list), reviewStart, author, changesRequested)
+      ? waitingOn(
+          raw,
+          reviewers,
+          checksState(list),
+          reviewStart,
+          author,
+          changesRequested,
+          // Approved since then: when it became so, or else its latest approval still standing.
+          approvedAt ?? keptApprovals(reviews).at(-1)?.at ?? null,
+        )
       : null,
   };
 }
@@ -625,6 +639,7 @@ function waitingOn(
   reviewStart: string,
   author: string | null,
   changesRequested: RawReview[],
+  approvedSince: string | null,
 ): PullDetail['waitingOn'] {
   const authorOnly = author ? [author] : [];
   if (raw.isDraft) return { kind: 'draft', who: authorOnly, since: raw.createdAt };
@@ -638,10 +653,7 @@ function waitingOn(
     return { kind: 'review', who: pending.map((r) => r.login), since: asked };
   }
   if (raw.reviewDecision === 'APPROVED' || reviewers.some((r) => r.state === 'APPROVED')) {
-    const approved = reviewers.flatMap((r) =>
-      r.state === 'APPROVED' && r.firstReviewAt ? [r.firstReviewAt] : [],
-    );
-    return { kind: 'merge', who: [], since: approved.sort().at(-1) ?? null };
+    return { kind: 'merge', who: [], since: approvedSince };
   }
   return { kind: 'review', who: [], since: reviewStart };
 }

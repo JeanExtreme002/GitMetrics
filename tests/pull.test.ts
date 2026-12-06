@@ -244,6 +244,23 @@ describe('activity over time', () => {
 });
 
 describe('a pull request in detail', () => {
+  it('times the first review from its opening when it opened ready, though sent back to draft after', () => {
+    const pull = buildPull(
+      raw({
+        events: [
+          { __typename: 'ConvertToDraftEvent', createdAt: at(30) },
+          { __typename: 'ReadyForReviewEvent', createdAt: at(48) },
+        ],
+        reviews: [review(24, 'bo', 'COMMENTED')],
+      }),
+      'octo/app',
+      now,
+    );
+    expect(pull.firstReviewHours).toBe(24);
+    expect(pull.reviewers.find((r) => r.login === 'bo')?.responseHours).toBe(24);
+    expect(pull.stages.map((s) => s.kind)).not.toContain('ready');
+  });
+
   it('times each stage from the reviews of people, not apps or the author', () => {
     const pull = buildPull(
       raw({
@@ -577,6 +594,16 @@ describe('a pull request in detail', () => {
     );
     expect(approved.waitingOn).toEqual({ kind: 'merge', who: [], since: at(6) });
     expect(buildPull(raw(), 'octo/app', now).waitingOn).toEqual({ kind: 'review', who: [], since: at(0) });
+    // Waiting to be merged since it was approved, not since its approver first commented.
+    const later = buildPull(
+      raw({
+        reviewDecision: 'APPROVED',
+        reviews: [review(24, 'bo', 'COMMENTED'), review(120, 'bo', 'APPROVED')],
+      }),
+      'octo/app',
+      now,
+    );
+    expect(later.waitingOn).toEqual({ kind: 'merge', who: [], since: at(120) });
   });
 
   it('has no age or waiting state once closed without merging', () => {
