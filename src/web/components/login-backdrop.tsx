@@ -20,7 +20,7 @@ const LOOK = {
     dayAlpha: 0.09,
     glow: '229, 56, 59',
     glowAlpha: 0.32,
-    line: 0.55,
+    line: 0.2,
     stars: true,
   },
   light: {
@@ -28,7 +28,7 @@ const LOOK = {
     dayAlpha: 0.12,
     glow: '229, 56, 59',
     glowAlpha: 0.16,
-    line: 0.3,
+    line: 0.11,
     stars: false,
   },
 };
@@ -41,6 +41,10 @@ const GAP = 0.2;
 const SPEED = 0.6;
 /** The share of days with something on them. */
 const BUSY = 0.09;
+/** How soft the horizon is: how blurred its light, and how far down the floor, as a share of it, its
+ * rows take to come out of its haze. */
+const LINE_BLUR = 5;
+const HAZE = 0.24;
 
 /** A steady number in [0, 1) for a day, so it keeps its look as the floor moves. */
 function hash(x: number, y: number, seed = 0) {
@@ -99,7 +103,7 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       const farthest = (focal * eye) / (edge - horizon);
       const seconds = still ? 0 : time / 1000;
 
-      // The horizon's glow: warm, wide and low, with a thin line of light along it.
+      // The horizon's glow: warm, wide and low, with a soft line of light along it.
       ctx.save();
       ctx.translate(cx, edge);
       ctx.scale(1, 0.2);
@@ -116,8 +120,11 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       line.addColorStop(0, `rgba(${look.day}, 0)`);
       line.addColorStop(0.5, `rgba(${look.day}, ${look.line})`);
       line.addColorStop(1, `rgba(${look.day}, 0)`);
+      // Not a line drawn on it: light, blurred across the horizon.
+      ctx.filter = `blur(${LINE_BLUR}px)`;
       ctx.fillStyle = line;
-      ctx.fillRect(0, edge - 0.5, width, 1);
+      ctx.fillRect(0, edge - 1, width, 2);
+      ctx.filter = 'none';
 
       // A few stars over the horizon, each breathing at its own pace.
       if (look.stars) {
@@ -152,7 +159,7 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
         if (z0 <= 0.05 || z1 > farthest) continue;
         // Brightest a little below the horizon; into its haze far off, into the dark up close.
         const below = ((focal * eye) / z0 - (edge - horizon)) / (height - edge);
-        const fog = Math.min(1, below / 0.04) * Math.max(0, 1 - below) ** 1.6;
+        const fog = Math.min(1, below / HAZE) * Math.max(0, 1 - below) ** 1.6;
         if (fog < 0.01) continue;
         const day = r + passed;
         const reach = Math.ceil((cx * z1) / focal) + 1;
