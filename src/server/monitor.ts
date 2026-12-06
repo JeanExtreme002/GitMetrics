@@ -31,6 +31,11 @@ const MAX_SEEN = 400;
 const MAX_SEEN_EVENTS = 200;
 /** How far back each check looks past the last one: GitHub's search can be a few minutes late. */
 const OVERLAP_MS = 15 * 60_000;
+/**
+ * How long before it's pushed a commit can have been made, and still be told: it carries the time
+ * it was made, not pushed, and committing first and pushing later is common. Seen, it isn't told again.
+ */
+const PUSH_LAG_MS = 7 * 86_400_000;
 /** The latest items each search reads: a minute rarely brings more. */
 const PER_SEARCH = 5;
 /** The latest reviews and comments read on each: more doubles what a check costs. */
@@ -256,6 +261,7 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
   // count, or one already told would be told again once it's no longer remembered as seen.
   const from = since ? Date.parse(since) : -Infinity;
   const recent = (at: string) => Date.parse(at) >= from;
+  const pushedRecently = (madeAt: string) => Date.parse(madeAt) >= from - PUSH_LAG_MS;
   const found: Found[] = [];
   for (const item of items) {
     if (!item.url || !item.repository) continue;
@@ -276,10 +282,10 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
       if (closed && me(closed.actor) && closed.createdAt)
         found.push({ ...base, url: item.url, at: closed.createdAt });
     } else if (kind === 'pr-pushed') {
-      // Each commit of theirs since the last look; told together, per pull request, once it's known
-      // which are new (see newNotifications).
+      // Each commit of theirs pushed since the last look, as far as can be told from when it was made;
+      // told together, per pull request, once it's known which are new (see newNotifications).
       for (const { commit } of item.commits?.nodes ?? []) {
-        if (!me(commit.author?.user) || !recent(commit.committedDate)) continue;
+        if (!me(commit.author?.user) || !pushedRecently(commit.committedDate)) continue;
         found.push({
           ...base,
           url: `${item.url}/commits/${commit.oid}`,

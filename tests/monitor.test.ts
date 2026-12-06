@@ -106,13 +106,15 @@ describe('what a search found', () => {
     expect(found[0]).toMatchObject({ url: 'https://r/1', detail: 'approved', kind: 'pr-reviewed' });
   });
 
-  it('their commits to their pull requests since the last look, one by one', () => {
+  it('their commits to their pull requests since the last look, one by one, made before they were pushed too', () => {
     const commit = (oid: string, login: string | null, committedDate: string, messageHeadline = oid) => ({
       commit: { oid, messageHeadline, committedDate, author: { user: login ? { login } : null } },
     });
     const commits = {
       nodes: [
-        commit('old', 'jane', BEFORE),
+        commit('old', 'jane', '2026-02-20T12:00:00Z'),
+        // Made an hour before the last look, pushed since.
+        commit('late', 'jane', BEFORE, 'Fix the bell'),
         commit('a1', 'jane', AFTER, 'Add the bell'),
         commit('b2', 'bo', AFTER),
         commit('c3', null, AFTER),
@@ -120,6 +122,7 @@ describe('what a search found', () => {
     };
     const found = buildFromSearch('pr-pushed', 'jane', [pull({ commits })], SINCE);
     expect(found).toEqual([
+      expect.objectContaining({ detail: 'Fix the bell', at: BEFORE }),
       expect.objectContaining({
         kind: 'pr-pushed',
         detail: 'Add the bell',
