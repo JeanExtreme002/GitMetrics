@@ -104,15 +104,18 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       canvas.height = Math.round(height * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     };
-    // Where what's on the screen ends, read when it opens and when the window changes size, not as it
-    // changes: an opened field grows the card over the floor, and the floor stays where it was.
-    let under = 0;
+    // Where the horizon runs, worked out when it opens and when the window changes size, never as what's
+    // on the screen changes: an opened field grows the card over the floor, and in a short window makes
+    // the page, and the canvas, taller; the floor stays where it was all the same.
+    let edgeAt = 0;
     // What's on the screen, as the canvas sees it: the light calendar keeps clear around it.
     let clearing = { x: 0, y: 0, rx: 0, ry: 0 };
     const place = () => {
       const content = above?.current?.getBoundingClientRect();
       const area = canvas.getBoundingClientRect();
-      under = content ? content.bottom - area.top + CLEAR : 0;
+      const under = content ? content.bottom - area.top + CLEAR : 0;
+      // Under what's on the screen, wherever it ends: a short window pushes it down.
+      edgeAt = Math.min(height - LEAST_FLOOR, Math.max(height * (width < 640 ? 0.8 : 0.74), under));
       clearing = content
         ? {
             x: content.left - area.left + content.width / 2,
@@ -167,7 +170,6 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
 
     const drawFloor = (time: number) => {
       ctx.clearRect(0, 0, width, height);
-      const narrow = width < 640;
       const cx = width / 2;
       // How wide the view is: the floor fills the screen's width at its near edge.
       const focal = Math.max(width * 0.55, height * 0.9);
@@ -175,8 +177,7 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       const eye = 4;
       // The horizon as the eye meets it, under the card, where the floor's rows get too thin to
       // see; the point they run to lies a little above it.
-      // Under what's on the screen, wherever it ends: a short window or an opened field pushes it down.
-      const edge = Math.min(height - LEAST_FLOOR, Math.max(height * (narrow ? 0.8 : 0.74), under));
+      const edge = edgeAt;
       const horizon = edge - Math.sqrt(focal * eye * THINNEST);
       const farthest = (focal * eye) / (edge - horizon);
       const seconds = still ? 0 : time / 1000;
@@ -297,16 +298,24 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     resize();
     place();
     start();
+    // The canvas grows with the page; the horizon is placed again only when the window changes size.
+    const redraw = () => draw(still ? 0 : performance.now());
     const observer = new ResizeObserver(() => {
       resize();
-      place();
-      draw(still ? 0 : performance.now());
+      redraw();
     });
+    const windowResized = () => {
+      resize();
+      place();
+      redraw();
+    };
     observer.observe(canvas);
+    window.addEventListener('resize', windowResized);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      window.removeEventListener('resize', windowResized);
       document.removeEventListener('visibilitychange', visibility);
     };
   }, [scheme, above]);
