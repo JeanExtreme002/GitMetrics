@@ -70,6 +70,9 @@ const resultLabel = (conclusion: string | null) =>
 const eventLabel = (event: string) => event.replace(/_/g, ' ');
 
 function ActionStats({ data }: { data: ActionsResponse }) {
+  // GitHub returns up to a thousand runs: the times are of those, however many more there were.
+  const sample = data.sampleSize ?? data.totalRuns;
+  const of = sample < data.totalRuns ? ` (of the latest ${num(sample)} runs)` : '';
   return (
     <Counters>
       <Counter
@@ -94,19 +97,23 @@ function ActionStats({ data }: { data: ActionsResponse }) {
         icon={IconClockHour4}
         value={duration(data.medianDurationMs)}
         label="Median run"
-        hint="Half of the runs finish faster than this; a few very long runs do not move it"
+        hint={`Half of the runs finish faster than this; a few very long runs do not move it${of}`}
       />
       <Counter
         icon={IconMathAvg}
         value={duration(data.avgDurationMs)}
         label="Average run"
-        hint="Total run time divided by the number of runs; long runs pull it up"
+        hint={`Total run time divided by the number of runs; long runs pull it up${of}`}
       />
       <Counter
         icon={IconSum}
         value={duration(data.totalDurationMs)}
         label="Run time"
-        hint="Wall-clock time of every run added up"
+        hint={
+          of
+            ? `Wall-clock time of the latest ${num(sample)} runs added up`
+            : 'Wall-clock time of every run added up'
+        }
       />
     </Counters>
   );
@@ -422,8 +429,8 @@ export function Actions() {
                   <IconInfoCircle size={16} stroke={1.7} style={{ flex: 'none', marginTop: 2 }} />
                   <Text size="sm">
                     This repository had {num(data.totalRuns)} runs in the last {data.windowDays} days. The
-                    chart and the numbers above count all of them; the sections below look at the latest{' '}
-                    {num(sample)}.
+                    chart and the run counts above count all of them; the run times above and the sections
+                    below look at the latest {num(sample)}.
                   </Text>
                 </Group>
               )}
