@@ -67,6 +67,7 @@ import { useRecentRepos } from '../lib/recent';
 import { snoozed, type Dismissed } from '../lib/update';
 import { accountAhead, usePrefetchIntent, type Ahead } from '../lib/prefetch';
 import {
+  isPinned,
   sectionQuery,
   accountPageKey,
   accountPageQuery,
@@ -205,7 +206,8 @@ function RepoNavigation({
 }) {
   const base = `/r/${owner}/${repo}`;
   const { data } = useRepos();
-  const summary = data?.repos.find((r) => r.fullName === `${owner}/${repo}`);
+  // In any case, as the address may be typed.
+  const summary = data?.repos.find((r) => r.fullName.toLowerCase() === `${owner}/${repo}`.toLowerCase());
   const overview = useQuery({
     ...sectionQuery<OverviewResponse>(owner, repo, 'overview'),
     staleTime: 5 * 60_000,
@@ -370,7 +372,7 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const onRepositories = location.pathname === '/repositories';
-  const pinned = (data?.repos ?? []).filter((r) => data?.favorites.includes(r.fullName));
+  const pinned = (data?.repos ?? []).filter((r) => isPinned(data?.favorites ?? [], r.fullName));
   // How many pull requests wait for your review, next to the link that lists them.
   const reviews = useMyPulls('open').data?.counts.review;
 

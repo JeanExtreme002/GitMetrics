@@ -195,7 +195,12 @@ export function Repositories({
   const avatarOf = (login: string) =>
     owners.find((o) => o.login === login)?.avatarUrl ?? `https://github.com/${login}.png`;
   const [params, setParams] = useSearchParams();
-  const owner = fixed ?? params.get('owner') ?? 'all';
+  const asked = fixed ?? params.get('owner') ?? 'all';
+  // As GitHub spells it, however the link typed it: logins are the same in any case.
+  const owner =
+    asked === 'all'
+      ? asked
+      : (owners.find((o) => o.login.toLowerCase() === asked.toLowerCase())?.login ?? asked);
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<Kind>('all');
   const [sort, setSort] = useState<Sort>('pushed');
