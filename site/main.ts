@@ -1,5 +1,7 @@
 import '@fontsource-variable/mona-sans';
 import './style.css';
+import { drawFloor } from './floor';
+import { drawPlanet } from './planet';
 
 /** Copy buttons next to the install command. */
 function setUpCopy() {
@@ -161,6 +163,93 @@ function setUpStarDepth() {
   place();
 }
 
+/** The floor behind the top, its horizon just inside the app's picture, which stands on it. */
+function setUpFloor() {
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-floor]');
+  // Its box, which doesn't lean: the horizon stays put while the picture straightens.
+  const shot = document.querySelector<HTMLElement>('.hero .shot');
+  if (!canvas || !shot) return;
+  drawFloor(
+    canvas,
+    () => shot.getBoundingClientRect().top - canvas.getBoundingClientRect().top + HORIZON_IN_THE_PICTURE,
+    {
+      // Slow under the picture, so it stands on the floor rather than glides over it.
+      speed: HERO_FLOOR_SPEED,
+      standing: () => {
+        const picture = shot.getBoundingClientRect();
+        const area = canvas.getBoundingClientRect();
+        return { left: picture.left - area.left, right: picture.right - area.left };
+      },
+    },
+  );
+}
+
+/** Days a second the floor at the top comes toward you. */
+const HERO_FLOOR_SPEED = 0.22;
+
+/**
+ * The app's picture leans back on the floor, as its perspective has it, and straightens as the page
+ * scrolls: flat once it has moved up this share of its height. Flat from the start for those who
+ * prefer less motion.
+ */
+const LEAN = 24;
+const STRAIGHT_AFTER = 0.6;
+/** The share of the way to where the scroll says it should be, it goes each frame. */
+const LEAN_FOLLOW = 0.14;
+
+function setUpLean() {
+  const shot = document.querySelector<HTMLElement>('.hero .shot');
+  // Not on a phone, where the picture is a corner of the app, which can't lean, nor for those who
+  // prefer less motion.
+  if (!shot || matchMedia('(prefers-reduced-motion: reduce), (max-width: 640px)').matches) return;
+  // Where the scroll says it should be; it follows there smoothly, a share of the way each frame, so
+  // the steps a mouse wheel scrolls in don't show.
+  const target = () => {
+    const travelled = Math.max(0, window.scrollY) / Math.max(1, shot.offsetHeight * STRAIGHT_AFTER);
+    const left = Math.max(0, 1 - travelled);
+    return LEAN * left * left;
+  };
+  let lean = target();
+  let moving = false;
+  const hero = shot.closest<HTMLElement>('.hero');
+  const show = () => {
+    // Once flat, no longer leaning at all: a plain picture, as sharp as any.
+    shot.toggleAttribute('data-leaning', lean > 0.01);
+    shot.style.setProperty('--lean', lean.toFixed(3));
+    // As it stands up, what's behind it steps back a little: the eye goes to the picture.
+    hero?.style.setProperty('--lifted', (1 - lean / LEAN).toFixed(3));
+  };
+  const follow = () => {
+    const goal = target();
+    lean += (goal - lean) * LEAN_FOLLOW;
+    if (Math.abs(goal - lean) < 0.01) lean = goal;
+    show();
+    moving = lean !== goal;
+    if (moving) requestAnimationFrame(follow);
+  };
+  const move = () => {
+    if (moving) return;
+    moving = true;
+    requestAnimationFrame(follow);
+  };
+  window.addEventListener('scroll', move, { passive: true });
+  window.addEventListener('resize', move);
+  show();
+}
+
+/** Where the horizon runs, in pixels below the top of the app's picture: its glow rises behind it. */
+const HORIZON_IN_THE_PICTURE = 36;
+
+/** The planet at the end of the page, its days drawn over it. */
+function setUpPlanet() {
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-planet]');
+  const planet = document.querySelector<HTMLElement>('.cta .planet');
+  if (canvas && planet) drawPlanet(canvas, planet);
+}
+
+setUpFloor();
+setUpLean();
+setUpPlanet();
 setUpStarDepth();
 setUpReveal();
 setUpCopy();

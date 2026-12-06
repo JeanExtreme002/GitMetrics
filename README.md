@@ -71,7 +71,7 @@ GitHub keeps only the last 14 days of traffic. Each time you open GitMetrics (an
 GitMetrics uses your own GitHub access, so it sees exactly what you can see.
 
 <p align="center">
-  <img src="assets/sign-in.png" alt="The GitMetrics sign-in screen: Continue with GitHub CLI, or use a personal access token" width="560" />
+  <img src="assets/sign-in-light.png" alt="The GitMetrics sign-in screen: Continue with GitHub CLI, or use a personal access token" width="560" />
 </p>
 
 - **GitHub CLI:** if you use the [GitHub CLI](https://cli.github.com), one click reuses its session.

@@ -20,7 +20,7 @@ const LOOK = {
     dayAlpha: 0.09,
     glow: '229, 56, 59',
     glowAlpha: 0.32,
-    line: 0.55,
+    line: 0.2,
     stars: true,
   },
   light: {
@@ -28,7 +28,7 @@ const LOOK = {
     dayAlpha: 0.12,
     glow: '229, 56, 59',
     glowAlpha: 0.16,
-    line: 0.3,
+    line: 0.11,
     stars: false,
   },
 };
@@ -41,6 +41,10 @@ const GAP = 0.2;
 const SPEED = 0.6;
 /** The share of days with something on them. */
 const BUSY = 0.09;
+/** How soft the horizon is: how blurred its light, and how far down the floor, as a share of it, its
+ * rows take to come out of its haze. */
+const LINE_BLUR = 5;
+const HAZE = 0.24;
 
 /** A steady number in [0, 1) for a day, so it keeps its look as the floor moves. */
 function hash(x: number, y: number, seed = 0) {
@@ -49,6 +53,23 @@ function hash(x: number, y: number, seed = 0) {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
+
+/** The light scheme's calendar: a day's size and gap and roundness, as on GitHub's own graph. */
+const CELL = 13;
+const CELL_GAP = 4;
+const CELL_ROUND = 2.5;
+/** A quiet day's grey, as GitHub draws it, and how strong the days show at their strongest. */
+const QUIET_DAY = '#ebedf0';
+const LIGHT_QUIET = 0.6;
+const LIGHT_GREEN = 0.42;
+/** The share of its days with something on them. */
+const LIGHT_BUSY = 0.045;
+/** Columns a second it drifts sideways. */
+const CALENDAR_SPEED = 0.25;
+/** The room it keeps clear around what's on the screen, in pixels, and how far, as a share of that
+ * clearing, it takes to fade in. */
+const CLEARING_ROOM = 60;
+const CLEARING_FADE = 0.55;
 
 /** The space kept between what's on the screen and the horizon under it. */
 const CLEAR = 32;
@@ -71,16 +92,80 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     let width = 0;
     let height = 0;
 
+    // Only when its size changes: setting a canvas's size clears it, which would flash it dark.
     const resize = () => {
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w === width && h === height && canvas.width === Math.round(w * ratio)) return;
+      width = w;
+      height = h;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     };
+    // Where what's on the screen ends, read when it opens and when the window changes size, not as it
+    // changes: an opened field grows the card over the floor, and the floor stays where it was.
+    let under = 0;
+    // What's on the screen, as the canvas sees it: the light calendar keeps clear around it.
+    let clearing = { x: 0, y: 0, rx: 0, ry: 0 };
+    const place = () => {
+      const content = above?.current?.getBoundingClientRect();
+      const area = canvas.getBoundingClientRect();
+      under = content ? content.bottom - area.top + CLEAR : 0;
+      clearing = content
+        ? {
+            x: content.left - area.left + content.width / 2,
+            y: content.top - area.top + content.height / 2,
+            rx: content.width / 2 + CLEARING_ROOM,
+            ry: content.height / 2 + CLEARING_ROOM,
+          }
+        : { x: width / 2, y: height / 2, rx: 0, ry: 0 };
+    };
 
-    const draw = (time: number) => {
+    // The light scheme's own: a contribution calendar laid flat across the screen, as on GitHub,
+    // drifting slowly sideways like weeks going by. Clear around what's on the screen, so it reads as
+    // texture, not as something to look at; a few days light up and fade, as activity does.
+    const drawCalendar = (time: number) => {
+      ctx.clearRect(0, 0, width, height);
+      const seconds = still ? 0 : time / 1000;
+      const step = CELL + CELL_GAP;
+      const travelled = seconds * CALENDAR_SPEED * step;
+      const shift = travelled % step;
+      const passed = Math.floor(travelled / step);
+      const columns = Math.ceil(width / step) + 2;
+      const rows = Math.ceil(height / step) + 1;
+      for (let c = -1; c < columns; c++) {
+        const x = c * step - shift;
+        // Each column keeps its days as it drifts.
+        const week = c + passed;
+        for (let r = 0; r < rows; r++) {
+          const y = r * step;
+          // Clear around what's on the screen, and fading in toward the edges of it.
+          const dx = (x + CELL / 2 - clearing.x) / Math.max(1, clearing.rx);
+          const dy = (y + CELL / 2 - clearing.y) / Math.max(1, clearing.ry);
+          const away = Math.sqrt(dx * dx + dy * dy);
+          const shown = Math.min(1, Math.max(0, (away - 1) / CLEARING_FADE));
+          if (shown < 0.02) continue;
+          const busy = hash(week, r, 5);
+          if (busy < LIGHT_BUSY) {
+            const level = Math.min(3, Math.floor((busy / LIGHT_BUSY) * 4));
+            const pulse = 0.55 + 0.45 * Math.max(0, Math.sin(seconds * 0.5 + hash(week, r, 6) * 6.28));
+            ctx.globalAlpha = shown * pulse * LIGHT_GREEN;
+            ctx.fillStyle = greens[level] ?? greens[0]!;
+          } else {
+            ctx.globalAlpha = shown * LIGHT_QUIET;
+            ctx.fillStyle = QUIET_DAY;
+          }
+          ctx.beginPath();
+          ctx.roundRect(x, y, CELL, CELL, CELL_ROUND);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    const drawFloor = (time: number) => {
       ctx.clearRect(0, 0, width, height);
       const narrow = width < 640;
       const cx = width / 2;
@@ -91,15 +176,12 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       // The horizon as the eye meets it, under the card, where the floor's rows get too thin to
       // see; the point they run to lies a little above it.
       // Under what's on the screen, wherever it ends: a short window or an opened field pushes it down.
-      const content = above?.current?.getBoundingClientRect();
-      const top = canvas.getBoundingClientRect().top;
-      const under = content ? content.bottom - top + CLEAR : 0;
       const edge = Math.min(height - LEAST_FLOOR, Math.max(height * (narrow ? 0.8 : 0.74), under));
       const horizon = edge - Math.sqrt(focal * eye * THINNEST);
       const farthest = (focal * eye) / (edge - horizon);
       const seconds = still ? 0 : time / 1000;
 
-      // The horizon's glow: warm, wide and low, with a thin line of light along it.
+      // The horizon's glow: warm, wide and low, with a soft line of light along it.
       ctx.save();
       ctx.translate(cx, edge);
       ctx.scale(1, 0.2);
@@ -116,8 +198,11 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       line.addColorStop(0, `rgba(${look.day}, 0)`);
       line.addColorStop(0.5, `rgba(${look.day}, ${look.line})`);
       line.addColorStop(1, `rgba(${look.day}, 0)`);
+      // Not a line drawn on it: light, blurred across the horizon.
+      ctx.filter = `blur(${LINE_BLUR}px)`;
       ctx.fillStyle = line;
-      ctx.fillRect(0, edge - 0.5, width, 1);
+      ctx.fillRect(0, edge - 1, width, 2);
+      ctx.filter = 'none';
 
       // A few stars over the horizon, each breathing at its own pace.
       if (look.stars) {
@@ -152,7 +237,7 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
         if (z0 <= 0.05 || z1 > farthest) continue;
         // Brightest a little below the horizon; into its haze far off, into the dark up close.
         const below = ((focal * eye) / z0 - (edge - horizon)) / (height - edge);
-        const fog = Math.min(1, below / 0.04) * Math.max(0, 1 - below) ** 1.6;
+        const fog = Math.min(1, below / HAZE) * Math.max(0, 1 - below) ** 1.6;
         if (fog < 0.01) continue;
         const day = r + passed;
         const reach = Math.ceil((cx * z1) / focal) + 1;
@@ -195,6 +280,8 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
       }
     };
 
+    const draw = scheme === 'dark' ? drawFloor : drawCalendar;
+
     const loop = (time: number) => {
       draw(time);
       frame = requestAnimationFrame(loop);
@@ -208,13 +295,14 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     const visibility = () => (document.hidden ? cancelAnimationFrame(frame) : start());
 
     resize();
+    place();
     start();
     const observer = new ResizeObserver(() => {
       resize();
-      if (still) draw(0);
+      place();
+      draw(still ? 0 : performance.now());
     });
     observer.observe(canvas);
-    if (above?.current) observer.observe(above.current);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       cancelAnimationFrame(frame);

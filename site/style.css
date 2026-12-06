@@ -175,11 +175,39 @@ img {
   padding: 72px 0 0;
 }
 
+/* A red warmth behind the top of the guide and the missing page. */
 .glow {
   position: absolute;
   inset: -200px 0 auto;
   height: 620px;
   background: radial-gradient(500px 300px at 50% 40%, rgba(229, 56, 59, 0.1), transparent 70%);
+  pointer-events: none;
+}
+
+/*
+ * As the app's picture stands up (--lifted, from 0 to 1, set by main.ts), what's behind it steps
+ * back: the floor and its horizon to about half, the stars a little, so the eye goes to the picture.
+ */
+.hero .floor {
+  opacity: calc(1 - var(--lifted, 0) * 0.5);
+}
+
+.hero .dots {
+  opacity: calc(1 - var(--lifted, 0) * 0.35);
+}
+
+/* On a wide screen the floor's horizon gives the top its warmth: the glow is for phones. */
+.hero .glow {
+  display: none;
+}
+
+/* Behind the landing page's top, under the stars: the floor and its horizon, fading into the page. */
+.floor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
   pointer-events: none;
 }
 
@@ -631,11 +659,37 @@ h1 {
 
 .shot {
   position: relative;
-  margin-top: 48px;
+  margin-top: 64px;
 }
 
 .shot img {
   width: 100%;
+}
+
+/*
+ * The app's picture stands on the floor, leaning back toward its horizon as the floor does, its foot
+ * where it is; it straightens as the page scrolls, so it's read flat (--lean, set by main.ts).
+ */
+.hero .shot {
+  perspective: 1800px;
+  perspective-origin: 50% 0;
+}
+
+.hero .shot picture {
+  display: block;
+  /* Its window as wide as the pull request picture's below: the overview's picture keeps more room
+     around its window (91% of its width to 98%), so it's that much wider than its box, centred. */
+  width: calc(100% * 0.9836 / 0.9091);
+  margin-left: calc((100% - 100% * 0.9836 / 0.9091) / 2);
+  /* Raised so its window's top, leaning back, meets the horizon. */
+  translate: 0 -5.45%;
+  transform-origin: 50% 100%;
+}
+
+/* Only while it leans: flat, it's a plain picture again, as sharp as any. */
+.hero .shot[data-leaning] picture {
+  transform: rotateX(calc(var(--lean) * 1deg));
+  will-change: transform;
 }
 
 /* Sections */
@@ -840,33 +894,24 @@ section h2 {
   aspect-ratio: 1;
   translate: -50% 0;
   border-radius: 50%;
-  /* Its surface: soft patches like land and cloud, turning slowly under a shade that rounds it. */
-  background-image:
-    radial-gradient(circle at 50% 50%, transparent 48.6%, rgba(0, 0, 0, 0.45) 50%),
-    radial-gradient(circle at 50% 0%, rgba(255, 106, 92, 0.08), transparent 12%),
-    radial-gradient(ellipse 110px 26px at 80px 40px, rgba(0, 0, 0, 0.4), transparent 100%),
-    radial-gradient(ellipse 160px 34px at 260px 90px, rgba(0, 0, 0, 0.325), transparent 100%),
-    radial-gradient(ellipse 90px 20px at 430px 30px, rgba(255, 130, 110, 0.044), transparent 100%),
-    radial-gradient(ellipse 140px 30px at 520px 150px, rgba(0, 0, 0, 0.375), transparent 100%),
-    radial-gradient(ellipse 120px 24px at 150px 170px, rgba(0, 0, 0, 0.3), transparent 100%),
-    radial-gradient(ellipse 100px 18px at 350px 200px, rgba(255, 130, 110, 0.037), transparent 100%);
-  background-size:
-    100% 100%,
-    100% 100%,
-    620px 240px,
-    620px 240px,
-    620px 240px,
-    620px 240px,
-    620px 240px,
-    620px 240px;
+  /* Rounded by a shade toward its edge; its days are drawn over it, on a canvas (.planet-surface). */
+  background-image: radial-gradient(circle at 50% 50%, transparent 48.6%, rgba(0, 0, 0, 0.45) 50%);
   background-color: #12161e;
-  /* The rim, lit from behind, and the light it gives off. */
+  /* Its atmosphere at the rim, lit from behind: a soft glow inside it, and a short halo into space. */
   box-shadow:
-    inset 0 6px 14px -6px rgba(255, 106, 92, 0.16),
-    0 -6px 46px -8px rgba(229, 56, 59, 0.16);
-  animation:
-    planet-turn 30s linear infinite,
-    planet-rise 16s ease-in-out infinite alternate;
+    inset 0 10px 22px -10px rgba(255, 190, 180, 0.08),
+    0 -2px 40px -8px rgba(255, 150, 130, 0.12);
+  animation: planet-rise 16s ease-in-out infinite alternate;
+}
+
+/* Its days, over it, where it is at each moment. */
+.cta .planet-surface {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* The light behind it, brightening and dimming like a slow dawn. */
@@ -878,21 +923,6 @@ section h2 {
   background: radial-gradient(ellipse 70% 45% at 50% 100%, rgba(229, 56, 59, 0.09), transparent 75%);
   animation: planet-dawn 9s ease-in-out infinite alternate;
   pointer-events: none;
-}
-
-/* The surface moves by one tile of its patches: the world turns. */
-@keyframes planet-turn {
-  to {
-    background-position:
-      0 0,
-      0 0,
-      620px 0,
-      620px 0,
-      620px 0,
-      620px 0,
-      620px 0,
-      620px 0;
-  }
 }
 
 @keyframes planet-rise {
@@ -1501,6 +1531,26 @@ code {
     max-width: none;
     /* Past the shadow framed around the window, to its corner. */
     margin: -1.5% 0 0 -9%;
+  }
+
+  /* No floor behind it: the picture fades out to the right and below, and the floor would move
+     through it. The red warmth instead, as the guide has. */
+  .hero .floor {
+    display: none;
+  }
+
+  .hero .glow {
+    display: block;
+  }
+
+  /* A corner of the app, not all of it: as wide as its box, and flat, as a crop can't lean. */
+  .hero .shot picture,
+  .hero .shot[data-leaning] picture {
+    width: auto;
+    margin-left: 0;
+    translate: none;
+    transform: none;
+    will-change: auto;
   }
 }
 
