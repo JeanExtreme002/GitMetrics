@@ -203,18 +203,13 @@ export const useBaseline = (repo: string) =>
     staleTime: 60 * 60_000,
   });
 
-export const pullQuery = (owner: string, repo: string, number: string) => ({
-  queryKey: ['pull', owner.toLowerCase(), repo.toLowerCase(), number],
-  queryFn: ({ meta }: { meta?: QueryMeta }) =>
-    api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}`, ahead(meta)),
-  staleTime: 2 * 60_000,
-});
-
 export const usePull = (owner: string, repo: string, number: string) =>
   useQuery({
-    ...pullQuery(owner, repo, number),
+    queryKey: ['pull', owner.toLowerCase(), repo.toLowerCase(), number],
+    queryFn: () => api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}`),
     // Asked only with a number: the Reviewers page asks with none outside a pull request.
     enabled: /^\d+$/.test(number),
+    staleTime: 2 * 60_000,
   });
 
 /** Which files and folders a pull request's commits keep coming back to; null past GitHub's limits. */

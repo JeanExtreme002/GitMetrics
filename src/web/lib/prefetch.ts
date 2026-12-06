@@ -6,7 +6,8 @@ import { accountPageQuery, accountQuery, accountReposQuery, accountTotalsQuery }
 /*
  * Loading ahead what's likely opened next, so it's there on arrival. Only what's cheap for GitHub:
  * never searches (Radar, monthly counts), nor pages that read hundreds of things (Reviewers, Hotspots,
- * Actions, Deployments, an organization's alerts in detail).
+ * Actions, Deployments, an organization's alerts in detail), nor a pull request's page, which reads
+ * every review, comment, commit, file and event it has, however many.
  *
  * The local server keeps a request while it runs, so a page opened before its prefetch is done
  * joins it rather than asking GitHub again: starting early helps even when it hasn't finished.
