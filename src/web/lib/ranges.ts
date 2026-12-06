@@ -12,12 +12,15 @@ export const RANGES = [
 export type RangeValue = (typeof RANGES)[number]['value'];
 
 /** First day (YYYY-MM-DD) inside the window, or '' for "All". */
-export function cutoff(value: RangeValue): string {
+export function cutoff(value: RangeValue, now = new Date()): string {
   const months = RANGES.find((r) => r.value === value)!.months;
   if (!Number.isFinite(months)) return '';
-  const d = new Date();
-  d.setUTCMonth(d.getUTCMonth() - months);
-  return d.toISOString().slice(0, 10);
+  // The same day that many months back, or that month's last when it has fewer days: three months
+  // before May 31 is February 28, not March 3.
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth() - months;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(now.getUTCDate(), last))).toISOString().slice(0, 10);
 }
 
 /** SegmentedControl options; windows longer than the history would just repeat "All". */
