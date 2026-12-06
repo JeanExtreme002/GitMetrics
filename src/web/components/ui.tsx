@@ -544,16 +544,27 @@ export function FullPageLoader() {
   );
 }
 
-/** Wraps a query result: shows the skeleton, error or pending states before the page. */
+/**
+ * Wraps a query result: shows the skeleton, error or pending states before the page. What's on the
+ * screen stays when checking it again fails: the error shows only with nothing to show.
+ */
 export function QueryView<T>({
   query,
   children,
 }: {
-  query: { data?: T; error: unknown; isLoading: boolean; refetch: () => unknown };
+  query: {
+    data?: T;
+    error: unknown;
+    isLoading: boolean;
+    isPlaceholderData?: boolean;
+    refetch: () => unknown;
+  };
   children: (data: T) => ReactNode;
 }) {
   if (query.isLoading) return <PageSkeleton />;
-  if (query.error || !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  // Another search's results, kept while this one loaded, aren't this one's: its error shows.
+  if (!query.data || (query.error && query.isPlaceholderData))
+    return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   if ((query.data as { pending?: boolean }).pending) return <PendingState />;
   return <>{children(query.data)}</>;
 }

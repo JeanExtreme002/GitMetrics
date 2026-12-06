@@ -208,7 +208,7 @@ export function Home() {
   const sources = useMemo(() => mine.filter((r) => !r.fork).sort((a, b) => b.stars - a.stars), [mine]);
 
   if (repos.isLoading) return <PageSkeleton />;
-  if (repos.error || !repos.data) return <ErrorState error={repos.error} onRetry={() => repos.refetch()} />;
+  if (!repos.data) return <ErrorState error={repos.error} onRetry={() => repos.refetch()} />;
 
   // Always four cards: pinned repositories first, then your most starred ones fill the rest, so a
   // single pin never leaves the grid (and the activity column next to it) half empty.

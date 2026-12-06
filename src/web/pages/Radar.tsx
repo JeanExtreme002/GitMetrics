@@ -1540,7 +1540,7 @@ export function Radar() {
         />
       ) : query.isLoading ? (
         <Loading days={spanDays} />
-      ) : query.error instanceof ApiError && query.error.status === 404 ? (
+      ) : !query.data && query.error instanceof ApiError && query.error.status === 404 ? (
         // No such user, or no such place: said plainly, nothing to try again.
         <EmptyState
           icon={<IconRadar size={28} />}
@@ -1553,7 +1553,7 @@ export function Radar() {
               : `There's no account or repository called ${where} that you can see.`
           }
         />
-      ) : query.error || !query.data ? (
+      ) : !query.data ? (
         <ErrorState error={query.error} onRetry={() => query.refetch()} />
       ) : (
         // Keyed by the look, so another person's lists start from their top.

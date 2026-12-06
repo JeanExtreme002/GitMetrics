@@ -290,10 +290,10 @@ export function Repositories({
 
   // An organization's own page reads its own list alone: no waiting on yours, nor failing with it.
   if ((!organization && repos.isLoading) || (external && outside.isLoading)) return <PageSkeleton />;
-  if (!organization && (repos.error || !repos.data)) {
+  if (!organization && !repos.data) {
     return <ErrorState error={repos.error} onRetry={() => repos.refetch()} />;
   }
-  if (external && (outside.error || !outside.data)) {
+  if (external && !outside.data) {
     return <ErrorState error={outside.error} onRetry={() => outside.refetch()} />;
   }
 

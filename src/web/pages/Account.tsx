@@ -380,7 +380,7 @@ export function Account() {
       />
     );
   }
-  if (query.error || !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  if (!query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
 
   const account = query.data;
   const user = account.kind === 'user';
