@@ -1,5 +1,5 @@
-// Regenerates the pictures in assets/ (overview, pages grid, pull request and sign-in) from the
-// real app, so they follow any change to how its pages look:
+// Regenerates the pictures in assets/ (overview, pages grid, pull request, and the sign-in screen in
+// dark and in light) from the real app, so they follow any change to how its pages look:
 //
 //   npm run screenshots
 //
@@ -77,15 +77,18 @@ async function waitForServer(url, child) {
 }
 
 /**
- * Opens a page in dark mode and waits until it has loaded everything it shows. `storage` holds
- * other choices the app keeps in localStorage, set before the page loads.
+ * Opens a page, in dark mode unless `scheme` says light, and waits until it has loaded everything it
+ * shows. `storage` holds other choices the app keeps in localStorage, set before the page loads.
  */
-async function open(browser, base, url, viewport, storage = {}) {
-  const page = await browser.newPage({ viewport, colorScheme: 'dark', deviceScaleFactor: 2 });
-  await page.addInitScript((saved) => {
-    localStorage.setItem('mantine-color-scheme-value', 'dark');
-    for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
-  }, storage);
+async function open(browser, base, url, viewport, storage = {}, scheme = 'dark') {
+  const page = await browser.newPage({ viewport, colorScheme: scheme, deviceScaleFactor: 2 });
+  await page.addInitScript(
+    ({ saved, scheme }) => {
+      localStorage.setItem('mantine-color-scheme-value', scheme);
+      for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+    },
+    { saved: storage, scheme },
+  );
   await page.goto(base + url);
   await settle(page);
   return page;
@@ -133,9 +136,9 @@ const FONT = dataUrl(
  * A window with the three buttons and a title around one capture. `width` is the window's outer
  * width and `content` the height of the capture inside it, so each picture keeps its exact size.
  */
-const windowFrame = ({ image, width, content, bar, title, pad, shadow }) => `
+const windowFrame = ({ image, width, content, bar, title, pad, shadow, light = false }) => `
   <div class="pad" style="padding:${pad}">
-    <div class="win" style="width:${width}px;box-shadow:${shadow}">
+    <div class="win${light ? ' light' : ''}" style="width:${width}px;box-shadow:${shadow}">
       <div class="bar" style="height:${bar}px">
         <span style="background:#ff5f57"></span><span style="background:#febc2e"></span
         ><span style="background:#28c840"></span><p>${title}</p>
@@ -156,6 +159,10 @@ const STYLE = `
   .bar span { width: 12px; height: 12px; border-radius: 50%; }
   .bar p { position: absolute; inset: 0; margin: 0; color: #9198a1; font: 500 12px -apple-system, system-ui, sans-serif;
            line-height: inherit; display: flex; align-items: center; justify-content: center; }
+  /* A window in the light scheme: GitHub's light greys, so no dark bar sits on a bright screen. */
+  .win.light { border-color: rgba(31, 35, 40, 0.15); background: #ffffff; }
+  .win.light .bar { border-bottom-color: #d1d9e0; background: #f6f8fa; }
+  .win.light .bar p { color: #59636e; }
   .grid { display: inline-grid; grid-template-columns: 784px 784px; grid-auto-rows: 632px; gap: 25px 24px;
           padding: 4px; }
   .tile { display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(240, 246, 252, 0.12);
@@ -207,10 +214,13 @@ async function main() {
     await waitForServer(`${base}/api/auth/status`, server);
     step(`GitMetrics is running on ${base}, with a temporary data folder.`);
 
-    // Signed out: the sign-in screen.
-    const signIn = await open(browser, base, '/login', { width: 1200, height: 760 });
-    const signInShot = await signIn.screenshot({ clip: { x: 160, y: 150, width: 880, height: 500 } });
-    await signIn.close();
+    // Signed out: the sign-in screen, in dark and in light, each with its own backdrop.
+    const signInShots = {};
+    for (const scheme of ['dark', 'light']) {
+      const signIn = await open(browser, base, '/login', { width: 1200, height: 760 }, {}, scheme);
+      signInShots[scheme] = await signIn.screenshot({ clip: { x: 160, y: 150, width: 880, height: 500 } });
+      await signIn.close();
+    }
 
     const auth = await fetch(`${base}/api/auth/gh`, { method: 'POST', headers: { 'x-gitmetrics': '1' } });
     if (!auth.ok) throw new Error('Could not sign in with the GitHub CLI. Sign in first with: gh auth login');
@@ -269,19 +279,29 @@ async function main() {
       }),
       'pull-request.png',
     );
-    await render(
-      browser,
-      windowFrame({
-        image: dataUrl(signInShot),
-        width: 880,
-        content: 500,
-        bar: 36,
-        title: 'localhost:4280',
-        pad: '40px',
-        shadow: '0 10px 24px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.12)',
-      }),
-      'sign-in.png',
-    );
+    // The dark one is the landing page's; the light one, the README's.
+    for (const [scheme, file] of [
+      ['dark', 'sign-in.png'],
+      ['light', 'sign-in-light.png'],
+    ]) {
+      await render(
+        browser,
+        windowFrame({
+          image: dataUrl(signInShots[scheme]),
+          width: 880,
+          content: 500,
+          bar: 36,
+          title: 'localhost:4280',
+          pad: '40px',
+          shadow:
+            scheme === 'light'
+              ? '0 10px 24px rgba(31,35,40,.12), 0 2px 6px rgba(31,35,40,.08)'
+              : '0 10px 24px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.12)',
+          light: scheme === 'light',
+        }),
+        file,
+      );
+    }
     await render(
       browser,
       `<div class="grid">${tiles
