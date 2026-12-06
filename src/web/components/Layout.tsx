@@ -129,9 +129,10 @@ export const REPO_SECTIONS: { group: string; items: NavItem[] }[] = [
 
 /**
  * The sections loaded when the pointer rests on their link: cheap for GitHub. Not Traffic (only with
- * push access), nor those reading hundreds of things: Reviewers, Hotspots, Actions and Deployments.
+ * push access), nor Pull requests and Issues (their monthly counts are searches), nor those reading
+ * hundreds of things: Reviewers, Hotspots, Actions and Deployments.
  */
-const AHEAD_SECTIONS = new Set(['stars', 'commits', 'pulls', 'issues', 'contributors', 'releases']);
+const AHEAD_SECTIONS = new Set(['stars', 'commits', 'contributors', 'releases']);
 
 function NavItemLink({
   to,

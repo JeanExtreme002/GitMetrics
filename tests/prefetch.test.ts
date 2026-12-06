@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountResponse } from '../src/shared/types';
 import {
@@ -69,6 +69,32 @@ describe('loading ahead, in turn', () => {
     await prefetchInTurn(low, [ahead('people', none)]);
     expect(none).toEqual([]);
   });
+
+  it("keeps to GraphQL's budget too, which most of what's loaded ahead spends", async () => {
+    const c = client();
+    const graphql = { limit: 5000, remaining: KEEP_FOR_PAGES - 1, resetAt: '' };
+    c.setQueryData(['rate-limit'], { limit: 5000, remaining: 4000, resetAt: '', graphql });
+    const log: string[] = [];
+    await prefetchInTurn(c, [ahead('people', log)]);
+    expect(log).toEqual([]);
+  });
+
+  it('reads the budget afresh before each one, not as last polled', async () => {
+    const c = client();
+    let remaining = 4000;
+    // The sidebar's own reading, held as the app holds it: each one asks the local server.
+    const reading = new QueryObserver(c, {
+      queryKey: ['rate-limit'],
+      queryFn: async () => ({ limit: 5000, remaining, resetAt: '' }),
+    });
+    const release = reading.subscribe(() => {});
+    await c.refetchQueries({ queryKey: ['rate-limit'] });
+    const log: string[] = [];
+    const spending: Ahead = { ...ahead('people', log), queryFn: async () => ((remaining = 900), 'people') };
+    await prefetchInTurn(c, [spending, ahead('teams', log)]);
+    release();
+    expect(log).not.toContain('start teams');
+  });
 });
 
 describe('loading what a link opens, as the pointer rests on it', () => {
@@ -98,6 +124,17 @@ describe('loading what a link opens, as the pointer rests on it', () => {
     intentHandlers(c, ahead('teams', log)).onFocus!();
     await vi.advanceTimersByTimeAsync(INTENT_MS * 2);
     expect(log).toEqual(['start teams', 'end teams']);
+  });
+
+  it("leaving the link lets go of what it hasn't started loading; what's running finishes", async () => {
+    const c = client();
+    const log: string[] = [];
+    const link = intentHandlers(c, [ahead('account', log), ahead('totals', log)]);
+    link.onMouseEnter!();
+    await vi.advanceTimersByTimeAsync(INTENT_MS + 1);
+    link.onMouseLeave!();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(log).toEqual(['start account', 'end account']);
   });
 
   it('a link with nothing to load gets no handlers', () => {

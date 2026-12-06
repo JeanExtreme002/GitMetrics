@@ -62,6 +62,27 @@ describe('GitHubClient', () => {
     expect(gh.rateLimit?.remaining).toBe(4999);
   });
 
+  it("keeps GraphQL's budget apart from REST's", async () => {
+    const headers = (resource: string, remaining: string) => ({
+      'x-ratelimit-limit': '5000',
+      'x-ratelimit-remaining': remaining,
+      'x-ratelimit-reset': '1700000000',
+      'x-ratelimit-resource': resource,
+    });
+    const gh = new GitHubClient(
+      't',
+      fakeFetch((url) =>
+        url.pathname === '/graphql'
+          ? json({ data: { ok: true } }, { headers: headers('graphql', '120') })
+          : json([], { headers: headers('core', '4000') }),
+      ),
+    );
+    await gh.get('/items');
+    await gh.graphql('query { ok }');
+    expect(gh.rateLimit?.remaining).toBe(4000);
+    expect(gh.graphqlRateLimit?.remaining).toBe(120);
+  });
+
   it('retries statistics until GitHub has computed them', async () => {
     let calls = 0;
     const gh = new GitHubClient(

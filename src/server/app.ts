@@ -9,6 +9,7 @@ import type {
   KnownPerson,
   PeopleResponse,
   PullFilter,
+  RateLimitInfo,
   RepoBaseline,
   ReposResponse,
   SearchResponse,
@@ -270,17 +271,24 @@ export function createApp(options: AppOptions = {}) {
     const gh = github()!;
     // GET /rate_limit does not count against the limit, so these readings are free.
     // Read it fresh when unknown or when the hourly window has already reset.
-    if (!gh.rateLimit || new Date(gh.rateLimit.resetAt).getTime() <= Date.now()) {
-      const { resources } = await gh.get<{
-        resources: { core: { limit: number; remaining: number; reset: number } };
-      }>('/rate_limit');
-      gh.rateLimit = {
-        limit: resources.core.limit,
-        remaining: resources.core.remaining,
-        resetAt: new Date(resources.core.reset * 1000).toISOString(),
-      };
+    const passed = (reading: { resetAt: string } | null | undefined) =>
+      !reading || new Date(reading.resetAt).getTime() <= Date.now();
+    if (passed(gh.rateLimit)) {
+      type Budget = { limit: number; remaining: number; reset: number };
+      const { resources } = await gh.get<{ resources: { core: Budget; graphql?: Budget } }>('/rate_limit');
+      const reading = (budget: Budget) => ({
+        limit: budget.limit,
+        remaining: budget.remaining,
+        resetAt: new Date(budget.reset * 1000).toISOString(),
+      });
+      gh.rateLimit = reading(resources.core);
+      if (resources.graphql) gh.graphqlRateLimit = reading(resources.graphql);
     }
-    return c.json(gh.rateLimit);
+    // GraphQL's, as last read, while its hour lasts: what's loaded ahead keeps to both.
+    return c.json({
+      ...gh.rateLimit!,
+      graphql: passed(gh.graphqlRateLimit) ? null : gh.graphqlRateLimit,
+    } satisfies RateLimitInfo);
   });
 
   app.get('/api/repos', async (c) => {
