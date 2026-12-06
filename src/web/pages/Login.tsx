@@ -250,8 +250,8 @@ export function Login() {
         </Paper>
 
         <Text size="xs" c="dimmed" ta="center" mt="lg">
-          GitMetrics runs only on this computer. Your token is stored in ~/.gitmetrics and is sent to nothing
-          but the GitHub API.
+          GitMetrics runs only on this computer. Your token is stored locally and is sent to nothing but the
+          GitHub API.
         </Text>
       </Box>
     </Center>
