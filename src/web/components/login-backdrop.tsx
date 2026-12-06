@@ -54,6 +54,23 @@ function hash(x: number, y: number, seed = 0) {
   return (h >>> 0) / 4294967296;
 }
 
+/** The light scheme's calendar: a day's size and gap and roundness, as on GitHub's own graph. */
+const CELL = 13;
+const CELL_GAP = 4;
+const CELL_ROUND = 2.5;
+/** A quiet day's grey, as GitHub draws it, and how strong the days show at their strongest. */
+const QUIET_DAY = '#ebedf0';
+const LIGHT_QUIET = 0.6;
+const LIGHT_GREEN = 0.42;
+/** The share of its days with something on them. */
+const LIGHT_BUSY = 0.045;
+/** Columns a second it drifts sideways. */
+const CALENDAR_SPEED = 0.25;
+/** The room it keeps clear around what's on the screen, in pixels, and how far, as a share of that
+ * clearing, it takes to fade in. */
+const CLEARING_ROOM = 60;
+const CLEARING_FADE = 0.55;
+
 /** The space kept between what's on the screen and the horizon under it. */
 const CLEAR = 32;
 /** The least floor shown, in pixels, however tall what's above it. */
@@ -90,12 +107,65 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
     // Where what's on the screen ends, read when it opens and when the window changes size, not as it
     // changes: an opened field grows the card over the floor, and the floor stays where it was.
     let under = 0;
+    // What's on the screen, as the canvas sees it: the light calendar keeps clear around it.
+    let clearing = { x: 0, y: 0, rx: 0, ry: 0 };
     const place = () => {
       const content = above?.current?.getBoundingClientRect();
-      under = content ? content.bottom - canvas.getBoundingClientRect().top + CLEAR : 0;
+      const area = canvas.getBoundingClientRect();
+      under = content ? content.bottom - area.top + CLEAR : 0;
+      clearing = content
+        ? {
+            x: content.left - area.left + content.width / 2,
+            y: content.top - area.top + content.height / 2,
+            rx: content.width / 2 + CLEARING_ROOM,
+            ry: content.height / 2 + CLEARING_ROOM,
+          }
+        : { x: width / 2, y: height / 2, rx: 0, ry: 0 };
     };
 
-    const draw = (time: number) => {
+    // The light scheme's own: a contribution calendar laid flat across the screen, as on GitHub,
+    // drifting slowly sideways like weeks going by. Clear around what's on the screen, so it reads as
+    // texture, not as something to look at; a few days light up and fade, as activity does.
+    const drawCalendar = (time: number) => {
+      ctx.clearRect(0, 0, width, height);
+      const seconds = still ? 0 : time / 1000;
+      const step = CELL + CELL_GAP;
+      const travelled = seconds * CALENDAR_SPEED * step;
+      const shift = travelled % step;
+      const passed = Math.floor(travelled / step);
+      const columns = Math.ceil(width / step) + 2;
+      const rows = Math.ceil(height / step) + 1;
+      for (let c = -1; c < columns; c++) {
+        const x = c * step - shift;
+        // Each column keeps its days as it drifts.
+        const week = c + passed;
+        for (let r = 0; r < rows; r++) {
+          const y = r * step;
+          // Clear around what's on the screen, and fading in toward the edges of it.
+          const dx = (x + CELL / 2 - clearing.x) / Math.max(1, clearing.rx);
+          const dy = (y + CELL / 2 - clearing.y) / Math.max(1, clearing.ry);
+          const away = Math.sqrt(dx * dx + dy * dy);
+          const shown = Math.min(1, Math.max(0, (away - 1) / CLEARING_FADE));
+          if (shown < 0.02) continue;
+          const busy = hash(week, r, 5);
+          if (busy < LIGHT_BUSY) {
+            const level = Math.min(3, Math.floor((busy / LIGHT_BUSY) * 4));
+            const pulse = 0.55 + 0.45 * Math.max(0, Math.sin(seconds * 0.5 + hash(week, r, 6) * 6.28));
+            ctx.globalAlpha = shown * pulse * LIGHT_GREEN;
+            ctx.fillStyle = greens[level] ?? greens[0]!;
+          } else {
+            ctx.globalAlpha = shown * LIGHT_QUIET;
+            ctx.fillStyle = QUIET_DAY;
+          }
+          ctx.beginPath();
+          ctx.roundRect(x, y, CELL, CELL, CELL_ROUND);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    const drawFloor = (time: number) => {
       ctx.clearRect(0, 0, width, height);
       const narrow = width < 640;
       const cx = width / 2;
@@ -209,6 +279,8 @@ export function LoginBackdrop({ above }: { above?: RefObject<HTMLElement | null>
         }
       }
     };
+
+    const draw = scheme === 'dark' ? drawFloor : drawCalendar;
 
     const loop = (time: number) => {
       draw(time);
