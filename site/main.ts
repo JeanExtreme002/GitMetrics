@@ -199,12 +199,15 @@ const LEAN_FOLLOW = 0.14;
 
 function setUpLean() {
   const shot = document.querySelector<HTMLElement>('.hero .shot');
-  // Not on a phone, where the picture is a corner of the app, which can't lean, nor for those who
-  // prefer less motion.
-  if (!shot || matchMedia('(prefers-reduced-motion: reduce), (max-width: 640px)').matches) return;
+  // Not at all for those who prefer less motion.
+  if (!shot || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Flat on a phone, where the picture is a corner of the app, which can't lean, and its background
+  // stays as it is; watched, so a window widened or a phone turned past it leans as any other.
+  const phone = matchMedia('(max-width: 640px)');
   // Where the scroll says it should be; it follows there smoothly, a share of the way each frame, so
   // the steps a mouse wheel scrolls in don't show.
   const target = () => {
+    if (phone.matches) return 0;
     const travelled = Math.max(0, window.scrollY) / Math.max(1, shot.offsetHeight * STRAIGHT_AFTER);
     const left = Math.max(0, 1 - travelled);
     return LEAN * left * left;
@@ -217,7 +220,7 @@ function setUpLean() {
     shot.toggleAttribute('data-leaning', lean > 0.01);
     shot.style.setProperty('--lean', lean.toFixed(3));
     // As it stands up, what's behind it steps back a little: the eye goes to the picture.
-    hero?.style.setProperty('--lifted', (1 - lean / LEAN).toFixed(3));
+    hero?.style.setProperty('--lifted', phone.matches ? '0' : (1 - lean / LEAN).toFixed(3));
   };
   const follow = () => {
     const goal = target();
@@ -234,6 +237,7 @@ function setUpLean() {
   };
   window.addEventListener('scroll', move, { passive: true });
   window.addEventListener('resize', move);
+  phone.addEventListener('change', move);
   show();
 }
 
