@@ -56,6 +56,15 @@ describe('validateToken', () => {
       message: 'This token is invalid or has expired.',
     });
   });
+
+  it("keeps GitHub's own words otherwise, so a used-up limit is told apart", async () => {
+    const fetchImpl = (async () =>
+      json({ message: 'API rate limit exceeded for user ID 1.' }, { status: 403 })) as typeof fetch;
+    await expect(validateToken('gho_x', fetchImpl)).rejects.toMatchObject({
+      status: 403,
+      message: 'API rate limit exceeded for user ID 1.',
+    });
+  });
 });
 
 describe('DeviceFlow', () => {

@@ -24,7 +24,7 @@ import { Navigate } from 'react-router';
 import type { DevicePoll, DeviceStart } from '../../shared/types';
 import { LoginBackdrop } from '../components/login-backdrop';
 import { Logo } from '../components/ui';
-import { post } from '../lib/api';
+import { authCheckFailed, post } from '../lib/api';
 import { useAuth } from '../lib/queries';
 
 const TOKEN_URL =
@@ -71,7 +71,7 @@ function DeviceCode({ flow, onCancel }: { flow: DeviceStart; onCancel: () => voi
 }
 
 export function Login() {
-  const { data, isLoading } = useAuth();
+  const { data, error: authError, isLoading } = useAuth();
   const client = useQueryClient();
   const [flow, setFlow] = useState<DeviceStart | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +83,9 @@ export function Login() {
   const timer = useRef<number | undefined>(undefined);
 
   const finish = async () => {
+    // Nothing kept from before: the session may have ended on its own (a token expired or taken back)
+    // and this may be another account, whose pages mustn't show the last one's.
+    client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth' });
     await client.invalidateQueries({ queryKey: ['auth'] });
   };
 
@@ -144,7 +147,8 @@ export function Login() {
   }, [flow]);
 
   if (isLoading) return null;
-  if (data?.authenticated) return <Navigate to="/" replace />;
+  // Signed in, though it couldn't be checked now: the app says why, and lets it try again.
+  if (data?.authenticated || (!data && authCheckFailed(authError))) return <Navigate to="/" replace />;
 
   const methods = data?.methods ?? { device: false, gh: false };
   const tokenOpen = showToken || (!methods.device && !methods.gh);

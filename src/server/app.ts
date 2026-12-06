@@ -160,6 +160,8 @@ export function createApp(options: AppOptions = {}) {
   const signIn = async (token: string, source: 'device' | 'token' | 'gh') => {
     const { viewer, scopes } = await validateToken(token, fetchImpl);
     config.setAuth({ token, source, login: viewer.login, scopes, createdAt: new Date().toISOString() });
+    // A new client for the new sign-in: the last one's requests, still running, are told apart.
+    client = null;
     memory.clear();
     // Signed in: the day's collection starts now, without waiting for a page.
     collect();
@@ -181,7 +183,9 @@ export function createApp(options: AppOptions = {}) {
 
   app.onError((error, c) => {
     if (error instanceof GitHubError) {
-      if (error.status === 401) config.clearAuth();
+      // Signed out, unless the refusal was for a token already replaced: a slow request made with the
+      // last one, answered after signing in again, mustn't sign out the new one.
+      if (error.status === 401 && (!error.from || error.from === client?.gh)) config.clearAuth();
       const status = error.status === 403 && /rate limit/i.test(error.message) ? 429 : error.status;
       return c.json({ error: error.message, status }, status as 400);
     }

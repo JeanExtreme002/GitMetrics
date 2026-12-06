@@ -5,6 +5,9 @@ export const GITHUB_API = 'https://api.github.com';
 export const USER_AGENT = 'GitMetrics';
 
 export class GitHubError extends Error {
+  /** The client whose request GitHub refused, when one made it: which sign-in it was. */
+  from?: GitHubClient;
+
   constructor(
     public readonly status: number,
     message: string,
@@ -87,7 +90,9 @@ export class GitHubClient {
       } catch {
         // Body was not JSON; keep the status text.
       }
-      throw new GitHubError(response.status, message);
+      const error = new GitHubError(response.status, message);
+      error.from = this;
+      throw error;
     }
 
     const text = response.status === 204 ? '' : await response.text();

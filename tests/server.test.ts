@@ -392,6 +392,37 @@ describe('local server', () => {
     expect(new ConfigStore(dir).auth).toBeUndefined();
   });
 
+  it("doesn't sign out a new sign-in when a request made with the last token is refused late", async () => {
+    const headers = { 'x-gitmetrics': '1' };
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const token = (init?: RequestInit) => new Headers(init?.headers).get('authorization');
+    const app = createApp({
+      dataDir: dir,
+      ghToken: async () => 'gho_old',
+      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        // The old token's list of repositories answers late, refused.
+        if (url.pathname === '/user/repos' && token(init) === 'Bearer gho_old') {
+          await held;
+          return json({ message: 'Bad credentials' }, { status: 401 });
+        }
+        return fakeFetch(github)(input, init);
+      }) as typeof fetch,
+    });
+    await request(app, '/api/auth/gh', { method: 'POST', headers });
+    const late = request(app, '/api/repos');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await request(app, '/api/auth/token', {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'ghp_new' }),
+    });
+    release();
+    expect((await late).status).toBe(401);
+    expect(new ConfigStore(dir).auth?.token).toBe('ghp_new');
+  });
+
   it('reports a GitHub rate limit as 429', async () => {
     const app = createApp({
       dataDir: dir,

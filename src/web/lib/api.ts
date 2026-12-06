@@ -11,6 +11,13 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Whether the sign-in check failed for another reason than being signed out (offline, GitHub down,
+ * its limit used up): the token is still kept, so it's no reason to show the sign-in screen.
+ */
+export const authCheckFailed = (error: unknown) =>
+  Boolean(error) && !(error instanceof ApiError && error.status === 401);
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
