@@ -809,7 +809,8 @@ export function createApp(options: AppOptions = {}) {
 
   app.get('/api/repos/:owner/:repo/:section', async (c) => {
     const { owner, repo, section } = c.req.param();
-    const entry = sections[section];
+    // Its own sections only: not a name every object has, like constructor.
+    const entry = Object.hasOwn(sections, section) ? sections[section] : undefined;
     if (!entry) return c.json({ error: 'Unknown section.', status: 404 }, 404);
     // The period as one of its three spellings exactly, so "03" or "3.0" aren't read and kept again.
     const months = c.req.query('months');

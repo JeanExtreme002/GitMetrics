@@ -1089,6 +1089,9 @@ describe('repository pages, end to end', () => {
   it('rejects unknown sections and invalid repository names', async () => {
     const { send } = await signedIn();
     expect((await send('/api/repos/octo/app/wiki')).status).toBe(404);
+    // Names every object has aren't sections either.
+    for (const name of ['constructor', 'toString', 'hasOwnProperty'])
+      expect((await send(`/api/repos/octo/app/${name}`)).status).toBe(404);
     expect((await send('/api/repos/octo/a%20b/stars')).status).toBe(400);
     expect((await send('/api/repos/octo/app/monthly/pr?range=banana')).status).toBe(400);
     expect((await send('/api/repos/octo/app/monthly/commits')).status).toBe(404);
