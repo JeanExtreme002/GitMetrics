@@ -279,7 +279,7 @@ async function main() {
       }),
       'pull-request.png',
     );
-    // The dark one is the landing page's; the light one, the README's.
+    // Both kept; the README and the landing page show the light one.
     for (const [scheme, file] of [
       ['dark', 'sign-in.png'],
       ['light', 'sign-in-light.png'],
