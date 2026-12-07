@@ -106,13 +106,15 @@ describe('what a search found', () => {
     expect(found[0]).toMatchObject({ url: 'https://r/1', detail: 'approved', kind: 'pr-reviewed' });
   });
 
-  it('their commits to their pull requests since the last look, one by one', () => {
+  it('their commits to their pull requests since the last look, one by one, made before they were pushed too', () => {
     const commit = (oid: string, login: string | null, committedDate: string, messageHeadline = oid) => ({
       commit: { oid, messageHeadline, committedDate, author: { user: login ? { login } : null } },
     });
     const commits = {
       nodes: [
-        commit('old', 'jane', BEFORE),
+        commit('old', 'jane', '2026-02-20T12:00:00Z'),
+        // Made an hour before the last look, pushed since.
+        commit('late', 'jane', BEFORE, 'Fix the bell'),
         commit('a1', 'jane', AFTER, 'Add the bell'),
         commit('b2', 'bo', AFTER),
         commit('c3', null, AFTER),
@@ -120,6 +122,7 @@ describe('what a search found', () => {
     };
     const found = buildFromSearch('pr-pushed', 'jane', [pull({ commits })], SINCE);
     expect(found).toEqual([
+      expect.objectContaining({ detail: 'Fix the bell', at: BEFORE }),
       expect.objectContaining({
         kind: 'pr-pushed',
         detail: 'Add the bell',
@@ -545,5 +548,28 @@ describe('the monitoring routes', () => {
     store.write({ ...store.read(), notifications: [notification] });
     expect((await (await send('/api/monitor/read', { method: 'POST' })).json()).unread).toBe(0);
     expect((await (await send('/api/monitor/clear', { method: 'POST' })).json()).notifications).toEqual([]);
+
+    // Only what the list showed: one found since it was last read stays new, and isn't cleared.
+    const late = { ...notification, id: '2', title: 'Fix search' };
+    store.write({ ...store.read(), notifications: [late, notification] });
+    const shown = async (path: string) =>
+      (await (await send(path, { method: 'POST', body: JSON.stringify({ ids: ['1'] }) })).json()) as {
+        notifications: { id: string; read: boolean }[];
+      };
+    const read = await shown('/api/monitor/read');
+    expect(read.notifications.map((n) => [n.id, n.read])).toEqual([
+      ['2', false],
+      ['1', true],
+    ]);
+    const cleared = await shown('/api/monitor/clear');
+    expect(cleared.notifications.map((n) => n.id)).toEqual(['2']);
+
+    // Anything but a list of ids changes nothing, rather than everything.
+    for (const path of ['/api/monitor/read', '/api/monitor/clear']) {
+      for (const body of [JSON.stringify({ ids: [1] }), '{"ids":', 'null', '[]', '"x"']) {
+        expect((await send(path, { method: 'POST', body })).status, `${path} ${body}`).toBe(400);
+      }
+    }
+    expect(store.view().notifications.map((n) => [n.id, n.read])).toEqual([['2', false]]);
   });
 });

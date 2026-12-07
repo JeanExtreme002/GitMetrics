@@ -13,6 +13,7 @@ import {
   monthBounds,
   monthlySearchQuery,
   sizeLabel,
+  topAuthors,
   windowMonths,
   type RawIssue,
   type RawPull,
@@ -52,6 +53,24 @@ describe('commits', () => {
 
   it('reports pending stats', () => {
     expect(buildCommits(null, null, null, []).pending).toBe(true);
+  });
+
+  it('waits for code frequency still being computed, but not for one GitHub refuses past 10,000 commits', () => {
+    const week = Date.UTC(2025, 5, 1) / 1000;
+    const activity = [{ week, total: 1, days: [1, 0, 0, 0, 0, 0, 0] }];
+    expect(buildCommits(activity, null, [], [])).toMatchObject({
+      historyPending: true,
+      codeFrequencyPending: true,
+      punchCardPending: false,
+    });
+    expect(buildCommits(activity, null, [], [], true).historyPending).toBe(false);
+    expect(buildCommits(activity, [], [], []).historyPending).toBe(false);
+    // Refused code frequency is never said to be computing, while the punch card still is.
+    expect(buildCommits(activity, null, null, [], true)).toMatchObject({
+      historyPending: true,
+      codeFrequencyPending: false,
+      punchCardPending: true,
+    });
   });
 });
 
@@ -94,6 +113,21 @@ describe('pull requests', () => {
     // The same open pull requests, the most recently opened first.
     expect(result.openNewest.map((p) => p.number)).toEqual([5, 3]);
     expect(result.topAuthors).toEqual([{ login: 'octocat', avatarUrl: '', count: 4 }]);
+  });
+
+  it('marks an app among the authors, which GitHub names without its [bot]', () => {
+    const app = { __typename: 'Bot', login: 'dependabot', avatarUrl: '' };
+    const person = { __typename: 'User', login: 'ana', avatarUrl: '' };
+    expect(topAuthors([{ author: app }, { author: app }, { author: person }])).toEqual([
+      { login: 'dependabot', avatarUrl: '', count: 2, bot: true },
+      { login: 'ana', avatarUrl: '', count: 1 },
+    ]);
+    // A person with the same login as an app stays apart from it.
+    const namesake = { __typename: 'User', login: 'dependabot', avatarUrl: '' };
+    expect(topAuthors([{ author: app }, { author: namesake }])).toEqual([
+      { login: 'dependabot', avatarUrl: '', count: 1, bot: true },
+      { login: 'dependabot', avatarUrl: '', count: 1 },
+    ]);
   });
 });
 

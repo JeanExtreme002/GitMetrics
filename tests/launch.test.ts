@@ -253,6 +253,10 @@ describe('a shortcut and the start with the computer', () => {
     expect(second!.at(-1)).toContain(`CreateShortcut('${paths.autostart}')`);
     expect(second!.at(-1)).toContain('--no-open');
     expect(paths.autostart).toContain(path.join('Programs', 'Startup'));
+    // Its launcher in UTF-16 with a byte order mark, as Windows Script Host reads any path in it.
+    const launcher = readFileSync(paths.launcher);
+    expect([...launcher.subarray(0, 2)]).toEqual([0xff, 0xfe]);
+    expect(launcher.toString('utf16le').slice(1)).toBe(launcherScript(e));
   });
 
   it('on Linux: on the desktop too, where there is one, launchable and trusted, and gone again', async () => {

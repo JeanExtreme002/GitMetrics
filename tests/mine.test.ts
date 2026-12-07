@@ -10,6 +10,7 @@ import {
   readChecks,
   reviewRequestedAt,
   searchQueries,
+  toMyPull,
   type RawListPull,
 } from '../src/server/metrics/mine';
 
@@ -200,6 +201,20 @@ describe('your pull requests', () => {
     expect(result.counts).toEqual({ all: 2, authored: 1, assigned: 0, involved: 12, review: 1, owned: 0 });
   });
 
+  it('reads a pull request reopened since the closed search looked, without its review requests', () => {
+    const closedShape = pull({ number: 4, state: 'OPEN' });
+    delete closedShape.timelineItems;
+    delete closedShape.reviewRequests;
+    expect(toMyPull(closedShape, 'me', ['review']).reviewRequestedAt).toBeNull();
+  });
+
+  it("skips a pull request GitHub couldn't give, as an organization's single sign-on does", async () => {
+    const mine = pull({ number: 1, author: { login: 'me', avatarUrl: '' } });
+    const { gh } = github({ authored: [null as unknown as RawListPull, mine] });
+    const result = await getMyPulls(gh, 'me', 'open');
+    expect(result.pulls.map((p) => p.number)).toEqual([1]);
+  });
+
   it("keeps one account's repositories when asked, and only takes real account names", () => {
     expect(
       Object.values(searchQueries('open', 'octo-org')).every(
@@ -207,8 +222,22 @@ describe('your pull requests', () => {
       ),
     ).toBe(true);
     expect(searchQueries('open').authored).not.toContain('user:');
-    for (const ok of ['octo', 'Octo-Org', 'a1', 'x'.repeat(39)]) expect(ACCOUNT.test(ok), ok).toBe(true);
-    for (const bad of ['', '-octo', 'octo-', 'oc--to', 'a b', 'user:x', 'a/b', 'x'.repeat(40)]) {
+    // An Enterprise Managed User's too, its enterprise's short code after an underscore.
+    for (const ok of ['octo', 'Octo-Org', 'a1', 'jdoe_acme', 'x'.repeat(39)])
+      expect(ACCOUNT.test(ok), ok).toBe(true);
+    for (const bad of [
+      '',
+      '-octo',
+      'octo-',
+      'oc--to',
+      'jdoe_',
+      '_jdoe',
+      'a_-b',
+      'a b',
+      'user:x',
+      'a/b',
+      'x'.repeat(40),
+    ]) {
       expect(ACCOUNT.test(bad), bad).toBe(false);
     }
   });

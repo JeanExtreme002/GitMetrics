@@ -86,6 +86,16 @@ describe('an account', () => {
     });
   });
 
+  it("leaves out the repositories GitHub couldn't give, as an organization's single sign-on does", () => {
+    const partial = raw({
+      repos: { nodes: [repo('fresh', 1), null, repo('big', 50)] },
+      top: { nodes: [null, repo('big', 50)] },
+    });
+    const account = buildAccount(partial);
+    expect(account.repos.map((r) => r.name)).toEqual(['fresh', 'big']);
+    expect(account.top.map((r) => r.name)).toEqual(['big']);
+  });
+
   it('reads an organization: its members and description, no followers', () => {
     const account = buildAccount(
       raw({
@@ -217,6 +227,21 @@ describe("an account's totals", () => {
     expect(await getAccountTotals(big.gh, 'octo')).toBeNull();
     expect(big.calls()).toBe(1);
     expect(await getAccountTotals(paged(5, 4).gh, 'octo')).toBeNull();
+  });
+
+  it("adds up the ones you can see when GitHub couldn't give some, as single sign-on does", async () => {
+    const gh = {
+      graphql: async () => ({
+        repositoryOwner: {
+          sources: {
+            totalCount: 3,
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [node(1, 'Go'), null, node(2, 'Go')],
+          },
+        },
+      }),
+    } as unknown as GitHubClient;
+    expect(await getAccountTotals(gh, 'octo')).toMatchObject({ stars: 3, forks: 2 });
   });
 });
 

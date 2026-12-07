@@ -83,4 +83,11 @@ export function countBy<T>(items: T[], key: (item: T) => string | null | undefin
   return counts;
 }
 
+/**
+ * The items GitHub could give: in a list it answers only in part (an organization's single sign-on not
+ * yet allowed for the token, an IP allow list), it leaves the rest null, and says why apart.
+ */
+export const present = <T>(items: readonly (T | null | undefined)[]): T[] =>
+  items.filter((item): item is T => item != null);
+
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

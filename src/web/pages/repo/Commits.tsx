@@ -216,7 +216,9 @@ export function Commits() {
                   />
                 ) : (
                   <NoData>
-                    GitHub does not compute code frequency for repositories with 10,000+ commits.
+                    {data.codeFrequencyPending
+                      ? 'GitHub is still computing the code frequency.'
+                      : 'GitHub does not compute code frequency for repositories with 10,000+ commits.'}
                   </NoData>
                 )}
               </Box>
@@ -246,7 +248,9 @@ export function Commits() {
                       zone="UTC"
                     />
                   ) : (
-                    <NoData />
+                    <NoData>
+                      {data.punchCardPending ? 'GitHub is still computing when commits happen.' : undefined}
+                    </NoData>
                   )}
                 </Grid.Col>
               </Grid>

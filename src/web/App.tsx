@@ -1,7 +1,9 @@
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router';
 import { Layout } from './components/Layout';
 import { StoppedPage } from './components/launch';
-import { FullPageLoader } from './components/ui';
+import { Center, Container } from '@mantine/core';
+import { ErrorState, FullPageLoader } from './components/ui';
+import { authCheckFailed } from './lib/api';
 import { useAuth } from './lib/queries';
 import { useStopped } from './lib/stopped';
 import { Home } from './pages/Home';
@@ -28,8 +30,18 @@ import { Stars } from './pages/repo/Stars';
 import { Traffic } from './pages/repo/Traffic';
 
 function RequireAuth() {
-  const { data, isLoading } = useAuth();
+  const { data, error, isLoading, refetch } = useAuth();
   if (isLoading) return <FullPageLoader />;
+  // Still signed in, but it couldn't be checked: said so, with a retry, rather than the sign-in screen.
+  if (!data && authCheckFailed(error)) {
+    return (
+      <Center mih="100vh">
+        <Container size="sm">
+          <ErrorState error={error} onRetry={() => refetch()} />
+        </Container>
+      </Center>
+    );
+  }
   if (!data?.authenticated) return <Navigate to="/login" replace />;
   return <Outlet />;
 }

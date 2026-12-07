@@ -84,6 +84,16 @@ describe('traffic history', () => {
     expect(result.views.daily).toEqual([]);
   });
 
+  it("lets a used-up limit through, rather than say it's about push access", async () => {
+    const limited = (async () =>
+      new Response(JSON.stringify({ message: 'API rate limit exceeded for user ID 1.' }), {
+        status: 403,
+      })) as typeof fetch;
+    await expect(
+      getTraffic(new GitHubClient('t', limited), new TrafficStore(dir), 'me', 'app'),
+    ).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/rate limit/) });
+  });
+
   it('lets other errors through', async () => {
     await expect(
       getTraffic(new GitHubClient('t', trafficApi([], [], 500)), new TrafficStore(dir), 'me', 'app'),

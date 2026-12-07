@@ -1,5 +1,5 @@
 import type { FileStat, FilesResponse, TreeNode } from '../../shared/types.js';
-import type { GitHubClient } from '../github.js';
+import { GitHubError, type GitHubClient } from '../github.js';
 import type { DiskCache } from '../store.js';
 import { mapLimit } from '../util.js';
 
@@ -112,13 +112,19 @@ export async function getFiles(
   limit: number,
 ): Promise<FilesResponse> {
   const base = `/repos/${owner}/${repo}`;
-  const list = await gh.paginate<{ sha: string }>(
-    `${base}/commits`,
-    {},
-    {
-      maxPages: Math.ceil(limit / 100),
-    },
-  );
+  // An empty repository has no commits, which GitHub says with a 409: nothing to read, then.
+  const list = await gh
+    .paginate<{ sha: string }>(
+      `${base}/commits`,
+      {},
+      {
+        maxPages: Math.ceil(limit / 100),
+      },
+    )
+    .catch((error: unknown) => {
+      if (error instanceof GitHubError && error.status === 409) return [];
+      throw error;
+    });
 
   const commits = await mapLimit(list.slice(0, limit), 8, async ({ sha }) => {
     const key = `commit:${owner}/${repo}@${sha}`;

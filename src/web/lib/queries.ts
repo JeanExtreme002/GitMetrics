@@ -127,6 +127,10 @@ export function useSection<T>(section: Section, params: Record<string, string> =
   return { ...query, refresh, refreshing };
 }
 
+/** Whether a repository is pinned, however its name was typed when it was: names are the same in any case. */
+export const isPinned = (favorites: readonly string[], fullName: string) =>
+  favorites.some((f) => f.toLowerCase() === fullName.toLowerCase());
+
 export function useFavorites() {
   const client = useQueryClient();
   const { data } = useRepos();
@@ -144,10 +148,12 @@ export function useFavorites() {
 
   const toggle = (fullName: string) =>
     mutation.mutate(
-      favorites.includes(fullName) ? favorites.filter((f) => f !== fullName) : [...favorites, fullName],
+      isPinned(favorites, fullName)
+        ? favorites.filter((f) => f.toLowerCase() !== fullName.toLowerCase())
+        : [...favorites, fullName],
     );
 
-  return { favorites, isFavorite: (fullName: string) => favorites.includes(fullName), toggle };
+  return { favorites, isFavorite: (fullName: string) => isPinned(favorites, fullName), toggle };
 }
 
 /** Every account that owns at least one of the repositories, the signed-in user first. */

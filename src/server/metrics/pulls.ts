@@ -1,5 +1,5 @@
 import type { IssueItem, IssuesResponse, PersonCount, PullItem, PullsResponse } from '../../shared/types.js';
-import type { GitHubClient } from '../github.js';
+import { GitHubError, type GitHubClient } from '../github.js';
 import { hoursBetween, lastMonths, median, monthsBetween, toMonth } from '../util.js';
 
 /** Pull requests and issues share most of their analysis, so they live together. */
@@ -7,6 +7,7 @@ import { hoursBetween, lastMonths, median, monthsBetween, toMonth } from '../uti
 const MAX_PAGES = 3;
 
 interface Author {
+  __typename?: string;
   login: string;
   avatarUrl: string;
 }
@@ -47,7 +48,7 @@ query ($owner: String!, $name: String!, $cursor: String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number title url state createdAt mergedAt closedAt additions deletions isDraft
-        author { login avatarUrl }
+        author { __typename login avatarUrl }
       }
     }
   }
@@ -62,7 +63,7 @@ query ($owner: String!, $name: String!, $cursor: String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number title url state createdAt closedAt
-        author { login avatarUrl }
+        author { __typename login avatarUrl }
         comments { totalCount }
         labels(first: 6) { nodes { name color } }
       }
@@ -88,12 +89,14 @@ async function collect<T>(
   const nodes: T[] = [];
   let counts: Counts = {};
   for (let page = 0; page < MAX_PAGES; page++) {
-    const data: { repository: Counts & Record<string, Connection<T>> } = await gh.graphql(query, {
+    const data: { repository: (Counts & Record<string, Connection<T>>) | null } = await gh.graphql(query, {
       owner,
       name,
       cursor,
     });
     const repo = data.repository;
+    // Renamed, deleted or out of reach: GitHub's GraphQL answers with none rather than failing.
+    if (!repo) throw new GitHubError(404, 'Repository not found.');
     counts = repo as Counts;
     const connection = repo[field] as Connection<T>;
     nodes.push(...connection.nodes);
@@ -107,9 +110,17 @@ export function topAuthors(items: { author: Author | null }[], limit = 8): Perso
   const map = new Map<string, PersonCount>();
   for (const { author } of items) {
     if (!author) continue;
-    const entry = map.get(author.login) ?? { login: author.login, avatarUrl: author.avatarUrl, count: 0 };
+    // An app and a person can share a login: kept apart.
+    const key = `${author.__typename === 'Bot' ? 'app' : 'person'}:${author.login}`;
+    const entry = map.get(key) ?? {
+      login: author.login,
+      avatarUrl: author.avatarUrl,
+      count: 0,
+      // An app (dependabot), named without the [bot] its account has: its page is on GitHub.
+      ...(author.__typename === 'Bot' ? { bot: true } : {}),
+    };
     entry.count++;
-    map.set(author.login, entry);
+    map.set(key, entry);
   }
   return [...map.values()].sort((a, b) => b.count - a.count).slice(0, limit);
 }

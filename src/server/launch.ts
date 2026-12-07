@@ -143,7 +143,10 @@ export function launcherScript(e: LaunchEnvironment): string {
 function writeLauncher(e: LaunchEnvironment) {
   const { launcher } = launchPaths(e);
   mkdirSync(path.dirname(launcher), { recursive: true });
-  writeFileSync(launcher, launcherScript(e));
+  // Windows Script Host reads a script in the system's old code page unless it's UTF-16 with its byte
+  // order mark: so written, a path with an accent (C:\Users\José) reads as it is.
+  if (e.platform === 'win32') writeFileSync(launcher, `\ufeff${launcherScript(e)}`, 'utf16le');
+  else writeFileSync(launcher, launcherScript(e));
   if (e.platform !== 'win32') chmodSync(launcher, 0o755);
   return launcher;
 }

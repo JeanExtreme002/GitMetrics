@@ -160,6 +160,8 @@ export function createApp(options: AppOptions = {}) {
   const signIn = async (token: string, source: 'device' | 'token' | 'gh') => {
     const { viewer, scopes } = await validateToken(token, fetchImpl);
     config.setAuth({ token, source, login: viewer.login, scopes, createdAt: new Date().toISOString() });
+    // A new client for the new sign-in: the last one's requests, still running, are told apart.
+    client = null;
     memory.clear();
     // Signed in: the day's collection starts now, without waiting for a page.
     collect();
@@ -181,7 +183,9 @@ export function createApp(options: AppOptions = {}) {
 
   app.onError((error, c) => {
     if (error instanceof GitHubError) {
-      if (error.status === 401) config.clearAuth();
+      // Signed out, unless the refusal was for a token already replaced: a slow request made with the
+      // last one, answered after signing in again, mustn't sign out the new one.
+      if (error.status === 401 && (!error.from || error.from === client?.gh)) config.clearAuth();
       const status = error.status === 403 && /rate limit/i.test(error.message) ? 429 : error.status;
       return c.json({ error: error.message, status }, status as 400);
     }
@@ -204,9 +208,19 @@ export function createApp(options: AppOptions = {}) {
       methods: { device: Boolean(clientId()), gh: Boolean(await ghToken()) },
     };
     if (!gh) return c.json(status);
-    const user = await memory.wrap(`viewer:${config.auth!.login}`, 5 * MINUTE, () =>
-      validateToken(config.auth!.token, fetchImpl),
-    );
+    const checked = config.auth!.token;
+    let user: Awaited<ReturnType<typeof validateToken>>;
+    try {
+      user = await memory.wrap(`viewer:${config.auth!.login}`, 5 * MINUTE, () =>
+        validateToken(checked, fetchImpl),
+      );
+    } catch (error) {
+      if (!(error instanceof GitHubError && error.status === 401)) throw error;
+      // Refused: signed out, but only if that token is still the one kept. Answered late, after
+      // signing in again, the new sign-in stays.
+      if (config.auth?.token === checked) config.clearAuth();
+      return c.json({ error: error.message, status: 401 }, 401);
+    }
     return c.json({
       ...status,
       authenticated: true,
@@ -920,14 +934,37 @@ export function createApp(options: AppOptions = {}) {
     monitor.unwatch(c.req.param('login'));
     return c.json(monitor.view());
   });
-  app.post('/api/monitor/read', (c) => {
+  /**
+   * The notifications the list showed, by id, as sent with read and clear; none sent, all of them.
+   * Null when what was sent isn't a list of ids: nothing is changed then, rather than everything.
+   */
+  const shownIds = async (c: Context): Promise<string[] | undefined | null> => {
+    const text = (await c.req.text()).trim();
+    if (!text) return undefined;
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+    const ids = (body as { ids?: unknown }).ids;
+    if (ids === undefined) return undefined;
+    return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? (ids as string[]) : null;
+  };
+  const invalidIds = { error: 'Invalid notifications.', status: 400 };
+  app.post('/api/monitor/read', async (c) => {
+    const ids = await shownIds(c);
+    if (ids === null) return c.json(invalidIds, 400);
     const monitor = monitorOf();
-    monitor.markRead();
+    monitor.markRead(ids);
     return c.json(monitor.view());
   });
-  app.post('/api/monitor/clear', (c) => {
+  app.post('/api/monitor/clear', async (c) => {
+    const ids = await shownIds(c);
+    if (ids === null) return c.json(invalidIds, 400);
     const monitor = monitorOf();
-    monitor.clear();
+    monitor.clear(ids);
     return c.json(monitor.view());
   });
 

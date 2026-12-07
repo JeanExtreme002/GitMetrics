@@ -51,9 +51,12 @@ export async function validateToken(
     },
   });
   if (!response.ok) {
+    if (response.status === 401) throw new GitHubError(401, 'This token is invalid or has expired.');
+    // GitHub's own words, as for every other request: a used-up limit says so, and is told apart.
+    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
     throw new GitHubError(
-      response.status === 401 ? 401 : response.status,
-      response.status === 401 ? 'This token is invalid or has expired.' : response.statusText,
+      response.status,
+      typeof body?.message === 'string' && body.message ? body.message : response.statusText,
     );
   }
   const scopes = (response.headers.get('x-oauth-scopes') ?? '')

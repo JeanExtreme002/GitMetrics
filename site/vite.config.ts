@@ -5,8 +5,13 @@ import { defineConfig, type Plugin } from 'vite';
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-/** The version being released, so the page always names the one npm serves. */
-const VERSION = (JSON.parse(readFileSync(here('../package.json'), 'utf8')) as { version: string }).version;
+/**
+ * The version the page names: the one npm serves, which the deploy reads from npm (SITE_VERSION), as
+ * main can be bumped before it's released; the package's own, built anywhere else.
+ */
+const VERSION = /^\d+\.\d+\.\d+$/.test(process.env.SITE_VERSION ?? '')
+  ? process.env.SITE_VERSION!
+  : (JSON.parse(readFileSync(here('../package.json'), 'utf8')) as { version: string }).version;
 
 /**
  * Replaces <!-- include:name --> with site/partials/name.html, so every page shares one header and

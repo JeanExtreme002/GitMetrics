@@ -345,8 +345,9 @@ export function Account() {
   );
 
   if (query.isLoading) return <PageSkeleton />;
+  // What a failed check says only counts with nothing on the screen yet.
   const app =
-    query.error instanceof ApiError
+    !query.data && query.error instanceof ApiError
       ? (query.error.body?.app as { login: string; url: string } | undefined)
       : undefined;
   if (app) {
@@ -371,7 +372,7 @@ export function Account() {
       />
     );
   }
-  if (query.error instanceof ApiError && query.error.status === 404) {
+  if (!query.data && query.error instanceof ApiError && query.error.status === 404) {
     return (
       <EmptyState
         icon={<IconUsers size={28} />}
@@ -380,7 +381,7 @@ export function Account() {
       />
     );
   }
-  if (query.error || !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  if (!query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
 
   const account = query.data;
   const user = account.kind === 'user';

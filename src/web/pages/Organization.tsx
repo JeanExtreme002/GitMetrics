@@ -91,7 +91,7 @@ function useRefresh(login: string, page: string) {
 /** Loading, failing, or showing a page's data. */
 function Loaded<T>({ query, children }: { query: UseQueryResult<T>; children: (data: T) => ReactNode }) {
   if (query.isLoading) return <PageSkeleton />;
-  if (query.error || !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  if (!query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   return <>{children(query.data)}</>;
 }
 
@@ -218,7 +218,7 @@ export function AccountRepositories() {
   const data = account.data;
   // Until the account is known, its own list can't be asked for: wait rather than show another.
   if (account.isLoading) return <PageSkeleton />;
-  if (account.error || !data) return <ErrorState error={account.error} onRetry={() => account.refetch()} />;
+  if (!data) return <ErrorState error={account.error} onRetry={() => account.refetch()} />;
   // Keyed by account, so another one's list starts with its own filters, not this one's.
   return <Repositories key={data.login} owner={data.login} organization={data.kind === 'organization'} />;
 }

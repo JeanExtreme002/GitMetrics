@@ -156,6 +156,15 @@ describe('quality and security', () => {
     // Read-only everywhere: the alerts aren't asked for at all.
     expect(await getSecurity(all.gh, repos!)).toEqual({ active: 3, alerts: null });
   });
+
+  it("measures the repositories you can see when GitHub couldn't give some, as single sign-on does", async () => {
+    const wrap = (page: unknown) => ({ repositoryOwner: { repositories: page } });
+    const partial = paged([repo('a'), null, repo('c')], wrap);
+    expect((await readOrgRepos(partial.gh, 'acme'))?.map((r) => r.nameWithOwner)).toEqual([
+      'acme/a',
+      'acme/c',
+    ]);
+  });
 });
 
 describe('people and teams', () => {

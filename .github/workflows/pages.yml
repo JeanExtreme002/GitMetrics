@@ -31,6 +31,31 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The version npm serves, not main's: a bump merged before its release isn't out yet. Run by the
+      # release once it's published, it waits a little for npm to show it.
+      - name: Read the published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wanted=$(node -p "require('./package.json').version")
+          latest=$(npm view @gitmetrics/app dist-tags.latest 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            for _ in $(seq 1 12); do
+              [ "$latest" = "$wanted" ] && break
+              sleep 10
+              latest=$(npm view @gitmetrics/app dist-tags.latest 2>/dev/null || true)
+            done
+          fi
+          # npm out of reach: the latest release, which is what npm publishes. Never main's own version,
+          # which may not be released yet; with neither, the deploy stops rather than name it.
+          if [ -z "$latest" ]; then
+            latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName | ltrimstr("v")' 2>/dev/null || true)
+          fi
+          if ! echo "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Couldn't read the published version from npm or the latest release."
+            exit 1
+          fi
+          echo "SITE_VERSION=$latest" >> "$GITHUB_ENV"
       - run: npm run site:build
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

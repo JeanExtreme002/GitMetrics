@@ -964,6 +964,21 @@ describe('repository pages, end to end', () => {
     expect(commits.recent).toEqual([expect.objectContaining({ sha: 'c3', author: 'ana' })]);
   });
 
+  it('pull requests and issues: not found for a repository GitHub no longer shows', async () => {
+    const { send } = await signedIn({
+      '/graphql': () =>
+        json({
+          data: { repository: null },
+          errors: [
+            { type: 'NOT_FOUND', message: "Could not resolve to a Repository with the name 'octo/app'." },
+          ],
+        }),
+    });
+    for (const section of ['pulls', 'issues']) {
+      expect((await send(`/api/repos/octo/app/${section}`)).status, section).toBe(404);
+    }
+  });
+
   it('pull requests: counts, sizes and the exact monthly chart', async () => {
     const { page } = await signedIn();
     const pulls = await page<{
@@ -1004,6 +1019,25 @@ describe('repository pages, end to end', () => {
     expect(people.total).toBe(5);
     expect(people.contributors).toEqual([expect.objectContaining({ login: 'ana', commits: 7 })]);
     expect(people.historyPending).toBe(false);
+  });
+
+  it('files: an empty repository has none, rather than failing', async () => {
+    const { page } = await signedIn({
+      '/repos/octo/app/commits': () =>
+        new Response(JSON.stringify({ message: 'Git Repository is empty.' }), { status: 409 }),
+    });
+    const files = await page<{ commitsAnalyzed: number; files: unknown[] }>('files');
+    expect(files).toMatchObject({ commitsAnalyzed: 0, files: [] });
+  });
+
+  it('contributors: an empty repository has none, rather than failing', async () => {
+    const empty = () => new Response(null, { status: 204 });
+    const { page } = await signedIn({
+      '/repos/octo/app/stats/contributors': empty,
+      '/repos/octo/app/contributors': empty,
+    });
+    const people = await page<{ total: number | null; contributors: unknown[] }>('contributors');
+    expect(people.contributors).toEqual([]);
   });
 
   it('contributors: an answer GitHub is still computing is not cached', async () => {

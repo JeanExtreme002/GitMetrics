@@ -198,6 +198,8 @@ async function main() {
     if (build.status !== 0) throw new Error('The build failed.');
   }
 
+  // The browser first: if it can't start (Playwright's Chromium not installed), nothing is left running.
+  const browser = await chromium.launch();
   const home = mkdtempSync(path.join(tmpdir(), 'gitmetrics-screenshots-'));
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -209,7 +211,14 @@ async function main() {
       stdio: 'ignore',
     },
   );
-  const browser = await chromium.launch();
+  // Stopped with Ctrl+C: GitMetrics stopped and its data folder, with the copy of the token, deleted all the same.
+  const stop = () => {
+    server.kill();
+    rmSync(home, { recursive: true, force: true });
+    process.exit(130);
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
   try {
     await waitForServer(`${base}/api/auth/status`, server);
     step(`GitMetrics is running on ${base}, with a temporary data folder.`);
@@ -313,6 +322,8 @@ async function main() {
       'pages-grid.png',
     );
   } finally {
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
     await browser.close();
     server.kill();
     rmSync(home, { recursive: true, force: true });

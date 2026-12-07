@@ -121,7 +121,14 @@ function Reporters({ people, analyzed }: { people: PersonCount[]; analyzed: numb
   return (
     <div className="rank-list lines-between">
       {top.map((p, i) => (
-        <PersonAnchor key={p.login} login={p.login} underline="never" c="inherit" className="rank-row">
+        <PersonAnchor
+          key={`${p.bot ? 'app' : 'person'}:${p.login}`}
+          login={p.login}
+          bot={p.bot}
+          underline="never"
+          c="inherit"
+          className="rank-row"
+        >
           <Text size="xs" c="dimmed" className="tabular rank-pos">
             {String(i + 1).padStart(2, '0')}
           </Text>

@@ -187,7 +187,7 @@ function HotspotMap({ tree, scope }: { tree: FilesResponse['tree']; scope: strin
           .concat(block.name),
       );
     if (block.kind === 'file' && block.path) {
-      window.open(`https://github.com/${fullName}/blob/HEAD/${block.path}`, '_blank', 'noopener');
+      window.open(`https://github.com/${fullName}/blob/HEAD/${pathInUrl(block.path)}`, '_blank', 'noopener');
     }
   };
   const repoName = fullName.split('/')[1] ?? fullName;
@@ -275,7 +275,7 @@ function HotList({ rows, kind }: { rows: FileStat[]; kind: 'blob' | 'tree' }) {
           const href =
             r.path === '(root)'
               ? `https://github.com/${fullName}`
-              : `https://github.com/${fullName}/${kind}/HEAD/${r.path}`;
+              : `https://github.com/${fullName}/${kind}/HEAD/${pathInUrl(r.path)}`;
           return (
             <Anchor
               key={r.path}
@@ -402,6 +402,9 @@ function FileTypes({ types }: { types: FilesResponse['extensions'] }) {
     </Group>
   );
 }
+
+/** A file's path in a link: each part as it is, so a # or ? in a name (docs/C#/intro.md) stays in it. */
+const pathInUrl = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 export function Code() {
   const [commits, setCommits] = useState('100');
