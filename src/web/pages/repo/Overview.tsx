@@ -14,6 +14,7 @@ import {
   Text,
   Title,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
@@ -108,6 +109,34 @@ const HINTS: Record<string, string> = {
 function RepoCounter({ icon, value, label }: { icon: Icon; value: number; label: string }) {
   const text = (value === 1 ? label.replace(/s$/, '') : label).replace(/^./, (c) => c.toUpperCase());
   return <Counter icon={icon} value={compact(value)} label={text} hint={HINTS[label]} />;
+}
+
+/** Topics shown at first; the rest open from a quiet "+N" at the end of the row. */
+const TOPICS = 5;
+
+function Topics({ topics }: { topics: string[] }) {
+  const [all, setAll] = useState(false);
+  if (!topics.length) return null;
+  const hidden = topics.length - TOPICS;
+  return (
+    <Group gap={6} mt="md">
+      {(all ? topics : topics.slice(0, TOPICS)).map((t) => (
+        <Badge key={t} radius="xl" variant="default" tt="none" fw={500}>
+          {t}
+        </Badge>
+      ))}
+      {/* Once open, all of them stay: nothing to fold back. */}
+      {hidden > 0 && !all && (
+        <UnstyledButton
+          className="topics-more"
+          onClick={() => setAll(true)}
+          aria-label={`Show ${hidden} more topics`}
+        >
+          +{num(hidden)}
+        </UnstyledButton>
+      )}
+    </Group>
+  );
 }
 
 /** A quiet rounded label next to the title, like GitHub's Public / Private marker. */
@@ -502,15 +531,7 @@ export function Overview() {
               </Meta>
             )}
           </Group>
-          {repo.topics.length > 0 && (
-            <Group gap={6} mt="md">
-              {repo.topics.slice(0, 10).map((t) => (
-                <Badge key={t} radius="xl" variant="default" tt="none" fw={500}>
-                  {t}
-                </Badge>
-              ))}
-            </Group>
-          )}
+          <Topics topics={repo.topics} />
 
           <Grid gap={40} mt={36}>
             <Grid.Col span={{ base: 12, lg: 8 }}>

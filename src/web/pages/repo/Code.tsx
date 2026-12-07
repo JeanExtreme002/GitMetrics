@@ -1,17 +1,20 @@
 import { DonutChart, Treemap } from '@mantine/charts';
-import { Anchor, Box, Button, Grid, Group, Select, Text } from '@mantine/core';
-import {
-  IconChevronDown,
-  IconFile,
-  IconFlame,
-  IconFolder,
-  IconGitCommit,
-  IconPlusMinus,
-} from '@tabler/icons-react';
+import { Anchor, Box, Grid, Group, Select, Text } from '@mantine/core';
+import { IconFile, IconFlame, IconFolder, IconGitCommit, IconPlusMinus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Explain } from '../../components/repo';
 import type { FileStat, FilesResponse, TreeNode } from '../../../shared/types';
-import { Counter, Counters, NoData, PageHeader, QueryView, SectionHeader } from '../../components/ui';
+import {
+  Counter,
+  Counters,
+  NoData,
+  PageHeader,
+  QueryView,
+  SectionHeader,
+  ShowMore,
+  useShowMore,
+  ViewSwitch,
+} from '../../components/ui';
 import { compact, num, percent } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
 
@@ -199,12 +202,11 @@ function HotspotMap({ tree, scope }: { tree: FilesResponse['tree']; scope: strin
         title="Where changes happen"
         caption={
           <>
-            Folders and files sized by how many times they changed {scope}. Click a folder to look inside, or
-            a file to open it on GitHub
+            Sized by how many times each changed {scope}
             <Explain>
               A hotspot is code that changes again and again. It&apos;s often the heart of the project, but
               code that keeps changing can also be fragile or hard to get right: a good place for tests and
-              careful reviews.
+              careful reviews. Click a folder to look inside, or a file to open it on GitHub.
             </Explain>
           </>
         }
@@ -267,7 +269,8 @@ const PAGE = 10;
  */
 function HotList({ rows, kind }: { rows: FileStat[]; kind: 'blob' | 'tree' }) {
   const { fullName } = useRepoParams();
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(rows.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!rows.length) return <NoData>Nothing changed in these commits.</NoData>;
   const top = Math.max(1, rows[0]!.changes);
   const Icon = kind === 'blob' ? IconFile : IconFolder;
@@ -333,19 +336,7 @@ function HotList({ rows, kind }: { rows: FileStat[]; kind: 'blob' | 'tree' }) {
           );
         })}
       </div>
-      {rows.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, rows.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }
@@ -417,9 +408,12 @@ function FileTypes({ types }: { types: FilesResponse['extensions'] }) {
 /** A file's path in a link: each part as it is, so a # or ? in a name (docs/C#/intro.md) stays in it. */
 const pathInUrl = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
+type HotView = 'files' | 'folders';
+
 export function Code() {
   const [commits, setCommits] = useState('100');
   const query = useSection<FilesResponse>('files', { commits });
+  const [hot, setHot] = useState<HotView>('files');
 
   return (
     <>
@@ -452,21 +446,40 @@ export function Code() {
               <Grid gap={48} mt={44}>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
-                    title="Most changed files"
-                    caption={`How many commits touched each file ${scope}`}
+                    title={hot === 'files' ? 'Most changed files' : 'Most changed folders'}
+                    caption={
+                      hot === 'files' ? (
+                        `Commits that touched each file ${scope}`
+                      ) : (
+                        <>
+                          Commits that touched each folder {scope}
+                          <Explain>
+                            A folder counts once per commit, however many of its files changed.
+                          </Explain>
+                        </>
+                      )
+                    }
+                    right={
+                      <ViewSwitch
+                        label="List"
+                        value={hot}
+                        onChange={setHot}
+                        data={[
+                          { value: 'files', label: 'Files' },
+                          { value: 'folders', label: 'Folders' },
+                        ]}
+                      />
+                    }
                   />
-                  <HotList rows={data.files} kind="blob" />
+                  {hot === 'files' ? (
+                    <HotList key="files" rows={data.files} kind="blob" />
+                  ) : (
+                    <HotList key="folders" rows={data.folders} kind="tree" />
+                  )}
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
-                  <SectionHeader
-                    title="Most changed folders"
-                    caption="A folder counts once per commit, however many of its files changed"
-                  />
-                  <HotList rows={data.folders} kind="tree" />
-                  <Box mt={44}>
-                    <SectionHeader title="File types" caption={`File changes by extension ${scope}`} />
-                    <FileTypes types={data.extensions} />
-                  </Box>
+                  <SectionHeader title="File types" caption={`File changes by extension ${scope}`} />
+                  <FileTypes types={data.extensions} />
                 </Grid.Col>
               </Grid>
             </>

@@ -4,7 +4,6 @@ import { MarkGithubIcon } from '@primer/octicons-react';
 import {
   IconAlertTriangle,
   IconArrowUpRight,
-  IconChevronDown,
   IconCircleCheck,
   IconClockHour4,
   IconInfoCircle,
@@ -24,6 +23,8 @@ import {
   PageHeader,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
 } from '../../components/ui';
 import { compact, dayLabel, duration, num, percent, relative } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -232,7 +233,8 @@ function Failures({
   failures: ActionsResponse['recentFailures'];
   windowDays: number;
 }) {
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(failures.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!failures.length) return <NoData>No failures in the last {windowDays} days. Nice.</NoData>;
   return (
     <>
@@ -257,19 +259,7 @@ function Failures({
           </Anchor>
         ))}
       </div>
-      {failures.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, failures.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }

@@ -8,6 +8,8 @@ import {
   Group,
   Loader,
   Paper,
+  Popover,
+  SegmentedControl,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -20,7 +22,10 @@ import {
 } from '@mantine/core';
 import {
   IconAlertTriangle,
+  IconChevronDown,
+  IconChevronUp,
   IconCloudOff,
+  IconDots,
   IconHourglassHigh,
   IconInfoCircle,
   IconLinkOff,
@@ -31,11 +36,12 @@ import {
   IconRefresh,
   type Icon,
 } from '@tabler/icons-react';
-import { useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { LOGIN } from '../lib/accounts';
 import { ApiError } from '../lib/api';
+import { num } from '../lib/format';
 
 /** Brand red of the logo; the same in light and dark mode. */
 export const LOGO_RED = '#E5383B';
@@ -88,6 +94,12 @@ export function Logo({ size = 32 }: { size?: number }) {
 const HINT_EVENTS = { hover: true, focus: true, touch: true } as const;
 
 /**
+ * Where a Counter sits: in the header's row, as usual, or as a line in the menu of the numbers
+ * that didn't make the row (see `Counters`' `more`).
+ */
+const CounterInMenu = createContext(false);
+
+/**
  * A quiet number for page headers: icon and value, label underneath. With a hint, the label is
  * underlined with dots, the usual sign that hovering it, focusing it or tapping it says more.
  */
@@ -102,6 +114,28 @@ export function Counter({
   label: string;
   hint?: string;
 }) {
+  const inMenu = useContext(CounterInMenu);
+  if (inMenu) {
+    // In the menu there's room for the explanation itself, under its label, instead of a tooltip.
+    return (
+      <div className="counter-line">
+        <Icon size={15} stroke={1.7} className="counter-icon" />
+        <Box miw={0}>
+          <Text size="sm" lh={1.35}>
+            {label}
+          </Text>
+          {hint && (
+            <Text size="xs" c="dimmed" lh={1.4} mt={2}>
+              {hint}
+            </Text>
+          )}
+        </Box>
+        <Text size="sm" fw={600} className="tabular counter-value">
+          {value}
+        </Text>
+      </div>
+    );
+  }
   return (
     <Tooltip label={hint ?? label} disabled={!hint} events={HINT_EVENTS}>
       <Box
@@ -112,7 +146,7 @@ export function Counter({
         style={{ flex: 'none', whiteSpace: 'nowrap' }}
       >
         <Group gap={6} wrap="nowrap" justify="center">
-          <Icon size={16} stroke={1.7} className="counter-icon" />
+          <Icon size={15} stroke={1.7} className="counter-icon" />
           <Text fw={600} fz={18} lh={1.15} className="tabular counter-value">
             {value}
           </Text>
@@ -197,7 +231,10 @@ export function RefreshButton({ onRefresh, refreshing }: { onRefresh: () => unkn
   );
 }
 
-/** Title, caption and optional controls for a block that sits directly on the page, without a card. */
+/**
+ * Title, caption and optional controls for a block that sits directly on the page, without a card.
+ * The caption is optional and stays a step back: leave it out when it would only repeat the title.
+ */
 export function SectionHeader({
   title,
   caption,
@@ -235,15 +272,225 @@ export function SectionHeader({
 }
 
 /**
+ * A block of a page: its SectionHeader and what it shows. Sections in a row keep one rhythm, the
+ * same room between each pair on every page (less on phones), without each page picking a margin.
+ * A page can still lay sections out itself; this only saves it the spacing.
+ */
+export function Section({
+  title,
+  caption,
+  hint,
+  right,
+  children,
+  className,
+}: {
+  title?: string;
+  caption?: ReactNode;
+  hint?: string;
+  right?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={className ? `page-section ${className}` : 'page-section'}>
+      {title && <SectionHeader title={title} caption={caption} hint={hint} right={right} />}
+      {children}
+    </section>
+  );
+}
+
+/**
  * The counters of a page header. Beside the title they sit on one line; under the description,
  * on narrow screens, they wrap onto more lines instead of running off the screen. On a phone four
  * or more line up two by two, as the home page's do, rather than leaving one alone on a line.
+ *
+ * Keep the row to the three or four numbers that matter; pass the others as `more`, and they open
+ * from a quiet "More numbers" button at the end of the row, one per line with their hints spelled out.
  */
-export function Counters({ children }: { children: ReactNode }) {
+export function Counters({ children, more }: { children: ReactNode; more?: ReactNode }) {
   return (
     <Group gap="xl" wrap="wrap" className="counters">
       {children}
+      {more && <MoreCounters>{more}</MoreCounters>}
     </Group>
+  );
+}
+
+function MoreCounters({ children }: { children: ReactNode }) {
+  return (
+    <Popover position="bottom-end" width={280} shadow="md" withArrow>
+      <Popover.Target>
+        <Tooltip label="More numbers">
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size={32}
+            aria-label="More numbers"
+            className="counters-more"
+          >
+            <IconDots size={18} stroke={1.7} />
+          </ActionIcon>
+        </Tooltip>
+      </Popover.Target>
+      <Popover.Dropdown p={6}>
+        <CounterInMenu.Provider value={true}>
+          <div className="counter-menu">{children}</div>
+        </CounterInMenu.Provider>
+      </Popover.Dropdown>
+    </Popover>
+  );
+}
+
+/**
+ * How many rows of a long list to show: a few at first, `step` more with each "Show more", and
+ * back to the first few with "Show fewer". Pair it with `ShowMore` under the list:
+ *
+ *   const more = useShowMore(rows.length, 5);
+ *   rows.slice(0, more.shown).map(...)
+ *   <ShowMore {...more} />
+ */
+export function useShowMore(total: number, first: number, step = 10) {
+  // The rows asked for beyond the first: kept apart, so a `first` that changes (wider screen, more
+  // rows) applies at once, and only a "Show more" makes something for "Show fewer" to undo.
+  const [extra, setExtra] = useState(0);
+  const limit = first + extra;
+  return {
+    shown: Math.min(limit, total),
+    total,
+    onMore: () => setExtra((e) => e + step),
+    onFewer: () => setExtra(0),
+    /** Whether "Show more" was used, so "Show fewer" has something to undo. */
+    expanded: extra > 0 && total > first,
+    /** How many the next "Show more" adds. */
+    next: Math.min(step, Math.max(0, total - limit)),
+  };
+}
+
+/**
+ * The quiet, centered "Show more" under a list cut short, and "Show fewer" beside it once the list
+ * has grown. It shows nothing when the whole list is there from the start.
+ */
+export function ShowMore({
+  shown,
+  total,
+  onMore,
+  onFewer,
+  expanded = false,
+  next,
+  noun,
+}: {
+  shown: number;
+  total: number;
+  onMore: () => void;
+  /** Offers "Show fewer" while `expanded`. */
+  onFewer?: () => void;
+  /** Whether more than the first rows show. */
+  expanded?: boolean;
+  /** How many the next click adds; without it, the button says how many are left. */
+  next?: number;
+  /** What the rows are, to say "Show 10 more commits"; plural, lowercase. */
+  noun?: string;
+}) {
+  const left = total - shown;
+  const fewer = expanded && onFewer !== undefined;
+  if (left <= 0 && !fewer) return null;
+  return (
+    <Group justify="center" gap={4} mt="sm" className="show-more">
+      {left > 0 && (
+        <Button
+          variant="subtle"
+          color="gray"
+          size="compact-sm"
+          rightSection={<IconChevronDown size={14} />}
+          onClick={onMore}
+        >
+          {next === undefined
+            ? `Show more (${num(left)} left)`
+            : `Show ${num(Math.min(next, left))} more${noun ? ` ${noun}` : ''}`}
+        </Button>
+      )}
+      {fewer && (
+        <Button
+          variant="subtle"
+          color="gray"
+          size="compact-sm"
+          rightSection={<IconChevronUp size={14} />}
+          onClick={onFewer}
+        >
+          Show fewer
+        </Button>
+      )}
+    </Group>
+  );
+}
+
+/**
+ * A compact switch for showing one of a few sibling views at a time (a chart by stars or by
+ * commits, say) instead of stacking them all. Typed by its values, so `onChange` gets one of them.
+ */
+export function ViewSwitch<T extends string>({
+  value,
+  onChange,
+  data,
+  label,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  data: readonly { label: ReactNode; value: T }[];
+  /** What the switch picks, for screen readers ("Chart", "Period"). */
+  label?: string;
+}) {
+  return (
+    <SegmentedControl
+      size="xs"
+      radius="md"
+      className="view-switch"
+      aria-label={label}
+      value={value}
+      data={data.map((d) => ({ label: d.label, value: d.value }))}
+      onChange={(picked) => {
+        const option = data.find((d) => d.value === picked);
+        if (option) onChange(option.value);
+      }}
+    />
+  );
+}
+
+/**
+ * Detail that most people don't need every time, one quiet click away: a "Show details" line that
+ * opens what's inside, and closes it again. The content isn't drawn until it opens.
+ */
+export function Disclosure({
+  label = 'Show details',
+  openLabel = 'Hide details',
+  defaultOpen = false,
+  children,
+}: {
+  label?: string;
+  openLabel?: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
+  return (
+    <div className="disclosure">
+      <Button
+        variant="subtle"
+        color="gray"
+        size="compact-sm"
+        aria-expanded={open}
+        aria-controls={id}
+        rightSection={open ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
+        onClick={() => setOpen((o) => !o)}
+        className="disclosure-toggle"
+      >
+        {open ? openLabel : label}
+      </Button>
+      <div id={id} hidden={!open}>
+        {open && children}
+      </div>
+    </div>
   );
 }
 

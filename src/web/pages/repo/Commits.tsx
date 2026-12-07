@@ -1,20 +1,22 @@
 import { BarChart, Heatmap } from '@mantine/charts';
 import { Anchor, Avatar, Box, Button, Grid, Group, ScrollArea, SegmentedControl, Text } from '@mantine/core';
-import {
-  IconArrowUpRight,
-  IconCalendarWeek,
-  IconChevronDown,
-  IconClock,
-  IconFlame,
-  IconGitCommit,
-} from '@tabler/icons-react';
+import { IconArrowUpRight, IconCalendarWeek, IconClock, IconFlame, IconGitCommit } from '@tabler/icons-react';
 import { useElementSize } from '@mantine/hooks';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CommitsResponse } from '../../../shared/types';
 import { PunchCard } from '../../components/punch';
 import { Explain } from '../../components/repo';
-import { Counter, Counters, NoData, PageHeader, QueryView, SectionHeader } from '../../components/ui';
+import {
+  Counter,
+  Counters,
+  NoData,
+  PageHeader,
+  QueryView,
+  SectionHeader,
+  ShowMore,
+  useShowMore,
+} from '../../components/ui';
 import { axisNumber, dayLabel, hourLabel, num, relative, timeTick } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
 import { cutoff, rangeOptions, type RangeValue } from '../../lib/ranges';
@@ -108,7 +110,8 @@ const FIRST = 6;
 const PAGE = 10;
 
 function LatestCommits({ commits }: { commits: CommitsResponse['recent'] }) {
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(commits.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!commits.length) return <NoData>No commits yet.</NoData>;
   return (
     <>
@@ -138,19 +141,7 @@ function LatestCommits({ commits }: { commits: CommitsResponse['recent'] }) {
           </Anchor>
         ))}
       </div>
-      {commits.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, commits.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { DonutChart } from '@mantine/charts';
-import { Avatar, Badge, Box, Button, Grid, Group, SegmentedControl, Text } from '@mantine/core';
+import { Avatar, Badge, Box, Button, Grid, Group, Text } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { Link } from 'react-router';
 import {
@@ -24,6 +25,9 @@ import {
   PersonAnchor,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
+  ViewSwitch,
 } from '../../components/ui';
 import { hours, num, percent, relative, sampleScope } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -192,47 +196,62 @@ function Authors({ people, analyzed }: { people: PersonCount[]; analyzed: number
 /** Pull requests as hairline rows: author, title with number and age, and lines changed. */
 function PullList({ pulls, empty, merged }: { pulls: PullItem[]; empty: string; merged?: boolean }) {
   const { fullName } = useRepoParams();
+  // More at first where there's room for them: a phone starts shorter.
+  const wide = useMediaQuery('(min-width: 48em)', true, { getInitialValueInEffect: false });
+  const more = useShowMore(pulls.length, wide ? 10 : 6);
+  const shown = pulls.slice(0, more.shown);
   if (!pulls.length) return <NoData>{empty}</NoData>;
   return (
-    <div className="rank-list lines-between">
-      {pulls.map((p) => (
-        <Link key={p.number} to={`/r/${fullName}/pull/${p.number}`} className="pull-row">
-          <Avatar src={p.avatarUrl} size={22} radius="xl" />
-          <Box miw={0}>
-            <Group gap={6} wrap="nowrap">
-              <Text size="sm" fw={500} truncate>
-                {p.title}
+    <>
+      <div className="rank-list lines-between">
+        {shown.map((p) => (
+          <Link key={p.number} to={`/r/${fullName}/pull/${p.number}`} className="pull-row">
+            <Avatar src={p.avatarUrl} size={22} radius="xl" />
+            <Box miw={0}>
+              <Group gap={6} wrap="nowrap">
+                <Text size="sm" fw={500} truncate>
+                  {p.title}
+                </Text>
+                {p.draft && (
+                  <Badge size="xs" variant="default" tt="none" style={{ flex: 'none' }}>
+                    Draft
+                  </Badge>
+                )}
+              </Group>
+              <Text size="xs" c="dimmed" truncate>
+                #{p.number} by {p.author} ·{' '}
+                {merged ? `merged ${relative(p.mergedAt)}` : `opened ${relative(p.createdAt)}`}
               </Text>
-              {p.draft && (
-                <Badge size="xs" variant="default" tt="none" style={{ flex: 'none' }}>
-                  Draft
-                </Badge>
-              )}
+            </Box>
+            <Group gap={6} wrap="nowrap" className="tabular">
+              <Text size="xs" c="green">
+                +{num(p.additions)}
+              </Text>
+              <Text size="xs" c="red">
+                −{num(p.deletions)}
+              </Text>
             </Group>
-            <Text size="xs" c="dimmed" truncate>
-              #{p.number} by {p.author} ·{' '}
-              {merged ? `merged ${relative(p.mergedAt)}` : `opened ${relative(p.createdAt)}`}
-            </Text>
-          </Box>
-          <Group gap={6} wrap="nowrap" className="tabular">
-            <Text size="xs" c="green">
-              +{num(p.additions)}
-            </Text>
-            <Text size="xs" c="red">
-              −{num(p.deletions)}
-            </Text>
-          </Group>
-        </Link>
-      ))}
-    </div>
+          </Link>
+        ))}
+      </div>
+      <ShowMore {...more} />
+    </>
   );
 }
+
+type PullListView = 'newest' | 'oldest' | 'merged';
+
+const LIST_TITLES: Record<PullListView, string> = {
+  newest: 'Opened most recently',
+  oldest: 'Waiting the longest',
+  merged: 'Recently merged',
+};
 
 export function Pulls() {
   const query = useSection<PullsResponse>('pulls');
   const { fullName } = useRepoParams();
-  // The open pull requests opened most recently, or the ones waiting the longest.
-  const [openOrder, setOpenOrder] = useState<'newest' | 'oldest'>('newest');
+  // The open pull requests opened most recently, the ones waiting the longest, or the latest merged.
+  const [list, setList] = useState<PullListView>('newest');
   const hasData =
     query.data && query.data.counts.open + query.data.counts.merged + query.data.counts.closed > 0;
 
@@ -318,28 +337,37 @@ export function Pulls() {
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
-                    title={openOrder === 'oldest' ? 'Waiting the longest' : 'Opened most recently'}
-                    caption={`Open pull requests still waiting for a review or decision, ${openOrder} first${limited ? `, among the latest ${num(data.sampleSize)}` : ''}. Open one for its timeline, checks and who could review it`}
+                    title={LIST_TITLES[list]}
+                    caption={
+                      list === 'merged'
+                        ? 'The latest to land'
+                        : `Still waiting for a review or decision${limited ? `, among the latest ${num(data.sampleSize)}` : ''}`
+                    }
                     right={
-                      <SegmentedControl
-                        size="xs"
-                        value={openOrder}
-                        onChange={(v) => setOpenOrder(v as 'newest' | 'oldest')}
+                      <ViewSwitch
+                        label="List"
+                        value={list}
+                        onChange={setList}
                         data={[
                           { value: 'newest', label: 'Newest' },
                           { value: 'oldest', label: 'Oldest' },
+                          { value: 'merged', label: 'Merged' },
                         ]}
                       />
                     }
                   />
                   <PullList
-                    pulls={openOrder === 'oldest' ? data.openOldest : data.openNewest}
-                    empty="No open pull requests. Nice."
+                    key={list}
+                    pulls={
+                      list === 'merged'
+                        ? data.recentMerged
+                        : list === 'oldest'
+                          ? data.openOldest
+                          : data.openNewest
+                    }
+                    empty={list === 'merged' ? 'Nothing merged yet.' : 'No open pull requests. Nice.'}
+                    merged={list === 'merged'}
                   />
-                  <Box mt={44}>
-                    <SectionHeader title="Recently merged" caption="The latest pull requests to land" />
-                    <PullList pulls={data.recentMerged} empty="Nothing merged yet." merged />
-                  </Box>
                 </Grid.Col>
               </Grid>
 

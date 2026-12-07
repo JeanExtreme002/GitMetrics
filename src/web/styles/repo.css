@@ -167,3 +167,19 @@
     display: none;
   }
 }
+
+/* Overview: the "+N" after the first topics, as quiet as the topics themselves. */
+.topics-more {
+  padding: 0 8px;
+  border-radius: 99px;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  line-height: 20px;
+  transition: color 120ms ease;
+}
+
+.topics-more:hover,
+.topics-more:focus-visible {
+  color: var(--mantine-color-text);
+}

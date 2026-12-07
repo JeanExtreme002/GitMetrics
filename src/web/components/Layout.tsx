@@ -1249,10 +1249,7 @@ export function Layout() {
   // filtered to the user, under GitHub's spelling of the login once known.
   const repoOwner = useAccount(repoMatch?.params.owner ?? '');
   const ownerLogin = repoOwner.data?.login ?? repoMatch?.params.owner ?? '';
-  const ownerRepositories =
-    repoOwner.data?.kind === 'organization'
-      ? `/a/${ownerLogin}/repositories`
-      : `/repositories?owner=${encodeURIComponent(ownerLogin)}`;
+  const ownedByOrganization = repoOwner.data?.kind === 'organization';
   const location = useLocation();
 
   // The search scoped to the repository or account being looked at, until its chip is cleared;
@@ -1350,9 +1347,10 @@ export function Layout() {
           <Box p="sm" pr={14}>
             {repoMatch ? (
               <>
+                {/* Back to its owner: a person's page, named; an organization's list of repositories. */}
                 <NavItemLink
-                  to={ownerRepositories}
-                  label="All repositories"
+                  to={ownedByOrganization ? `/a/${ownerLogin}/repositories` : `/a/${ownerLogin}`}
+                  label={ownedByOrganization ? 'All repositories' : ownerLogin}
                   icon={icon(IconArrowLeft)}
                   onClick={close}
                 />

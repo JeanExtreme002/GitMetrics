@@ -29,7 +29,6 @@ import {
   IconCalendarTime,
   IconCheck,
   IconChevronDown,
-  IconClockHour4,
   IconEye,
   IconFileText,
   IconGitMerge,
@@ -40,7 +39,6 @@ import {
   IconRadar,
   IconTarget,
   IconThumbUp,
-  IconUser,
   IconUserCheck,
   IconUsers,
   IconWorld,
@@ -55,7 +53,7 @@ import { MonitorButton } from '../components/monitor';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { PunchCard } from '../components/punch';
 import { ReportModal } from '../components/report';
-import { EmptyState, ErrorState, PRIMARY_ACTION, PageHeader } from '../components/ui';
+import { EmptyState, ErrorState, PRIMARY_ACTION, PageHeader, ShowMore, useShowMore } from '../components/ui';
 import { LOGIN, parseAccountQuery } from '../lib/accounts';
 import { ApiError, api } from '../lib/api';
 import { dayLabel, hourLabel, hours, num, percent, relative } from '../lib/format';
@@ -112,9 +110,11 @@ const SIZES: Record<string, { label: string; color: string }> = {
   XL: { label: 'XL · 1,000+ lines', color: 'var(--mantine-color-grape-6)' },
 };
 const FULL_DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
-const FIRST = 6;
+const FIRST = 5;
 const PAGE = 10;
 const RECENT = 8;
+/** Pull requests shown at first, and added by each "Show more". */
+const PULLS_FIRST = 10;
 /** Repositories shown at first: as many as keep the column beside the review donut. */
 const REPOS_FIRST = 4;
 
@@ -587,15 +587,13 @@ function RecentLooks({
 
 // Pieces of the results ---------------------------------------------------------------------------
 
-/** One of the numbers across the top: large, with what it counts and a note under it. */
+/** One of the numbers across the top: what it counts, large, and a quiet note under it. */
 function Stat({
-  icon: StatIcon,
   label,
   value,
   note,
   hint,
 }: {
-  icon: Icon;
   label: string;
   value: ReactNode;
   note?: ReactNode;
@@ -603,40 +601,23 @@ function Stat({
   hint: string;
 }) {
   return (
-    <Box className="quality-stat">
+    <Box miw={0}>
       <Tooltip label={hint} multiline w={260} position="top-start" openDelay={150}>
-        <Group
-          gap={6}
-          wrap="nowrap"
-          c="dimmed"
-          className="people-hint"
-          tabIndex={0}
-          aria-label={`${label}: ${hint}`}
-        >
-          <StatIcon size={15} stroke={1.7} style={{ flex: 'none' }} />
-          <Text size="sm" c="dimmed" truncate>
+        <Box className="people-hint" tabIndex={0} aria-label={`${label}: ${hint}`}>
+          <Text size="xs" c="dimmed" truncate>
             {label}
           </Text>
-        </Group>
+        </Box>
       </Tooltip>
-      <Text fw={650} lh={1.1} mt={8} className="tabular alert-value">
+      <Text fw={650} fz={26} lh={1.15} mt={4} className="tabular">
         {value}
       </Text>
       {note && (
-        <Text size="xs" c="dimmed" mt={6}>
+        <Text size="xs" c="dimmed" mt={4} truncate>
           {note}
         </Text>
       )}
     </Box>
-  );
-}
-
-function ShowMore({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
-  if (shown >= total) return null;
-  return (
-    <Button variant="subtle" color="gray" size="xs" mt="xs" onClick={onMore}>
-      Show more ({num(total - shown)} left)
-    </Button>
   );
 }
 
@@ -761,15 +742,18 @@ function insights(data: ActivityResponse, when: ReturnType<typeof useWhen>): Ins
 function AtAGlance({ items }: { items: Insight[] }) {
   if (!items.length) return null;
   return (
-    <Box mt={44} id="radar-glance" className="people-anchor">
-      <SectionTitle title="At a glance" caption="What stands out in this period, in plain words" />
+    <Box>
+      <SectionTitle title="At a glance" />
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing={40} verticalSpacing={0}>
         {items.map(({ icon: ItemIcon, text }, i) => (
-          <Group key={i} gap={12} wrap="nowrap" align="flex-start" py={9} className="radar-insight">
-            <span className="radar-insight-icon">
-              <ItemIcon size={16} stroke={1.8} />
-            </span>
-            <Text size="sm" c="dimmed" lh={1.5}>
+          <Group key={i} gap={10} wrap="nowrap" align="flex-start" py={8}>
+            <ItemIcon
+              size={16}
+              stroke={1.7}
+              color="var(--mantine-color-dimmed)"
+              style={{ flex: 'none', marginTop: 3 }}
+            />
+            <Text size="sm" c="dimmed" lh={1.55}>
               {text}
             </Text>
           </Group>
@@ -789,17 +773,14 @@ function Repositories({
   selected: string | null;
   onSelect: (repo: string | null) => void;
 }) {
-  const [limit, setLimit] = useState(REPOS_FIRST);
+  const more = useShowMore(repos.length, REPOS_FIRST, PAGE);
   if (!repos.length) return null;
   const max = Math.max(1, ...repos.map((r) => r.opened + r.reviews));
   return (
     <>
-      <SectionTitle
-        title="Where they work"
-        caption="The repositories with the most of their work: pick one to see its pull requests below"
-      />
+      <SectionTitle title="Where they work" caption="Pick one to see its pull requests" />
       <Stack gap={2}>
-        {repos.slice(0, limit).map((r) => {
+        {repos.slice(0, more.shown).map((r) => {
           const [owner, name] = r.name.split('/') as [string, string];
           const active = selected === r.name;
           return (
@@ -844,7 +825,7 @@ function Repositories({
           );
         })}
       </Stack>
-      <ShowMore shown={limit} total={repos.length} onMore={() => setLimit((l) => l + PAGE)} />
+      <ShowMore {...more} noun="repositories" />
     </>
   );
 }
@@ -865,7 +846,7 @@ function People({
   where: string;
   empty: string;
 }) {
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(people.length, FIRST, PAGE);
   const max = Math.max(1, ...people.map((p) => p.count));
   return (
     <>
@@ -876,7 +857,7 @@ function People({
         </Text>
       ) : (
         <Stack gap={2}>
-          {people.slice(0, limit).map((p) => (
+          {people.slice(0, more.shown).map((p) => (
             <Anchor
               key={p.login}
               component={Link}
@@ -907,7 +888,7 @@ function People({
           ))}
         </Stack>
       )}
-      <ShowMore shown={limit} total={people.length} onMore={() => setLimit((l) => l + PAGE)} />
+      <ShowMore {...more} noun="people" />
     </>
   );
 }
@@ -975,6 +956,21 @@ function PullRow({ pull, what }: { pull: ActivityPull; what: 'opened' | 'reviewe
   );
 }
 
+/** A list of their pull requests: the first rows, the rest a click away. */
+function PullList({ pulls, what }: { pulls: ActivityPull[]; what: 'opened' | 'reviewed' | 'commented' }) {
+  const more = useShowMore(pulls.length, PULLS_FIRST, PULLS_FIRST);
+  return (
+    <>
+      <div className="rank-list lines-between">
+        {pulls.slice(0, more.shown).map((p) => (
+          <PullRow key={`${p.repo}#${p.number}`} pull={p} what={what} />
+        ))}
+      </div>
+      <ShowMore {...more} noun="pull requests" />
+    </>
+  );
+}
+
 /** Their pull requests: opened, reviewed, or commented on (read when opened), in one repo if picked. */
 function Pulls({
   data,
@@ -990,8 +986,6 @@ function Pulls({
   onClearRepo: () => void;
 }) {
   const [list, setList] = useState<'opened' | 'reviewed' | 'commented'>('opened');
-  const [limit, setLimit] = useState(10);
-  useEffect(() => setLimit(10), [repo]);
   const commented = useActivityCommented(data.user.login, where, range, list === 'commented');
   const only = (pulls: ActivityPull[]) => (repo ? pulls.filter((p) => p.repo === repo) : pulls);
   const opened = only(data.pulls.opened);
@@ -1006,15 +1000,14 @@ function Pulls({
         : 'By others, with their comments, active in the period: GitHub says who commented, not when';
   return (
     <Box>
-      <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm" mb="sm">
-        <SectionTitle title="Pull requests" caption={caption} />
+      <Group justify="space-between" align="center" wrap="wrap" gap="sm" mb="md">
+        <Text size="sm" c="dimmed">
+          {caption}
+        </Text>
         <SegmentedControl
           size="xs"
           value={list}
-          onChange={(v) => {
-            setList(v as typeof list);
-            setLimit(10);
-          }}
+          onChange={(v) => setList(v as typeof list)}
           data={[
             { value: 'opened', label: `Opened (${num(opened.length)})` },
             { value: 'reviewed', label: `Reviewed (${num(reviewed.length)})` },
@@ -1056,24 +1049,8 @@ function Pulls({
         </Text>
       ) : (
         <>
-          <div className="rank-list lines-between">
-            {pulls.slice(0, limit).map((p) => (
-              <PullRow key={`${p.repo}#${p.number}`} pull={p} what={list} />
-            ))}
-          </div>
-          {pulls.length > limit && (
-            <Group justify="center" mt="sm">
-              <Button
-                variant="subtle"
-                color="gray"
-                size="compact-sm"
-                rightSection={<IconChevronDown size={14} />}
-                onClick={() => setLimit((l) => l + 20)}
-              >
-                Show {num(Math.min(20, pulls.length - limit))} more
-              </Button>
-            </Group>
-          )}
+          {/* Keyed by the list, so another one starts from its first rows. */}
+          <PullList key={`${list}:${repo ?? ''}`} pulls={pulls} what={list} />
           {list === 'commented' && commented.data && !commented.data.complete && (
             <Text size="xs" c="dimmed" mt="xs">
               There were more than could be read: these are the ones found.
@@ -1085,151 +1062,149 @@ function Pulls({
   );
 }
 
-/** What can be done with the person looked at: their report, being told what they do, and their page. */
+/** What can be done with the person looked at: their report, and being told what they do. */
 function WhoActions({ data, onReport }: { data: ActivityResponse; onReport: () => void }) {
-  const login = data.user.login;
   return (
     <>
       {/* What they did, as a Markdown file. */}
       <Button {...PRIMARY_ACTION} leftSection={<IconFileText size={16} stroke={1.7} />} onClick={onReport}>
         Generate report
       </Button>
-      <MonitorButton person={{ login, avatarUrl: data.user.avatarUrl, scope: data.scope }} />
-      <Button
-        component={Link}
-        to={`/a/${login}`}
-        variant="default"
-        leftSection={<IconUser size={16} stroke={1.7} />}
-      >
-        View profile
-      </Button>
+      <MonitorButton person={{ login: data.user.login, avatarUrl: data.user.avatarUrl, scope: data.scope }} />
     </>
   );
 }
 
-/** Who was looked at, where and over what, with their page and GitHub a click away. */
+/**
+ * Who was looked at, where and over what, in one quiet line under their name. The name and login
+ * lead to their page here; GitHub is the small mark beside them.
+ */
 function Who({ data, onReport }: { data: ActivityResponse; onReport: () => void }) {
+  const login = data.user.login;
   return (
-    <Group justify="space-between" wrap="wrap" gap="md" mb={28}>
-      <Group gap="md" wrap="nowrap" miw={0}>
-        <Avatar src={data.user.avatarUrl} size={56} radius="xl" />
+    <Group justify="space-between" wrap="wrap" gap="md" mb={32}>
+      <Group gap="md" wrap="nowrap" miw={0} style={{ flex: '1 1 320px' }}>
+        <Avatar src={data.user.avatarUrl} size={52} radius="xl" />
         <Box miw={0}>
-          <Text fw={650} fz={20} lh={1.2} truncate>
-            {data.user.name ?? data.user.login}
-          </Text>
-          <Group gap={6} wrap="nowrap" mt={4} miw={0}>
-            {/* Cut short rather than run under the buttons beside it. */}
-            <Anchor component={Link} to={`/a/${data.user.login}`} size="sm" c="dimmed" truncate miw={0}>
-              @{data.user.login}
+          <Group gap={6} wrap="nowrap" miw={0}>
+            <Anchor
+              component={Link}
+              to={`/a/${login}`}
+              c="inherit"
+              fw={650}
+              fz={20}
+              lh={1.25}
+              truncate
+              miw={0}
+              title="View profile"
+            >
+              {data.user.name ?? login}
             </Anchor>
             <Tooltip label="Open on GitHub">
               <ActionIcon
                 component="a"
-                href={`https://github.com/${data.user.login}`}
+                href={`https://github.com/${login}`}
                 target="_blank"
                 rel="noreferrer"
                 variant="subtle"
                 color="gray"
                 size="sm"
                 aria-label="Open on GitHub"
+                style={{ alignSelf: 'center', flex: 'none' }}
               >
                 <MarkGithubIcon size={14} />
               </ActionIcon>
             </Tooltip>
           </Group>
+          {/* Where and over what: the fields above say it too, but not the days themselves. */}
+          {/* Dots between the facts come from the stylesheet, so none is left hanging at a line's end. */}
+          <Group gap={0} wrap="wrap" mt={2} className="radar-who-facts">
+            {data.user.name && (
+              <Anchor component={Link} to={`/a/${login}`} size="sm" c="dimmed" truncate maw="100%">
+                @{login}
+              </Anchor>
+            )}
+            {data.scope.kind === 'all' ? (
+              <Text size="sm" c="dimmed">
+                All of GitHub
+              </Text>
+            ) : (
+              <Anchor
+                component={Link}
+                to={data.scope.kind === 'repo' ? `/r/${data.scope.name}` : `/a/${data.scope.name}`}
+                size="sm"
+                c="dimmed"
+                truncate
+                maw="100%"
+              >
+                {data.scope.name}
+              </Anchor>
+            )}
+            <Text size="sm" c="dimmed" className="tabular" style={{ whiteSpace: 'nowrap' }}>
+              {span(data.from, data.to)}
+            </Text>
+          </Group>
         </Box>
-        {/* Beside who they are, where there's room. */}
-        <Group gap="xs" wrap="nowrap" ml="md" visibleFrom="md" style={{ flex: 'none' }}>
-          <WhoActions data={data} onReport={onReport} />
-        </Group>
       </Group>
-      {/* Where and over what, as two quiet facts, like the numbers below them. */}
-      <Group gap="lg" wrap="wrap" align="center">
-        <Group gap={0} wrap="nowrap" className="radar-facts">
-          <Box className="radar-fact">
-            <Text size="xs" c="dimmed">
-              Where
-            </Text>
-            <Group gap={7} wrap="nowrap" mt={4} miw={0}>
-              {data.scope.kind === 'all' ? (
-                <IconWorld
-                  size={16}
-                  stroke={1.6}
-                  color="var(--mantine-color-dimmed)"
-                  style={{ flex: 'none' }}
-                />
-              ) : (
-                <Avatar
-                  src={`https://github.com/${data.scope.name.split('/')[0]}.png?size=40`}
-                  size={18}
-                  radius="sm"
-                />
-              )}
-              {data.scope.kind === 'all' ? (
-                <Text size="sm" fw={500}>
-                  All of GitHub
-                </Text>
-              ) : (
-                <Anchor
-                  component={Link}
-                  to={data.scope.kind === 'repo' ? `/r/${data.scope.name}` : `/a/${data.scope.name}`}
-                  size="sm"
-                  fw={500}
-                  c="inherit"
-                  truncate
-                >
-                  {data.scope.name}
-                </Anchor>
-              )}
-            </Group>
-          </Box>
-          <Box className="radar-fact">
-            <Text size="xs" c="dimmed">
-              Period
-            </Text>
-            <Group gap={8} wrap="nowrap" mt={4} align="baseline">
-              <Text size="sm" fw={500} className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                {span(data.from, data.to)}
-              </Text>
-              <Text size="xs" c="dimmed" className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                {num(data.days)} days
-              </Text>
-            </Group>
-          </Box>
-        </Group>
-      </Group>
-      {/* On a phone, a row of their own under the rest, rather than over their name. */}
-      <Group gap="xs" grow w="100%" hiddenFrom="md">
+      <Group gap="xs" wrap="nowrap" className="radar-who-actions">
         <WhoActions data={data} onReport={onReport} />
       </Group>
     </Group>
   );
 }
 
-/** A place on the results, to jump to from the line of contents over them. */
-interface Part {
-  id: string;
-  label: string;
-}
+/** The parts of a look, one on screen at a time. */
+const VIEWS = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'when', label: 'When they work' },
+  { value: 'where', label: 'Where and with whom' },
+  { value: 'pulls', label: 'Pull requests' },
+] as const;
+type View = (typeof VIEWS)[number]['value'];
+const isView = (value: string | null): value is View => VIEWS.some((v) => v.value === value);
 
 /**
- * The results are long: a quiet line of what's on them, each a jump to its part, so whoever
- * explores sees everything there is, and whoever came for one list gets to it at once.
+ * The results are long: one part at a time, picked from a quiet line of tabs, so the page shows
+ * what's asked for and the rest stays a click away. Arrows move between them, as tabs do.
  */
-function Contents({ parts }: { parts: Part[] }) {
-  const jump = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+function ViewTabs({ value, onChange }: { value: View; onChange: (view: View) => void }) {
+  // On a phone the line scrolls sideways: the tab picked comes fully into view, not cut by the fade.
+  useEffect(() => {
+    document
+      .getElementById(`radar-tab-${value}`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }, [value]);
+  const move = (step: number) => {
+    const at = VIEWS.findIndex((v) => v.value === value);
+    const next = VIEWS[(at + step + VIEWS.length) % VIEWS.length];
+    if (!next) return;
+    onChange(next.value);
+    document.getElementById(`radar-tab-${next.value}`)?.focus();
+  };
   return (
-    <nav aria-label="On this page" className="people-contents filter-scroll">
-      <Text size="xs" c="dimmed" className="people-contents-label">
-        On this page
-      </Text>
-      {parts.map((p) => (
-        <UnstyledButton key={p.id} className="people-contents-link" onClick={() => jump(p.id)}>
-          {p.label}
-        </UnstyledButton>
-      ))}
-    </nav>
+    <div role="tablist" aria-label="Parts of the look" className="people-views filter-scroll">
+      {VIEWS.map((v) => {
+        const active = v.value === value;
+        return (
+          <UnstyledButton
+            key={v.value}
+            id={`radar-tab-${v.value}`}
+            role="tab"
+            aria-selected={active}
+            aria-controls="radar-view"
+            tabIndex={active ? 0 : -1}
+            className="people-view"
+            onClick={() => onChange(v.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') move(1);
+              if (e.key === 'ArrowLeft') move(-1);
+            }}
+          >
+            {v.label}
+          </UnstyledButton>
+        );
+      })}
+    </div>
   );
 }
 
@@ -1251,16 +1226,22 @@ function Results({
   const [repo, setRepo] = useState<string | null>(null);
   const nothing = o.total === 0 && r.total === 0;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ');
-  const pullsAt = () => document.getElementById('radar-pulls')?.scrollIntoView({ behavior: 'smooth' });
   const glance = insights(data, when);
-  const parts: Part[] = [
-    { id: 'radar-summary', label: 'Summary' },
-    ...(glance.length ? [{ id: 'radar-glance', label: 'At a glance' }] : []),
-    { id: 'radar-time', label: 'Over time' },
-    { id: 'radar-when', label: 'When they work' },
-    { id: 'radar-where', label: 'Where and with whom' },
-    { id: 'radar-pulls', label: 'Pull requests' },
-  ];
+  // The part on screen lives in the address, so going back returns to it. Another look, whose
+  // address the fields write anew, starts from the overview.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('view');
+  const view: View = isView(asked) ? asked : 'overview';
+  const show = (next: View) =>
+    setParams(
+      (current) => {
+        const out = new URLSearchParams(current);
+        if (next === 'overview') out.delete('view');
+        else out.set('view', next);
+        return out;
+      },
+      { replace: true },
+    );
 
   return (
     <>
@@ -1276,187 +1257,176 @@ function Results({
         </Group>
       )}
 
-      {!nothing && <Contents parts={parts} />}
-
       {nothing ? (
         <EmptyState
           icon={<IconRadar size={28} />}
           title="Nothing in this period"
-          description="No pull requests opened or reviewed here, as far as you can see. Try a longer period, or all of GitHub."
+          description="No pull requests opened or reviewed here that you can see. Try a longer period, or all of GitHub."
         />
       ) : (
         <>
-          <SimpleGrid
-            id="radar-summary"
-            cols={{ base: 2, md: 5 }}
-            spacing={0}
-            verticalSpacing="lg"
-            className="quality-strip radar-strip people-anchor"
-          >
+          <SimpleGrid cols={{ base: 2, md: 4 }} spacing="xl" verticalSpacing="lg" mb={36}>
             <Stat
-              icon={IconGitPullRequest}
               label="Opened"
-              hint="Pull requests they opened in the period, where the radar looks"
+              hint="Pull requests they opened in the period, where the radar looks, and how many of them were merged"
               value={num(o.total)}
-              note={`${num(o.open)} still open`}
+              note={`${num(o.merged)} merged · ${num(o.open)} still open`}
             />
             <Stat
-              icon={IconGitMerge}
-              label="Merged"
-              hint="How many of the pull requests they opened in the period were merged"
-              value={num(o.merged)}
-              note={o.total ? `${percent(o.merged / o.total)} of those opened` : 'None opened'}
-            />
-            <Stat
-              icon={IconEye}
               label="Reviews"
               hint="Reviews they submitted on pull requests: approvals, requests for changes and comments"
               value={num(r.total)}
               note={`On ${num(r.pulls)} pull requests`}
             />
             <Stat
-              icon={IconClockHour4}
               label="Time to merge"
               hint="Half of their merged pull requests took less than this from opening to merge, half took more"
               value={o.medianMergeHours === null ? '—' : hours(o.medianMergeHours)}
               note={
                 o.merged && o.selfMerged / o.merged >= 0.5
                   ? `Median · ${percent(o.selfMerged / o.merged)} merged by them`
-                  : 'Median, from opening to merge'
+                  : 'Median'
               }
             />
             <Stat
-              icon={IconUserCheck}
               label="First review"
               hint="How long a pull request waited, from opening to their first review on it, at the median"
               value={r.medianFirstReviewHours === null ? '—' : hours(r.medianFirstReviewHours)}
               note={
-                r.medianFirstReviewHours === null && r.pulls > 0
-                  ? 'Too few opened in the period'
-                  : 'Median, opening to their first'
+                r.medianFirstReviewHours === null && r.pulls > 0 ? 'Too few opened in the period' : 'Median'
               }
             />
           </SimpleGrid>
 
-          <AtAGlance items={glance} />
+          <ViewTabs value={view} onChange={show} />
 
-          <Box mt={44} id="radar-time" className="people-anchor">
-            <SectionTitle
-              title="Over time"
-              caption={
-                data.days <= 31
-                  ? 'Pull requests opened and reviews submitted, by day'
-                  : 'Pull requests opened and reviews submitted, by week'
-              }
-            />
-            <BarChart
-              h={240}
-              data={data.timeline}
-              dataKey="start"
-              series={[
-                { name: 'opened', label: 'Opened', color: COLORS.opened },
-                { name: 'reviews', label: 'Reviews', color: COLORS.reviews },
-              ]}
-              gridAxis="y"
-              withLegend
-              legendProps={{ verticalAlign: 'top', height: 40 }}
-              xAxisProps={{ tickFormatter: dayLabel, minTickGap: 24 }}
-              yAxisProps={{ allowDecimals: false }}
-              barProps={{ radius: [3, 3, 0, 0], maxBarSize: 18 }}
-            />
-          </Box>
-
-          <Grid gap="md" mt={44} id="radar-when" className="people-anchor">
-            <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
-              <SectionTitle
-                title="When they work"
-                caption={`Pull requests opened and reviews submitted, by day and hour in your time (${zone})`}
-              />
-              <PunchCard data={when.cells} unit={['thing done', 'things done']} zone="your time" />
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col">
-              {o.total > 0 ? (
-                <Box className="lines-between">
-                  <LanguagesDonut
-                    title="What they open"
-                    caption="Their pull requests by lines changed"
-                    counts={o.sizes.filter((s) => s.count > 0).map((s) => [SIZES[s.size]!.label, s.count])}
-                    colorOf={(name) =>
-                      Object.values(SIZES).find((s) => s.label === name)?.color ??
-                      'var(--mantine-color-gray-5)'
+          <Box id="radar-view" role="tabpanel" aria-labelledby={`radar-tab-${view}`} tabIndex={0} pt={28}>
+            {view === 'overview' && (
+              <Stack gap={44}>
+                <AtAGlance items={glance} />
+                <Box>
+                  <SectionTitle
+                    title="Over time"
+                    caption={
+                      data.days <= 31
+                        ? 'Pull requests opened and reviews submitted, by day'
+                        : 'Pull requests opened and reviews submitted, by week'
                     }
-                    unit="pull requests"
+                  />
+                  <BarChart
+                    h={240}
+                    data={data.timeline}
+                    dataKey="start"
+                    series={[
+                      { name: 'opened', label: 'Opened', color: COLORS.opened },
+                      { name: 'reviews', label: 'Reviews', color: COLORS.reviews },
+                    ]}
+                    gridAxis="y"
+                    withLegend
+                    legendProps={{ verticalAlign: 'top', height: 40 }}
+                    xAxisProps={{ tickFormatter: dayLabel, minTickGap: 24 }}
+                    yAxisProps={{ allowDecimals: false }}
+                    barProps={{ radius: [3, 3, 0, 0], maxBarSize: 18 }}
                   />
                 </Box>
-              ) : (
-                <>
-                  <SectionTitle title="What they open" />
-                  <Text size="sm" c="dimmed">
-                    No pull requests opened in this period.
-                  </Text>
-                </>
-              )}
-            </Grid.Col>
-          </Grid>
+              </Stack>
+            )}
 
-          {/* Their own work on the left, their reviews on the right, each with its people under it. */}
-          <Grid gap="md" mt={44} id="radar-where" className="people-anchor">
-            <Grid.Col span={{ base: 12, md: 6 }} pr={{ md: 'xl' }}>
-              <Repositories
-                repos={data.repos}
-                selected={repo}
-                onSelect={(next) => {
-                  setRepo(next);
-                  if (next) pullsAt();
-                }}
-              />
-              <Box mt={44}>
-                <People
-                  title="Who reviews theirs"
-                  caption="Reviews on the pull requests they opened in the period"
-                  people={data.reviewsReceived}
-                  range={range}
-                  where={where}
-                  empty="No one reviewed the ones they opened."
-                />
-              </Box>
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, md: 6 }} pl={{ md: 'xl' }} className="split-col">
-              {r.total > 0 ? (
-                <Box className="lines-between">
-                  <LanguagesDonut
-                    title="How they review"
-                    caption={`Their ${num(r.total)} reviews, by what each said`}
-                    counts={REVIEW_STYLE.filter((s) => r[s.key] > 0).map((s) => [s.label, r[s.key]])}
-                    colorOf={(name) =>
-                      cssColor(REVIEW_STYLE.find((s) => s.label === name)?.color ?? 'gray.5')
-                    }
-                    unit="reviews"
+            {view === 'when' && (
+              <Grid gap="md">
+                <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
+                  <SectionTitle title="Day and hour" caption={`In your time (${zone})`} />
+                  <PunchCard data={when.cells} unit={['thing done', 'things done']} zone="your time" />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col">
+                  {o.total > 0 ? (
+                    <Box className="lines-between">
+                      <LanguagesDonut
+                        title="What they open"
+                        caption="By lines changed"
+                        counts={o.sizes
+                          .filter((s) => s.count > 0)
+                          .map((s) => [SIZES[s.size]?.label ?? s.size, s.count])}
+                        colorOf={(name) =>
+                          Object.values(SIZES).find((s) => s.label === name)?.color ??
+                          'var(--mantine-color-gray-5)'
+                        }
+                        unit="pull requests"
+                      />
+                    </Box>
+                  ) : (
+                    <>
+                      <SectionTitle title="What they open" />
+                      <Text size="sm" c="dimmed">
+                        No pull requests opened in this period.
+                      </Text>
+                    </>
+                  )}
+                </Grid.Col>
+              </Grid>
+            )}
+
+            {/* Their own work on the left, their reviews on the right, each with its people under it. */}
+            {view === 'where' && (
+              <Grid gap="md">
+                <Grid.Col span={{ base: 12, md: 6 }} pr={{ md: 'xl' }}>
+                  <Repositories
+                    repos={data.repos}
+                    selected={repo}
+                    onSelect={(next) => {
+                      setRepo(next);
+                      if (next) show('pulls');
+                    }}
                   />
-                </Box>
-              ) : (
-                <>
-                  <SectionTitle title="How they review" />
-                  <Text size="sm" c="dimmed">
-                    No reviews in this period.
-                  </Text>
-                </>
-              )}
-              <Box mt={44}>
-                <People
-                  title="Whose pull requests they review"
-                  caption="By how many of their reviews each got: a click points the radar at them"
-                  people={data.reviewsGiven}
-                  range={range}
-                  where={where}
-                  empty="No reviews in this period."
-                />
-              </Box>
-            </Grid.Col>
-          </Grid>
+                  <Box mt={44}>
+                    <People
+                      title="Who reviews theirs"
+                      caption="Reviews on the pull requests they opened"
+                      people={data.reviewsReceived}
+                      range={range}
+                      where={where}
+                      empty="No one reviewed the ones they opened."
+                    />
+                  </Box>
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, md: 6 }} pl={{ md: 'xl' }} className="split-col">
+                  {r.total > 0 ? (
+                    <Box className="lines-between">
+                      <LanguagesDonut
+                        title="How they review"
+                        caption="By what each review said"
+                        counts={REVIEW_STYLE.filter((s) => r[s.key] > 0).map((s) => [s.label, r[s.key]])}
+                        colorOf={(name) =>
+                          cssColor(REVIEW_STYLE.find((s) => s.label === name)?.color ?? 'gray.5')
+                        }
+                        unit="reviews"
+                      />
+                    </Box>
+                  ) : (
+                    <>
+                      <SectionTitle title="How they review" />
+                      <Text size="sm" c="dimmed">
+                        No reviews in this period.
+                      </Text>
+                    </>
+                  )}
+                  <Box mt={44}>
+                    <People
+                      title="Whose pull requests they review"
+                      caption="By how many of their reviews each got"
+                      people={data.reviewsGiven}
+                      range={range}
+                      where={where}
+                      empty="No reviews in this period."
+                    />
+                  </Box>
+                </Grid.Col>
+              </Grid>
+            )}
 
-          <Box mt={44} id="radar-pulls" className="people-anchor">
-            <Pulls data={data} where={where} range={range} repo={repo} onClearRepo={() => setRepo(null)} />
+            {view === 'pulls' && (
+              <Pulls data={data} where={where} range={range} repo={repo} onClearRepo={() => setRepo(null)} />
+            )}
           </Box>
         </>
       )}
