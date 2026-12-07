@@ -24,13 +24,10 @@ import {
   IconBook2,
   IconCalendar,
   IconCheck,
-  IconChevronRight,
-  IconCircleDot,
   IconDatabase,
   IconEye,
   IconGitCommit,
   IconGitFork,
-  IconGitPullRequest,
   IconHistory,
   IconLink,
   IconLock,
@@ -372,89 +369,6 @@ function Health({ health }: { health: NonNullable<OverviewResponse['health']> })
   );
 }
 
-/** One fact worth checking first, leading to the page that tells more about it. */
-function GlanceRow({
-  icon: Icon,
-  label,
-  value,
-  to,
-  hint,
-}: {
-  icon: Icon;
-  label: string;
-  value: string;
-  to: string;
-  hint: string;
-}) {
-  const { owner, repo } = useRepoParams();
-  return (
-    <Tooltip label={hint} multiline w={260} openDelay={400}>
-      <Link to={`/r/${owner}/${repo}/${to}`} className="glance-row">
-        <Icon size={16} stroke={1.7} />
-        <Text size="sm" truncate>
-          {label}
-        </Text>
-        <Text size="sm" fw={600} className="tabular">
-          {value}
-        </Text>
-        <IconChevronRight size={14} stroke={1.8} className="glance-arrow" />
-      </Link>
-    </Tooltip>
-  );
-}
-
-/**
- * The repository's health in a few lines: what's waiting (pull requests, issues) and what's moving
- * (stars, commits). Only numbers already read for this page, so it costs GitHub nothing more.
- */
-function AtAGlance({ totals }: { totals: OverviewResponse['totals'] }) {
-  const stars = useSection<StarsResponse>('stars');
-  const commits = useSection<CommitsResponse>('commits');
-  const recentStars = stars.data && !stars.data.historyHidden ? stars.data.stats.last30Days : null;
-  const weekly = commits.data && !commits.data.pending ? commits.data.weekly : [];
-  const recentCommits = weekly.length ? weekly.slice(-4).reduce((sum, w) => sum + w.commits, 0) : null;
-  return (
-    <Side title="At a glance">
-      {totals.openPullRequests !== null && (
-        <GlanceRow
-          icon={IconGitPullRequest}
-          label="Open pull requests"
-          value={num(totals.openPullRequests)}
-          to="pulls"
-          hint="Changes proposed and not yet merged or closed: work waiting for a review or a decision"
-        />
-      )}
-      {totals.openIssues !== null && (
-        <GlanceRow
-          icon={IconCircleDot}
-          label="Open issues"
-          value={num(totals.openIssues)}
-          to="issues"
-          hint="Bug reports and requests not yet resolved"
-        />
-      )}
-      {recentStars !== null && (
-        <GlanceRow
-          icon={IconStar}
-          label="New stars, last 30 days"
-          value={`+${num(recentStars)}`}
-          to="stars"
-          hint="People who bookmarked the repository lately: a sign of how much it's being discovered"
-        />
-      )}
-      {recentCommits !== null && (
-        <GlanceRow
-          icon={IconGitCommit}
-          label="Commits, last 4 weeks"
-          value={num(recentCommits)}
-          to="commits"
-          hint="Changes saved to the default branch lately: a sign of how active the work is"
-        />
-      )}
-    </Side>
-  );
-}
-
 /** What each page of a repository answers, in plain words, for whoever doesn't know where to look. */
 const QUESTIONS: Record<string, string> = {
   stars: 'How fast people discover and bookmark it',
@@ -470,33 +384,40 @@ const QUESTIONS: Record<string, string> = {
   deployments: 'Where it goes live, how often, and whether it worked',
 };
 
-/** Every page of the repository with the question it answers, as two columns of hairline rows. */
+/**
+ * Every page of the repository, grouped as the sidebar groups them, each with the question it
+ * answers: a map of what there is, at the end of the overview, for whoever wonders where to look.
+ */
 function Explore() {
   const { owner, repo } = useRepoParams();
-  const pages = REPO_SECTIONS.flatMap((g) => g.items).filter((item) => item.to);
+  const groups = REPO_SECTIONS.map((g) => ({ ...g, items: g.items.filter((item) => item.to) })).filter(
+    (g) => g.items.length,
+  );
   return (
-    <Box mt={44}>
+    <Box component="section" className="explore" aria-label="Explore this repository">
       <Text fw={600} size="sm">
         Explore this repository
       </Text>
-      <Text size="sm" c="dimmed" mt={2} mb="sm">
-        Each page answers one question about it, with charts and lists to dig into.
+      <Text size="sm" c="dimmed" mt={2}>
+        Every page, and the question it answers
       </Text>
-      <div className="explore-grid">
-        {pages.map((item) => (
-          <Link key={item.to} to={`/r/${owner}/${repo}/${item.to}`} className="explore-row">
-            {item.icon}
-            <Box miw={0}>
-              <Text size="sm" fw={500}>
-                {item.label}
-              </Text>
-              {QUESTIONS[item.to] && (
-                <Text size="xs" c="dimmed" mt={1}>
-                  {QUESTIONS[item.to]}
-                </Text>
-              )}
-            </Box>
-          </Link>
+      <div className="explore-groups">
+        {groups.map((g) => (
+          <div key={g.group} className="explore-group">
+            <Text className="explore-group-label">{g.group}</Text>
+            {g.items.map((item) => (
+              <Link key={item.to} to={`/r/${owner}/${repo}/${item.to}`} className="explore-link">
+                <span className="explore-icon">{item.icon}</span>
+                <span className="explore-text">
+                  <span className="explore-name">
+                    {item.label}
+                    <IconArrowRight size={13} stroke={1.8} className="explore-arrow" />
+                  </span>
+                  {QUESTIONS[item.to] && <span className="explore-question">{QUESTIONS[item.to]}</span>}
+                </span>
+              </Link>
+            ))}
+          </div>
         ))}
       </div>
     </Box>
@@ -600,7 +521,6 @@ export function Overview() {
               <Box visibleFrom="lg" className="side-section">
                 <Counters repo={repo} contributors={totals.contributors} spread />
               </Box>
-              <AtAGlance totals={totals} />
               <Side
                 title="Latest release"
                 right={latestRelease ? <DetailsLink to="releases" label="All" /> : undefined}

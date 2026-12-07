@@ -19,12 +19,11 @@ import { MarkGithubIcon } from '@primer/octicons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { PageHeader, SectionHeader, Toast } from '../components/ui';
+import { PageHeader, Toast } from '../components/ui';
 import { post } from '../lib/api';
 import { date, num, relative } from '../lib/format';
 import { useAuth, useRateLimit } from '../lib/queries';
 import { LaunchSetting, QuitSetting } from '../components/launch';
-import '../styles/home.css';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
@@ -52,24 +51,6 @@ function Row({
       </Box>
       <Box>{children}</Box>
     </div>
-  );
-}
-
-/** A group of settings about one thing, titled like any section, so the page reads in parts. */
-function SettingsGroup({
-  title,
-  caption,
-  children,
-}: {
-  title: string;
-  caption?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Box component="section" className="settings-group" aria-label={title}>
-      <SectionHeader title={title} caption={caption} />
-      <div className="settings-list">{children}</div>
-    </Box>
   );
 }
 
@@ -103,75 +84,68 @@ export function Settings() {
   };
 
   const used = rate.data ? 1 - rate.data.remaining / rate.data.limit : 0;
-  const scopes = data?.scopes ?? [];
 
   return (
     <Box maw={920}>
       <PageHeader
         title="Settings"
         icon={<IconSettings size={26} stroke={1.6} />}
-        description="Your account, how GitMetrics looks, your GitHub request budget, and what it keeps on this computer."
+        description="Your account, API usage and the data GitMetrics keeps on this computer."
       />
 
       {viewer && (
-        <Box component="section" className="settings-group" aria-label="Account">
-          <SectionHeader
-            title="Account"
-            caption="Signing out forgets your sign-in on this computer. Your pins and saved traffic history stay."
-          />
-          <Paper p="lg">
-            {/* Side by side on a wide screen; on a phone, who you are first and the buttons under it. */}
-            <Flex
-              direction={{ base: 'column', sm: 'row' }}
-              justify="space-between"
-              align={{ base: 'stretch', sm: 'center' }}
-              gap="lg"
-            >
-              <Group gap="md" wrap="nowrap" align="flex-start">
-                <Avatar src={viewer.avatarUrl} size={56} radius="xl" />
-                <Box>
-                  <Text fw={600} size="lg">
-                    {viewer.name ?? viewer.login}
+        <Paper p="lg" mb={40}>
+          {/* Side by side on a wide screen; on a phone, who you are first and the buttons under it. */}
+          <Flex
+            direction={{ base: 'column', sm: 'row' }}
+            justify="space-between"
+            align={{ base: 'stretch', sm: 'center' }}
+            gap="lg"
+          >
+            <Group gap="md" wrap="nowrap" align="flex-start">
+              <Avatar src={viewer.avatarUrl} size={56} radius="xl" />
+              <Box>
+                <Text fw={600} size="lg">
+                  {viewer.name ?? viewer.login}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  @{viewer.login} · member since {date(viewer.createdAt)}
+                </Text>
+                <Text size="sm" c="dimmed" mt={6}>
+                  Signed in with {SOURCES[data?.source ?? 'token']}
+                </Text>
+                {Boolean(data?.scopes?.length) && (
+                  <Text size="xs" c="dimmed" mt={2}>
+                    Permissions: {data!.scopes!.join(', ')}
                   </Text>
-                  <Text size="sm" c="dimmed">
-                    @{viewer.login} · member since {date(viewer.createdAt)}
-                  </Text>
-                  <Text size="sm" c="dimmed" mt={6}>
-                    Signed in with {SOURCES[data?.source ?? 'token']}
-                  </Text>
-                  {scopes.length > 0 && (
-                    <Text size="xs" c="dimmed" mt={2}>
-                      Permissions: {scopes.join(', ')}
-                    </Text>
-                  )}
-                </Box>
-              </Group>
-              <Group gap="sm" wrap="nowrap" className="profile-actions">
-                <Button
-                  variant="default"
-                  leftSection={<MarkGithubIcon size={16} />}
-                  component="a"
-                  href={viewer.htmlUrl}
-                  target="_blank"
-                >
-                  Profile
-                </Button>
-                <Button
-                  variant="default"
-                  className="sign-out"
-                  leftSection={<IconLogout size={16} />}
-                  onClick={signOut}
-                >
-                  Sign out
-                </Button>
-              </Group>
-            </Flex>
-          </Paper>
-        </Box>
+                )}
+              </Box>
+            </Group>
+            <Group gap="sm" wrap="nowrap" className="profile-actions">
+              <Button
+                variant="default"
+                leftSection={<MarkGithubIcon size={16} />}
+                component="a"
+                href={viewer.htmlUrl}
+                target="_blank"
+              >
+                Profile
+              </Button>
+              <Button
+                variant="default"
+                className="sign-out"
+                leftSection={<IconLogout size={16} />}
+                onClick={signOut}
+              >
+                Sign out
+              </Button>
+            </Group>
+          </Flex>
+        </Paper>
       )}
 
-      <SettingsGroup title="Appearance">
-        <Row title="Theme" description="Match your computer's light or dark setting, or keep one of them.">
+      <div className="settings-list">
+        <Row title="Appearance" description="Follow your system, or pick a theme.">
           <SegmentedControl
             value={colorScheme}
             onChange={(v) => setColorScheme(v as MantineColorScheme)}
@@ -182,12 +156,10 @@ export function Settings() {
             ]}
           />
         </Row>
-      </SettingsGroup>
 
-      <SettingsGroup title="GitHub">
         <Row
           title="API usage"
-          description="GitHub allows each account a set number of requests an hour, shared with any other app using it. GitMetrics keeps recent answers, so going back to a page costs little. If they run out, pages wait for the reset."
+          description="GitHub allows a fixed number of requests per hour. GitMetrics caches answers, so browsing costs little."
         >
           {rate.data ? (
             <Box>
@@ -216,12 +188,7 @@ export function Settings() {
             </Text>
           )}
         </Row>
-      </SettingsGroup>
 
-      <SettingsGroup
-        title="On this computer"
-        caption="GitMetrics runs here, not on a server. These settings change only this computer."
-      >
         <Row
           title="Open like an app"
           description="Open GitMetrics without a terminal: from a shortcut among your apps, or started with your computer."
@@ -231,7 +198,7 @@ export function Settings() {
 
         <Row
           title="Local data"
-          description="Your sign-in, pinned repositories, saved traffic history and recent answers from GitHub. Clearing the cache makes pages load fresh data; your pins and traffic history stay."
+          description="Your token, pinned repositories, saved traffic history and caches. Clearing the cache keeps the traffic history."
         >
           <Group justify="space-between" wrap="nowrap">
             <Code>~/.gitmetrics</Code>
@@ -253,11 +220,9 @@ export function Settings() {
         >
           <QuitSetting />
         </Row>
-      </SettingsGroup>
 
-      <SettingsGroup title="About">
         <Row
-          title="Version and license"
+          title="About"
           description={
             // Attribution required by the additional terms in NOTICE (AGPL-3.0, section 7(b)).
             <>
@@ -285,7 +250,7 @@ export function Settings() {
             </Group>
           </Group>
         </Row>
-      </SettingsGroup>
+      </div>
       <Toast id={toast} icon={<IconCheck size={15} stroke={2.4} className="toast-icon" />}>
         Cache cleared
       </Toast>

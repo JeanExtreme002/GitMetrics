@@ -372,7 +372,7 @@ export function LaunchOffer() {
               loading={set.isPending}
               onClick={accept}
             >
-              Set it up
+              Let&apos;s do it
             </Button>
           </Group>
         </Box>

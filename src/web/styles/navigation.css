@@ -38,32 +38,6 @@
   flex: none;
 }
 
-/* The search's footer: the keys that drive it, and what else it understands. */
-.spotlight-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--mantine-spacing-md);
-  padding: 8px 14px;
-  font-size: var(--mantine-font-size-xs);
-  color: var(--mantine-color-dimmed);
-}
-
-.spotlight-keys {
-  flex: none;
-}
-
-.spotlight-keys .mantine-Kbd-root {
-  min-width: 20px;
-  text-align: center;
-}
-
-@media (max-width: 48em) {
-  .spotlight-footer {
-    display: none;
-  }
-}
-
 /* On a phone: which repository or organization, and which page, under the top bar. Full width,
    held under the top bar while scrolling, so where you are never scrolls away. */
 .phone-context {

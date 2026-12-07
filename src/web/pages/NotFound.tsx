@@ -13,7 +13,7 @@ export function NotFound() {
     <EmptyState
       icon={<IconMapOff size={28} stroke={1.5} />}
       title="This page does not exist"
-      description="The link may be broken, or the page may have moved. Search for the repository or account you were after, or start again from home."
+      description="The link may be broken, or the page may have moved. Search for what you were after, or go back home."
       action={
         // The way on: the search, which finds any repository or account, and home.
         <Group gap="sm" justify="center">

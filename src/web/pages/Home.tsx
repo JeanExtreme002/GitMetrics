@@ -11,26 +11,11 @@ import {
   Text,
   Title,
   Tooltip,
-  UnstyledButton,
 } from '@mantine/core';
-import {
-  IconArrowRight,
-  IconBellRinging,
-  IconBook2,
-  IconBuilding,
-  IconChevronDown,
-  IconGitFork,
-  IconGitPullRequest,
-  IconLayoutDashboard,
-  IconRadar,
-  IconStar,
-  IconUsers,
-  type Icon,
-} from '@tabler/icons-react';
+import { IconArrowRight, IconBook2, IconGitFork, IconStar, IconUsers } from '@tabler/icons-react';
 import { useLocalStorage } from '@mantine/hooks';
-import { spotlight } from '@mantine/spotlight';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
 import type { RankingEntry, RankingResponse, RepoSummary } from '../../shared/types';
 import { api } from '../lib/api';
@@ -40,7 +25,6 @@ import { EmptyState, ErrorState, MiniStat, PageSkeleton } from '../components/ui
 import { compact, num, percent } from '../lib/format';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
 import { isPinned, useAuth, useOwners, useRepos } from '../lib/queries';
-import '../styles/home.css';
 
 function greeting() {
   const hour = new Date().getHours();
@@ -196,95 +180,6 @@ function Languages({ repos, owned }: { repos: RepoSummary[]; owned: number }) {
   );
 }
 
-/** One way into the app: where it goes, and what is there, in plain words. */
-interface Path {
-  icon: Icon;
-  title: string;
-  /** Its name in the short row, once the guide is folded. */
-  short: string;
-  description: string;
-  /** Where it goes; without one, the search opens to pick from. */
-  to?: string;
-}
-
-/** A path as a link, or as the search when it's a choice to make first. */
-function Go({ path, className, children }: { path: Path; className: string; children: ReactNode }) {
-  return path.to ? (
-    <Anchor component={Link} to={path.to} underline="never" c="inherit" className={className}>
-      {children}
-    </Anchor>
-  ) : (
-    <UnstyledButton className={className} onClick={() => spotlight.open()}>
-      {children}
-    </UnstyledButton>
-  );
-}
-
-/**
- * The common jobs, a click away. Open at first, each with what it shows, so someone new learns what
- * GitMetrics offers; folded, one short row of the same paths, for those who already know.
- */
-function Guide({ paths }: { paths: Path[] }) {
-  const [open, setOpen] = useLocalStorage({
-    key: 'gitmetrics:home-guide',
-    defaultValue: true,
-    // Read at once: folded stays folded, with no flash of the open guide.
-    getInitialValueInEffect: false,
-  });
-
-  if (!open) {
-    return (
-      <nav className="home-jump" aria-label="Jump to">
-        <Text size="xs" c="dimmed" className="home-jump-label">
-          Jump to
-        </Text>
-        {paths.map((p) => (
-          <Go key={p.title} path={p} className="home-jump-link">
-            <p.icon size={15} stroke={1.7} />
-            {p.short}
-          </Go>
-        ))}
-        <UnstyledButton className="home-jump-link home-jump-more" onClick={() => setOpen(true)}>
-          What each one shows
-          <IconChevronDown size={14} stroke={1.8} />
-        </UnstyledButton>
-      </nav>
-    );
-  }
-
-  return (
-    <Box component="section" className="home-guide" aria-label="Where to start">
-      <SectionTitle
-        title="Where to start"
-        caption="Everything is read from your GitHub account and stays on this computer. Pick what you came for."
-        action={
-          <Button variant="subtle" color="gray" c="dimmed" size="compact-sm" onClick={() => setOpen(false)}>
-            Show less
-          </Button>
-        }
-      />
-      <div className="home-paths">
-        {paths.map((p) => (
-          <Go key={p.title} path={p} className="home-path">
-            <span className="home-path-icon">
-              <p.icon size={18} stroke={1.7} />
-            </span>
-            <Box miw={0}>
-              <Text size="sm" fw={600} className="home-path-title">
-                {p.title}
-                <IconArrowRight size={14} stroke={1.8} className="home-path-arrow" />
-              </Text>
-              <Text size="xs" c="dimmed" mt={3} lh={1.5}>
-                {p.description}
-              </Text>
-            </Box>
-          </Go>
-        ))}
-      </div>
-    </Box>
-  );
-}
-
 /** Accounts whose overview is loaded ahead from the home page: enough for most, never dozens. */
 const OWNERS_AHEAD = 5;
 
@@ -324,51 +219,6 @@ export function Home() {
     : pinned.length >= highlighted.length
       ? 'Pinned'
       : 'Pinned and top repositories';
-
-  const yours = viewer ? `/repositories?owner=${encodeURIComponent(viewer.login)}` : '/repositories';
-  const paths: Path[] = [
-    {
-      icon: IconBook2,
-      title: 'Your repositories',
-      short: 'Your repositories',
-      description: 'All of yours in one list, to sort and filter by stars, activity and more.',
-      to: yours,
-    },
-    {
-      icon: IconGitPullRequest,
-      title: 'Your pull requests',
-      short: 'Pull requests',
-      description: 'Everything that involves you, and what each one is waiting for.',
-      to: '/pulls',
-    },
-    {
-      icon: IconLayoutDashboard,
-      title: "A repository's health",
-      short: 'A repository',
-      description:
-        'Stars, visitors, commits, reviews, issues, Actions and releases. Search for any repository.',
-    },
-    {
-      icon: IconBuilding,
-      title: 'An organization',
-      short: 'An organization',
-      description: 'Its repositories, people, teams, code quality and security. Search for any account.',
-    },
-    {
-      icon: IconRadar,
-      title: "Someone's activity",
-      short: 'Radar',
-      description: 'On Radar: what a person opens and reviews, where and when they work, and with whom.',
-      to: '/radar',
-    },
-    {
-      icon: IconBellRinging,
-      title: 'Get told when things happen',
-      short: 'Monitoring',
-      description: 'Pick someone on Radar and choose Monitor: what they do shows up in the bell at the top.',
-      to: '/radar',
-    },
-  ];
 
   return (
     <>
@@ -412,8 +262,6 @@ export function Home() {
         </Group>
       </Group>
 
-      <Guide paths={paths} />
-
       <Grid gap="md">
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <SectionTitle
@@ -430,7 +278,7 @@ export function Home() {
               // Your own, as the page is about you: the list opens on them, the count matching it.
               <Button
                 component={Link}
-                to={yours}
+                to={viewer ? `/repositories?owner=${encodeURIComponent(viewer.login)}` : '/repositories'}
                 variant="subtle"
                 size="compact-sm"
                 rightSection={<IconArrowRight size={14} />}

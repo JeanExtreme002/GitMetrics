@@ -968,7 +968,8 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
         { group: 'Your repositories', actions: matchActions(text, mine).slice(0, 6) },
       ]
     : [
-        { group: 'Go to', actions: pages },
+        // The app's own pages first, with no heading: they read as what they are.
+        ...pages,
         recentActions.length
           ? { group: 'Recent repositories', actions: recentActions }
           : { group: 'Your repositories', actions: mine.slice(0, 4) },
@@ -1136,25 +1137,6 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
         </Spotlight.ActionsList>
       )}
       {actions.length === 0 && <Spotlight.Empty>{nothingFound}</Spotlight.Empty>}
-      {/* How to drive it from the keyboard, and what else it understands: for whoever explores. */}
-      <Spotlight.Footer className="spotlight-footer">
-        <Group gap={14} wrap="nowrap" className="spotlight-keys">
-          <span>
-            <Kbd size="xs">↑</Kbd> <Kbd size="xs">↓</Kbd> to move
-          </span>
-          <span>
-            <Kbd size="xs">↵</Kbd> to open
-          </span>
-          <span>
-            <Kbd size="xs">esc</Kbd> to close
-          </span>
-        </Group>
-        <Text size="xs" c="dimmed" truncate>
-          {scope
-            ? 'Backspace in an empty search looks everywhere'
-            : 'Tip: @name finds people, owner/name any repository'}
-        </Text>
-      </Spotlight.Footer>
     </Spotlight.Root>
   );
 }
