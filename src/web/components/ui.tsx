@@ -359,63 +359,20 @@ export function ChartCard({
   );
 }
 
-/** A few hairline rows in the shape of a list, for the skeleton. */
-function SkeletonRows({ rows }: { rows: number }) {
+/** The page while it loads: a title, a line, the numbers and a chart, in place. */
+export function PageSkeleton() {
   return (
-    <div className="skeleton-rows">
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="skeleton-row">
-          <Skeleton h={12} w={`${[62, 48, 70, 54, 40, 58, 66][i % 7]}%`} />
-          <Skeleton h={12} w={48} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** A section in the skeleton: its title and caption over a chart or a list. */
-function SkeletonSection({ chart = false }: { chart?: boolean }) {
-  return (
-    <Box>
-      <Skeleton h={16} w={170} maw="70%" />
-      <Skeleton h={12} w={260} maw="90%" mt={9} mb="lg" />
-      {chart ? <Skeleton h={220} radius="md" /> : <SkeletonRows rows={6} />}
-    </Box>
-  );
-}
-
-/**
- * The page while it loads, in the shape of what comes: a header with its numbers, then sections
- * straight on the page in two columns. Right under a page's real header, its own header hides (in
- * styles.css), so the title isn't drawn twice; `header={false}` leaves it out anywhere.
- */
-export function PageSkeleton({ header = true }: { header?: boolean }) {
-  return (
-    <Box aria-busy aria-label="Loading" className="page-skeleton">
-      {header && (
-        <Box mb={36} className="skeleton-header">
-          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
-            {/* Capped at the screen width, so the loading page never runs off a phone. */}
-            <Skeleton h={30} w={240} maw="100%" />
-            <Group gap="xl" wrap="nowrap" visibleFrom="lg">
-              {[0, 1, 2, 3].map((i) => (
-                <Stack key={i} gap={6} align="center">
-                  <Skeleton h={18} w={44} />
-                  <Skeleton h={10} w={56} />
-                </Stack>
-              ))}
-            </Group>
-          </Group>
-          <Skeleton h={14} w={420} maw="100%" mt={12} />
-        </Box>
-      )}
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing={48} verticalSpacing={44}>
-        <SkeletonSection chart />
-        <SkeletonSection />
-        <SkeletonSection />
-        <SkeletonSection />
+    <Stack gap="md">
+      {/* Capped at the screen width, so the loading page never runs off a phone. */}
+      <Skeleton h={34} w={260} maw="100%" />
+      <Skeleton h={18} w={420} maw="100%" mb="md" />
+      <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} h={110} radius="lg" />
+        ))}
       </SimpleGrid>
-    </Box>
+      <Skeleton h={340} radius="lg" />
+    </Stack>
   );
 }
 

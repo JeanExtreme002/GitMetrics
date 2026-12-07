@@ -74,21 +74,6 @@
   color: var(--mantine-color-text);
 }
 
-/* The loading page under a page's real header: only the sections are still to come. */
-.page-header + .page-skeleton > .skeleton-header {
-  display: none;
-}
-
-/* The loading page: hairline rows like the lists that come. */
-.skeleton-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 14px 4px;
-  border-bottom: 1px solid var(--mantine-color-default-border);
-}
-
 [data-mantine-color-scheme='light'] body {
   background: var(--mantine-color-gray-0);
 }
