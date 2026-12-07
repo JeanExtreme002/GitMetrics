@@ -55,10 +55,14 @@ export function buildCommits(
 
   const lastYear = weeks.reduce((sum, w) => sum + w.total, 0);
   const pending = activity === null;
+  // Each still being worked out, for what the page says of it; either, and it's asked again.
+  const codeFrequencyPending = !pending && codeFrequency === null && !frequencyRefused;
+  const punchCardPending = !pending && punchCard === null;
   return {
     pending,
-    // The rest still being worked out: asked again, and the page says so meanwhile.
-    historyPending: !pending && ((codeFrequency === null && !frequencyRefused) || punchCard === null),
+    historyPending: codeFrequencyPending || punchCardPending,
+    codeFrequencyPending,
+    punchCardPending,
     weekly: weeks.map((w) => ({ week: toDay(w.week * 1000), commits: w.total })),
     daily,
     codeFrequency: codeFrequency

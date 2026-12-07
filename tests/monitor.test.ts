@@ -566,8 +566,9 @@ describe('the monitoring routes', () => {
 
     // Anything but a list of ids changes nothing, rather than everything.
     for (const path of ['/api/monitor/read', '/api/monitor/clear']) {
-      const bad = await send(path, { method: 'POST', body: JSON.stringify({ ids: [1] }) });
-      expect(bad.status, path).toBe(400);
+      for (const body of [JSON.stringify({ ids: [1] }), '{"ids":', 'null', '[]', '"x"']) {
+        expect((await send(path, { method: 'POST', body })).status, `${path} ${body}`).toBe(400);
+      }
     }
     expect(store.view().notifications.map((n) => [n.id, n.read])).toEqual([['2', false]]);
   });

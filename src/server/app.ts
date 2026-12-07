@@ -939,8 +939,16 @@ export function createApp(options: AppOptions = {}) {
    * Null when what was sent isn't a list of ids: nothing is changed then, rather than everything.
    */
   const shownIds = async (c: Context): Promise<string[] | undefined | null> => {
-    const body = (await c.req.json().catch(() => null)) as { ids?: unknown } | null;
-    const ids = body?.ids;
+    const text = (await c.req.text()).trim();
+    if (!text) return undefined;
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+    const ids = (body as { ids?: unknown }).ids;
     if (ids === undefined) return undefined;
     return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? (ids as string[]) : null;
   };

@@ -110,7 +110,9 @@ export function topAuthors(items: { author: Author | null }[], limit = 8): Perso
   const map = new Map<string, PersonCount>();
   for (const { author } of items) {
     if (!author) continue;
-    const entry = map.get(author.login) ?? {
+    // An app and a person can share a login: kept apart.
+    const key = `${author.__typename === 'Bot' ? 'app' : 'person'}:${author.login}`;
+    const entry = map.get(key) ?? {
       login: author.login,
       avatarUrl: author.avatarUrl,
       count: 0,
@@ -118,7 +120,7 @@ export function topAuthors(items: { author: Author | null }[], limit = 8): Perso
       ...(author.__typename === 'Bot' ? { bot: true } : {}),
     };
     entry.count++;
-    map.set(author.login, entry);
+    map.set(key, entry);
   }
   return [...map.values()].sort((a, b) => b.count - a.count).slice(0, limit);
 }

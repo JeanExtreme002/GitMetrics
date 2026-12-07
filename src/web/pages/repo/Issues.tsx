@@ -122,7 +122,7 @@ function Reporters({ people, analyzed }: { people: PersonCount[]; analyzed: numb
     <div className="rank-list lines-between">
       {top.map((p, i) => (
         <PersonAnchor
-          key={p.login}
+          key={`${p.bot ? 'app' : 'person'}:${p.login}`}
           login={p.login}
           bot={p.bot}
           underline="never"

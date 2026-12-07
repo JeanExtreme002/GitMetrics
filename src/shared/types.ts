@@ -461,6 +461,10 @@ export interface CommitsResponse {
   pending: boolean;
   /** Code frequency or the punch card still being computed by GitHub: asked again shortly. */
   historyPending?: boolean;
+  /** Code frequency still being computed, rather than refused (past 10,000 commits). */
+  codeFrequencyPending?: boolean;
+  /** The punch card still being computed. */
+  punchCardPending?: boolean;
   weekly: { week: string; commits: number }[];
   daily: Record<string, number>;
   codeFrequency: { week: string; additions: number; deletions: number }[] | null;
