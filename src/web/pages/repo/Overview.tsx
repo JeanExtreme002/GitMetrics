@@ -23,6 +23,7 @@ import {
   IconArchive,
   IconArrowRight,
   IconBook2,
+  IconCalendar,
   IconCheck,
   IconDatabase,
   IconEye,
@@ -124,14 +125,14 @@ function Topics({ topics }: { topics: string[] }) {
           {t}
         </Badge>
       ))}
-      {hidden > 0 && (
+      {/* Once open, all of them stay: nothing to fold back. */}
+      {hidden > 0 && !all && (
         <UnstyledButton
           className="topics-more"
-          onClick={() => setAll((a) => !a)}
-          aria-expanded={all}
-          aria-label={all ? 'Show fewer topics' : `Show ${hidden} more topics`}
+          onClick={() => setAll(true)}
+          aria-label={`Show ${hidden} more topics`}
         >
-          {all ? 'Fewer' : `+${num(hidden)}`}
+          +{num(hidden)}
         </UnstyledButton>
       )}
     </Group>
@@ -512,12 +513,8 @@ export function Overview() {
           </Box>
           <Group gap="lg" mt="md" className="repo-meta">
             {repo.license && <Meta icon={IconScale}>{repo.license}</Meta>}
-            {/* When it was created is one hover away, behind when it was last updated. */}
-            <Tooltip label={`Created ${date(repo.createdAt)}`}>
-              <Box>
-                <Meta icon={IconHistory}>Updated {relative(repo.pushedAt)}</Meta>
-              </Box>
-            </Tooltip>
+            <Meta icon={IconCalendar}>Created {date(repo.createdAt)}</Meta>
+            <Meta icon={IconHistory}>Updated {relative(repo.pushedAt)}</Meta>
             {totals.commits !== null && <Meta icon={IconGitCommit}>{num(totals.commits)} commits</Meta>}
             {repo.sizeKb > 0 && (
               <Tooltip label="Its size on GitHub, with its whole history; files kept with Git LFS aside">
