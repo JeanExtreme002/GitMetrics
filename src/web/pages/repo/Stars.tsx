@@ -258,7 +258,10 @@ export function Stars() {
                   caption={
                     range === 'all'
                       ? `Total stars over time: ${num(data.total)}${data.firstStarAt ? ` since the first one, on ${date(data.firstStarAt)}` : ''}`
-                      : `Total stars over time: +${num(gained)} in this period`
+                      : // A sampled history can't say exactly where the period starts: no count then.
+                        data.sampled
+                        ? 'Total stars over time, in this period'
+                        : `Total stars over time: +${num(gained)} in this period`
                   }
                   right={
                     <>

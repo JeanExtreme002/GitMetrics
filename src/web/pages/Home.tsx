@@ -299,7 +299,7 @@ export function Home() {
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>
           <Box className="activity-col">
-            <SectionTitle title="Recent activity" caption="Where you pushed most recently" />
+            <SectionTitle title="Recent activity" caption="Your repositories with the latest pushes" />
             <Box className="activity-body">
               <RecentActivity repos={mine} />
             </Box>

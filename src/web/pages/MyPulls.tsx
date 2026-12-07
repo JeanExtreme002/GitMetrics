@@ -67,6 +67,10 @@ const NOTES: Record<PullFilter, string> = {
   owned: "Other people's, in repositories you own",
 };
 
+/** Closed, the review tab holds the ones you reviewed: said so, rather than as waiting for you. */
+const CLOSED_REVIEW_NOTE = 'The ones you reviewed';
+const CLOSED_REVIEW_EMPTY = "You haven't reviewed any closed pull request here.";
+
 const EMPTY: Record<PullFilter, string> = {
   all: 'Nothing here.',
   authored: 'You have no pull requests here.',
@@ -278,7 +282,11 @@ export function MyPulls() {
   const [owner, setOwner] = useState('');
   // Your repositories only exist under your account: the tab shows for all accounts or yours.
   const yoursShown = !owner || owner.toLowerCase() === login.toLowerCase();
-  const tabs = yoursShown ? FILTERS : FILTERS.filter((f) => f.value !== 'owned');
+  // Closed, the review tab holds the ones you reviewed (GitHub's reviewed-by:@me), not ones waiting.
+  const closed = state === 'closed';
+  const tabs = (yoursShown ? FILTERS : FILTERS.filter((f) => f.value !== 'owned')).map((f) =>
+    closed && f.value === 'review' ? { ...f, label: 'Reviewed' } : f,
+  );
   const chooseOwner = (next: string) => {
     setOwner(next);
     const stillYours = !next || next.toLowerCase() === login.toLowerCase();
@@ -436,7 +444,9 @@ export function MyPulls() {
                       ? `No pull request${matching}.`
                       : state === 'open' && status
                         ? 'No pull request in this state.'
-                        : EMPTY[filter]
+                        : closed && filter === 'review'
+                          ? CLOSED_REVIEW_EMPTY
+                          : EMPTY[filter]
                   }
                   description={
                     search
@@ -459,7 +469,7 @@ export function MyPulls() {
                   {matching}
                 </Text>
                 <Text size="xs" c="dimmed">
-                  {NOTES[filter]}
+                  {closed && filter === 'review' ? CLOSED_REVIEW_NOTE : NOTES[filter]}
                   {narrowed ? ', narrowed by the filters on the right' : ''}
                 </Text>
               </div>
