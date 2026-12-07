@@ -33,6 +33,8 @@ export const theme = createTheme({
   primaryShade: { light: 9, dark: 2 },
   autoContrast: true,
   colors: { brand, dark },
+  // Ink rather than pure black for light mode's text, as GitHub's: softer, with the same contrast.
+  black: '#1f2328',
   fontFamily: "'Mona Sans Variable', 'Mona Sans', system-ui, -apple-system, 'Segoe UI', sans-serif",
   fontFamilyMonospace: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace",
   headings: { fontWeight: '650' },
@@ -41,7 +43,15 @@ export const theme = createTheme({
   components: {
     Paper: { defaultProps: { withBorder: true, radius: 'lg' } },
     Card: { defaultProps: { withBorder: true, radius: 'lg' } },
-    Tooltip: { defaultProps: { withArrow: true, openDelay: 200 } },
+    // Keyboard focus opens a tooltip too, so what it explains isn't kept from people without a mouse.
+    Tooltip: {
+      defaultProps: {
+        withArrow: true,
+        openDelay: 200,
+        events: { hover: true, focus: true, touch: false },
+        transitionProps: { transition: 'fade', duration: 120 },
+      },
+    },
     Badge: { defaultProps: { variant: 'light', radius: 'sm' } },
   },
 });

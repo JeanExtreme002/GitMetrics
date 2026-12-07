@@ -41,6 +41,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { CommitsResponse, OverviewResponse, StarsResponse } from '../../../shared/types';
+import { REPO_SECTIONS } from '../../components/Layout';
 import { Counter, NoData, QueryView, RefreshButton } from '../../components/ui';
 import {
   cleanText,
@@ -226,7 +227,13 @@ function GrowthChart() {
         <Box>
           <Text fw={600}>{view === 'stars' ? 'Star growth' : 'Commit activity'}</Text>
           <Text size="sm" c="dimmed" mt={2}>
-            {view === 'stars' ? 'Total stars over time' : 'Commits per week over the last year'}
+            {view === 'stars'
+              ? stars.data && !stars.data.historyHidden && stars.data.total > 0
+                ? `Total stars over time, +${num(stars.data.stats.last30Days)} in the last 30 days`
+                : 'Total stars over time'
+              : commits.data && !commits.data.pending && commits.data.weekly.length
+                ? `Commits per week over the last year, ${num(commits.data.totals.lastYear)} in all`
+                : 'Commits per week over the last year'}
           </Text>
         </Box>
         <Group gap="xs">
@@ -291,7 +298,7 @@ function LatestCommits() {
             <Text size="sm" truncate>
               {c.message}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed" truncate className="commit-author">
               {c.author}
             </Text>
             <Text size="xs" c="dimmed" ta="right" style={{ whiteSpace: 'nowrap' }}>
@@ -358,6 +365,61 @@ function Health({ health }: { health: NonNullable<OverviewResponse['health']> })
           <Text size="sm">{f.name}</Text>
         </Group>
       ))}
+    </Box>
+  );
+}
+
+/** What each page of a repository answers, in plain words, for whoever doesn't know where to look. */
+const QUESTIONS: Record<string, string> = {
+  stars: 'How fast people discover and bookmark it',
+  traffic: 'Who visits and clones it, and where they come from',
+  commits: 'When work happens, and how much changes',
+  pulls: 'How quickly proposed changes are reviewed and merged',
+  reviewers: 'Who reviews, and whom to ask for a review',
+  issues: "What people report, and how fast it's resolved",
+  contributors: 'Who writes the code, and who joined lately',
+  code: 'The files and folders that change the most',
+  actions: 'Whether automated checks pass, and how long they take',
+  releases: 'How often it ships, and how much gets downloaded',
+  deployments: 'Where it goes live, how often, and whether it worked',
+};
+
+/**
+ * Every page of the repository, grouped as the sidebar groups them, each with the question it
+ * answers: a map of what there is, at the end of the overview, for whoever wonders where to look.
+ */
+function Explore() {
+  const { owner, repo } = useRepoParams();
+  const groups = REPO_SECTIONS.map((g) => ({ ...g, items: g.items.filter((item) => item.to) })).filter(
+    (g) => g.items.length,
+  );
+  return (
+    <Box component="section" className="explore" aria-label="Explore this repository">
+      <Text fw={600} size="sm">
+        Explore this repository
+      </Text>
+      <Text size="sm" c="dimmed" mt={2}>
+        Every page, and the question it answers
+      </Text>
+      <div className="explore-groups">
+        {groups.map((g) => (
+          <div key={g.group} className="explore-group">
+            <Text className="explore-group-label">{g.group}</Text>
+            {g.items.map((item) => (
+              <Link key={item.to} to={`/r/${owner}/${repo}/${item.to}`} className="explore-link">
+                <span className="explore-icon">{item.icon}</span>
+                <span className="explore-text">
+                  <span className="explore-name">
+                    {item.label}
+                    <IconArrowRight size={13} stroke={1.8} className="explore-arrow" />
+                  </span>
+                  {QUESTIONS[item.to] && <span className="explore-question">{QUESTIONS[item.to]}</span>}
+                </span>
+              </Link>
+            ))}
+          </div>
+        ))}
+      </div>
     </Box>
   );
 }
@@ -497,6 +559,7 @@ export function Overview() {
               )}
             </Grid.Col>
           </Grid>
+          <Explore />
         </>
       )}
     </QueryView>

@@ -23,6 +23,7 @@ import {
   IconWorld,
 } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Explain } from '../../components/repo';
 import type { DeploymentItem, DeploymentsResponse } from '../../../shared/types';
 import {
   Counter,
@@ -348,7 +349,7 @@ export function Deployments() {
       <PageHeader
         title="Deployments"
         icon={<IconRocket size={26} stroke={1.6} />}
-        description="Where your code goes live, how often, and whether it worked."
+        description="Where this project's code goes live, how often, and whether it worked."
         stats={query.data?.total ? <DeploymentStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}
@@ -386,9 +387,15 @@ export function Deployments() {
                   <SectionHeader
                     title="Environments"
                     caption={
-                      exactTotals
-                        ? 'All-time deployments per environment and how the latest one went'
-                        : 'Deployments per environment and how the latest one went'
+                      <>
+                        {exactTotals
+                          ? 'All-time deployments per environment and how the latest one went'
+                          : 'Deployments per environment and how the latest one went'}
+                        <Explain>
+                          A deployment puts a version of the code somewhere people use it. Each place is an
+                          environment: a website, a package registry, a test server or production.
+                        </Explain>
+                      </>
                     }
                   />
                   <Environments environments={data.environments} />

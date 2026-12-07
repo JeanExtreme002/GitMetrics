@@ -12,6 +12,7 @@ import {
   QueryView,
   SectionHeader,
 } from '../../components/ui';
+import { Explain } from '../../components/repo';
 import { compact, date, dayLabel, num, percent } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
 import { type TrafficGap, withGaps } from '../../lib/traffic';
@@ -131,7 +132,7 @@ export function Traffic() {
       <PageHeader
         title="Traffic"
         icon={<IconChartArea size={26} stroke={1.6} />}
-        description="Who is visiting and cloning this repository, and where they come from."
+        description="Who is visiting and cloning this repository, and where they come from. Only people who can push to it can see this."
         stats={query.data?.available ? <TrafficStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}
@@ -161,9 +162,19 @@ export function Traffic() {
                 <SectionHeader
                   title={kind === 'views' ? 'Page views' : 'Git clones'}
                   caption={
-                    data.trackedSince
-                      ? `GitHub keeps 14 days of traffic. GitMetrics saves every snapshot on this computer, so history builds up from ${date(data.trackedSince)}.`
-                      : 'The last 14 days, as reported by GitHub'
+                    <>
+                      {kind === 'views'
+                        ? `${num(data.views.count)} views from ${num(data.views.uniques)} ${data.views.uniques === 1 ? 'visitor' : 'visitors'} in the last 14 days`
+                        : `${num(data.clones.count)} clones by ${num(data.clones.uniques)} ${data.clones.uniques === 1 ? 'cloner' : 'cloners'} in the last 14 days`}
+                      {data.trackedSince
+                        ? `. GitMetrics saves every snapshot on this computer, so history builds up from ${date(data.trackedSince)}`
+                        : ''}
+                      <Explain>
+                        {kind === 'views'
+                          ? 'A view is a page of the repository opened on GitHub; a visitor is a different person, counted once however many pages they open. GitHub keeps only the last 14 days.'
+                          : 'A clone is a full copy downloaded with Git, by a person or often by an automated build. Cloners are the different people or machines. GitHub keeps only the last 14 days.'}
+                      </Explain>
+                    </>
                   }
                   right={
                     <>
@@ -231,7 +242,15 @@ export function Traffic() {
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
                     title="Top referrers"
-                    caption="Sites that sent visitors here in the last 14 days"
+                    caption={
+                      <>
+                        Sites that sent visitors here in the last 14 days
+                        <Explain>
+                          Where people clicked a link to this repository. github.com means from GitHub itself:
+                          a search, a profile or another repository.
+                        </Explain>
+                      </>
+                    }
                   />
                   <TrafficRanking
                     empty="No referrers in the last 14 days."
@@ -244,7 +263,10 @@ export function Traffic() {
                   />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
-                  <SectionHeader title="Popular content" caption="Most visited pages of this repository" />
+                  <SectionHeader
+                    title="Popular content"
+                    caption="Most visited pages of this repository in the last 14 days"
+                  />
                   <TrafficRanking
                     empty="No page views in the last 14 days."
                     items={data.paths.map((p) => {

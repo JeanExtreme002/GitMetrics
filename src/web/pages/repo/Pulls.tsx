@@ -14,6 +14,7 @@ import {
 import { useState } from 'react';
 import type { PersonCount, PullItem, PullsResponse } from '../../../shared/types';
 import { MonthlyChart } from '../../components/monthly';
+import { Explain } from '../../components/repo';
 import {
   Counter,
   Counters,
@@ -87,7 +88,7 @@ function Sizes({ sizes }: { sizes: PullsResponse['sizes'] }) {
   const [active, setActive] = useState<string | null>(null);
   const total = sizes.reduce((s, x) => s + x.count, 0);
   return (
-    <Group gap="xl" wrap="nowrap" align="center">
+    <Group gap="xl" wrap="nowrap" align="center" className="donut-split">
       <Box className="donut">
         <DonutChart
           data={sizes
@@ -240,8 +241,8 @@ export function Pulls() {
       <PageHeader
         title="Pull requests"
         icon={<IconGitPullRequest size={26} stroke={1.6} />}
-        description="How changes flow into the project and how quickly they land."
-        stats={hasData ? <PullStats data={query.data!} /> : undefined}
+        description="How proposed changes flow into the project and how quickly they land. Open one to see its whole story."
+        stats={query.data && hasData ? <PullStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}
       />
@@ -264,7 +265,15 @@ export function Pulls() {
               <MonthlyChart
                 kind="pr"
                 title="Pull requests per month"
-                caption="Opened, merged and closed in each month"
+                caption={
+                  <>
+                    Opened, merged and closed in each month
+                    <Explain>
+                      Merged means the change was accepted into the code; closed means it was turned down or
+                      given up without merging. Many more opened than finished means work is piling up.
+                    </Explain>
+                  </>
+                }
                 initial={data.monthly}
                 series={[
                   { name: 'opened', label: 'Opened', color: semantic.open },
@@ -288,7 +297,15 @@ export function Pulls() {
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
                     title="Pull request size"
-                    caption={`Lines changed, ${sampleScope(data.sampleSize, total, 'pull requests')}`}
+                    caption={
+                      <>
+                        Lines changed, {sampleScope(data.sampleSize, total, 'pull requests')}
+                        <Explain>
+                          Small pull requests are easier to review well and tend to land sooner. A lot of L
+                          and XL ones can explain slow or shallow reviews.
+                        </Explain>
+                      </>
+                    }
                   />
                   <Sizes sizes={data.sizes} />
                   <Box mt={44}>
@@ -302,7 +319,7 @@ export function Pulls() {
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
                     title={openOrder === 'oldest' ? 'Waiting the longest' : 'Opened most recently'}
-                    caption={`Open pull requests still waiting for a review or decision, ${openOrder} first${limited ? `, among the latest ${num(data.sampleSize)}` : ''}`}
+                    caption={`Open pull requests still waiting for a review or decision, ${openOrder} first${limited ? `, among the latest ${num(data.sampleSize)}` : ''}. Open one for its timeline, checks and who could review it`}
                     right={
                       <SegmentedControl
                         size="xs"

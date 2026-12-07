@@ -266,6 +266,14 @@ export function Home() {
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <SectionTitle
             title={title}
+            // Pins are easy to miss: said where they show, until there is one.
+            caption={
+              !pinned.length
+                ? 'Your most starred. Pin any repository to keep it here'
+                : pinned.length >= highlighted.length
+                  ? 'The repositories you pinned'
+                  : 'Your pins first, then your most starred'
+            }
             action={
               // Your own, as the page is about you: the list opens on them, the count matching it.
               <Button
@@ -291,7 +299,7 @@ export function Home() {
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>
           <Box className="activity-col">
-            <SectionTitle title="Recent activity" />
+            <SectionTitle title="Recent activity" caption="Your repositories with the latest pushes" />
             <Box className="activity-body">
               <RecentActivity repos={mine} />
             </Box>

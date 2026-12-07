@@ -2,6 +2,78 @@
   --app-surface: var(--mantine-color-body);
 }
 
+/*
+ * Light mode's quieter tokens, made to read: Mantine's dimmed gray falls under WCAG's 4.5:1 on the
+ * page, and its hover shade is the page's own gray, so rows showed no hover at all. The doubled
+ * :root outranks the values Mantine writes at run time.
+ */
+:root:root[data-mantine-color-scheme='light'] {
+  --mantine-color-dimmed: #59636e;
+  --mantine-color-default-hover: #eef1f4;
+}
+
+/* One focus ring for everything reached with the keyboard, Mantine's or not. */
+:where(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+/* Tooltips: as wide as their words up to a short line, then wrapping, never past a phone's edge. */
+.mantine-Tooltip-tooltip {
+  width: max-content;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 5px 9px;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+
+/* Dark mode's tooltips: a raised gray with light text, rather than Mantine's glaring light box. */
+[data-mantine-color-scheme='dark'] .mantine-Tooltip-tooltip {
+  --tooltip-bg: #3d444d;
+  --tooltip-color: #f0f6fc;
+  box-shadow: 0 6px 18px rgb(1 4 9 / 0.55);
+}
+
+[data-mantine-color-scheme='light'] .mantine-Tooltip-tooltip {
+  --tooltip-bg: #25292e;
+  --tooltip-color: #fff;
+}
+
+/* A page's title and its words under it. */
+.page-title {
+  letter-spacing: -0.012em;
+}
+
+.page-description {
+  text-wrap: pretty;
+}
+
+.section-caption {
+  text-wrap: pretty;
+}
+
+/* A small info mark beside a title: quiet until pointed at or focused. */
+.info-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 99px;
+  background: none;
+  color: var(--mantine-color-dimmed);
+  cursor: help;
+  transition: color 120ms ease;
+}
+
+.info-hint:hover,
+.info-hint:focus-visible {
+  color: var(--mantine-color-text);
+}
+
 [data-mantine-color-scheme='light'] body {
   background: var(--mantine-color-gray-0);
 }
@@ -84,6 +156,10 @@
 
 .search-button:hover {
   border-color: var(--mantine-color-dark-3);
+}
+
+[data-mantine-color-scheme='light'] .search-button:hover {
+  border-color: var(--mantine-color-gray-5);
 }
 
 .hover-card {
@@ -314,6 +390,11 @@
   padding: 2px 22px;
   border-left: 1px solid var(--mantine-color-default-border);
   cursor: default;
+}
+
+.mini-stat:focus-visible {
+  outline-offset: 4px;
+  border-radius: var(--mantine-radius-sm);
 }
 
 .mini-stat:first-child {
@@ -752,7 +833,55 @@ a.bar-link:hover {
 
 .repo-counter {
   color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1));
+  border-radius: var(--mantine-radius-sm);
   cursor: default;
+}
+
+/* The number leads; its icon and label stay a step back, so a row of them scans fast. */
+.counter-value {
+  color: var(--mantine-color-text);
+  letter-spacing: -0.01em;
+}
+
+.counter-icon {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+}
+
+/* A number with an explanation: its label dotted, as an abbreviation is, and a help cursor. */
+:is(.repo-counter, .mini-stat)[data-hint] {
+  cursor: help;
+}
+
+:is(.repo-counter, .mini-stat)[data-hint] .counter-label {
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, var(--mantine-color-dimmed) 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 120ms ease;
+}
+
+:is(.repo-counter, .mini-stat)[data-hint]:hover .counter-label,
+:is(.repo-counter, .mini-stat)[data-hint]:focus-visible .counter-label {
+  color: var(--mantine-color-text);
+  text-decoration-color: currentColor;
+}
+
+.repo-counter:focus-visible {
+  outline-offset: 4px;
+}
+
+.counters {
+  row-gap: var(--mantine-spacing-md);
+}
+
+@media (max-width: 36em) {
+  .counters:has(> :nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    column-gap: 48px;
+    row-gap: 14px;
+  }
 }
 
 .repo-pill {
@@ -1401,6 +1530,8 @@ a.pull-row {
   align-items: center;
   gap: 8px;
   overflow: hidden;
+  width: max-content;
+  max-width: calc(100vw - 32px);
   padding: 9px 16px 9px 13px;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: 6px;

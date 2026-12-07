@@ -14,6 +14,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Explain } from '../../components/repo';
 import type { ActionsResponse, WorkflowStat } from '../../../shared/types';
 import {
   Counter,
@@ -291,7 +292,7 @@ function Triggers({ events }: { events: ActionsResponse['events'] }) {
   const total = slices.reduce((s, e) => s + e.value, 0);
   const max = Math.max(1, ...slices.map((s) => s.value));
   return (
-    <Group gap="xl" wrap="nowrap" align="center">
+    <Group gap="xl" wrap="nowrap" align="center" className="donut-split">
       <Box className="donut">
         <DonutChart
           data={slices.map((s) => ({
@@ -362,8 +363,8 @@ export function Actions() {
       <PageHeader
         title="Actions"
         icon={<IconPlayerPlay size={26} stroke={1.6} />}
-        description="Health and speed of your GitHub Actions workflows over the last 30 days."
-        stats={hasData ? <ActionStats data={query.data!} /> : undefined}
+        description="Whether the automated jobs that build and test this repository pass, and how long they take, over the last 30 days."
+        stats={query.data && hasData ? <ActionStats data={query.data} /> : undefined}
         statsFrom="xl"
         onRefresh={query.refresh}
         refreshing={query.refreshing}
@@ -387,6 +388,13 @@ export function Actions() {
           const sample = data.sampleSize ?? data.totalRuns;
           const limited = sample < data.totalRuns;
           const days = data.daily.length;
+          // Of the days the chart shows, so the share always matches it, however much was read.
+          const shown = data.daily.reduce(
+            (t, d) => ({ success: t.success + d.success, failure: t.failure + d.failure }),
+            { success: 0, failure: 0 },
+          );
+          const shownRate =
+            shown.success + shown.failure ? shown.success / (shown.success + shown.failure) : null;
           return (
             <>
               {limited && !data.exactDaily && (
@@ -403,7 +411,7 @@ export function Actions() {
               <Box>
                 <SectionHeader
                   title="Runs per day"
-                  caption={`Finished runs by result over the last ${num(days)} days`}
+                  caption={`Finished runs by result over the last ${num(days)} days${shownRate === null ? '' : `: ${percent(shownRate, 1)} passed`}`}
                 />
                 <BarChart
                   h={260}
@@ -456,7 +464,17 @@ export function Actions() {
               <Box mt={44}>
                 <SectionHeader
                   title="Workflows"
-                  caption="Runs, success rate and duration of each workflow; dots are the latest results"
+                  caption={
+                    <>
+                      Runs, success rate and duration of each workflow; dots are the latest results, newest on
+                      the right
+                      <Explain>
+                        A workflow is an automated job set up in the repository, such as running the tests on
+                        every pull request. One that fails often, or takes much longer than the rest, is the
+                        place to look first.
+                      </Explain>
+                    </>
+                  }
                 />
                 <Workflows workflows={data.workflows} />
               </Box>

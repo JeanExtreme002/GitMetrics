@@ -1,0 +1,139 @@
+/* People and lists: Radar, an account's pages, your pull requests and the repositories list. */
+
+/* A label that explains itself on hover: a hint that there's more to read, without an extra icon. */
+.people-hint {
+  cursor: help;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--mantine-radius-xs);
+}
+
+.people-hint:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.people-hint .mantine-Text-root {
+  text-decoration: underline dotted color-mix(in srgb, var(--mantine-color-dimmed) 55%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* A long page's parts, as one quiet line of jumps. */
+.people-contents {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: -8px 0 28px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  white-space: nowrap;
+}
+
+.people-contents-label {
+  flex: none;
+  margin-right: 8px;
+}
+
+.people-contents-link {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  transition: background-color 120ms ease;
+}
+
+.people-contents-link:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+/* On a phone the line scrolls sideways: its end fades, to show there's more. */
+@media (max-width: 48em) {
+  .people-contents {
+    mask-image: linear-gradient(to right, #000 82%, transparent);
+  }
+}
+
+/* A part jumped to stops under the header, not behind it. */
+.people-anchor {
+  scroll-margin-top: 80px;
+}
+
+/* Before anyone is picked: steps, then what a look shows, straight on the page. */
+.people-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 50%;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.people-find {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+/* What the chosen tab holds, in one line over the list. */
+.people-tab-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+
+/* A header number that is also a way into its list. */
+.people-counter {
+  border-radius: var(--mantine-radius-md);
+  padding: 4px 8px;
+  margin: -4px -8px;
+  transition: background-color 120ms ease;
+}
+
+.people-counter:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.people-counter[aria-pressed='true'] .mantine-Text-root:first-of-type {
+  color: var(--mantine-color-text);
+}
+
+.people-counter[aria-pressed='true'] {
+  box-shadow: inset 0 -2px 0 var(--mantine-color-text);
+  border-radius: var(--mantine-radius-md) var(--mantine-radius-md) 0 0;
+}
+
+/* The repositories list on phones: a row each, instead of a table scrolled sideways. */
+.people-repo-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  color: inherit;
+  text-decoration: none;
+  transition: background 120ms ease;
+}
+
+.people-repo-row:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.people-repo-row:last-child {
+  border-bottom: 0;
+}
+
+.people-repo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 6px;
+}

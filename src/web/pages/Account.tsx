@@ -516,6 +516,7 @@ export function Account() {
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <SectionTitle
             title="Repositories"
+            caption="The ones pushed to most recently"
             action={
               <Button
                 component={Link}
@@ -557,7 +558,10 @@ export function Account() {
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col lines-between">
           {/* Its most starred, each opening its Stars page, as the home page's ranking does. */}
-          <SectionTitle title="Most starred" />
+          <SectionTitle
+            title="Most starred"
+            caption="Its own work people starred the most: each opens its stars"
+          />
           {account.top.length ? (
             <div className="rank-list">
               {account.top.map((repo) => (

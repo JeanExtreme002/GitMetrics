@@ -11,6 +11,7 @@ import {
   IconTag,
 } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Explain } from '../../components/repo';
 import type { ReleaseItem, ReleasesResponse } from '../../../shared/types';
 import {
   Counter,
@@ -90,7 +91,15 @@ function History({ monthly }: { monthly: ReleasesResponse['monthly'] }) {
       <SectionHeader
         title="Releases per month"
         caption={
-          hasPre ? 'Stable releases and pre-releases published each month' : 'Releases published each month'
+          <>
+            {hasPre
+              ? 'Stable releases and pre-releases published each month'
+              : 'Releases published each month'}
+            <Explain>
+              A release is a numbered version of the project published on GitHub, often with files to
+              download. A pre-release is a trial version published ahead of a stable one.
+            </Explain>
+          </>
         }
         right={
           <SegmentedControl
@@ -259,7 +268,7 @@ export function Releases() {
       <PageHeader
         title="Releases"
         icon={<IconTag size={26} stroke={1.6} />}
-        description="How often you ship and how many people download what you ship."
+        description="How often this project ships a new version, and how many people download what it ships."
         stats={query.data?.total ? <ReleaseStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}

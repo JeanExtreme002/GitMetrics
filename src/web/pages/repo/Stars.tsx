@@ -9,6 +9,7 @@ import {
   IconTrophy,
 } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Explain } from '../../components/repo';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import type { StarPoint, StarsResponse } from '../../../shared/types';
 import {
@@ -71,7 +72,7 @@ function Milestones({ data }: { data: StarsResponse }) {
   const next = MARKS.find((m) => m > data.total);
   return (
     <Box>
-      <SectionHeader title="Milestones" caption="When the repository reached each mark" />
+      <SectionHeader title="Milestones" caption="When the repository reached each round number of stars" />
       <div className="rank-list lines-between">
         {next && (
           <div className="milestone-row milestone-next">
@@ -211,7 +212,7 @@ export function Stars() {
       <PageHeader
         title="Stars"
         icon={<IconStar size={26} stroke={1.6} />}
-        description="How fast people are discovering and bookmarking this repository."
+        description="How fast people are discovering this repository. A star is a bookmark on GitHub, and a common sign of interest."
         stats={query.data && query.data.total > 0 ? <StarStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}
@@ -240,13 +241,28 @@ export function Stars() {
           const points = resampleCumulative(data.points, 'stars', from || undefined);
           const spanDays = points.length ? (Date.now() - new Date(points[0]!.date).getTime()) / DAY : 0;
           const monthly = data.monthly.filter((m) => `${m.month}-31` >= from);
+          // From the total just before the period, not the chart's first point, which already counts
+          // its first day.
+          const before = data.points.filter((p) => p.date.slice(0, 10) < from).at(-1)?.stars ?? 0;
+          const gained = (data.points.at(-1)?.stars ?? 0) - before;
+          const best = monthly.reduce<(typeof monthly)[number] | null>(
+            (top, m) => (m.stars > (top?.stars ?? 0) ? m : top),
+            null,
+          );
 
           return (
             <>
               <Box>
                 <SectionHeader
                   title="Star history"
-                  caption="Cumulative stars over time"
+                  caption={
+                    range === 'all'
+                      ? `Total stars over time: ${num(data.total)}${data.firstStarAt ? ` since the first one, on ${date(data.firstStarAt)}` : ''}`
+                      : // A sampled history can't say exactly where the period starts: no count then.
+                        data.sampled
+                        ? 'Total stars over time, in this period'
+                        : `Total stars over time: +${num(gained)} in this period`
+                  }
                   right={
                     <>
                       {data.sampled && (
@@ -287,7 +303,17 @@ export function Stars() {
                 <Grid.Col span={{ base: 12, lg: 8 }}>
                   <SectionHeader
                     title="New stars per month"
-                    caption="Stars gained each month in the selected period"
+                    caption={
+                      <>
+                        {best
+                          ? `Stars gained each month in the selected period. Best: ${monthName(best.month)}, +${num(best.stars)}`
+                          : 'Stars gained each month in the selected period'}
+                        <Explain>
+                          A spike usually follows a mention somewhere: a post, a newsletter or a list. Steady
+                          months mean people keep finding it on their own.
+                        </Explain>
+                      </>
+                    }
                   />
                   <BarChart
                     h={300}

@@ -1,0 +1,69 @@
+/*
+ * The app's shell: the top bar, the sidebars, the search and the bar that says where you are on a
+ * phone. Loaded after styles.css, from Layout.
+ */
+
+/* Sidebar rows a little denser on a desktop, so a repository's thirteen pages fit without
+   scrolling; a phone keeps Mantine's taller rows, easier to tap. */
+@media (min-width: 48em) {
+  .nav-link.mantine-NavLink-root {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+}
+
+.nav-link[data-active] {
+  font-weight: 600;
+}
+
+/* The group labels of the sidebar: Popularity, Activity, Accounts and the like. */
+.nav-group-label {
+  margin-top: 16px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  letter-spacing: 0.6px;
+}
+
+/* The search in the top bar: wide enough for a scope chip and what it searches. */
+.app-header .search-button {
+  width: min(520px, 42vw);
+}
+
+.app-header .search-button:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.search-kbd {
+  flex: none;
+}
+
+/* On a phone: which repository or organization, and which page, under the top bar. Full width,
+   held under the top bar while scrolling, so where you are never scrolls away. */
+.phone-context {
+  position: sticky;
+  top: var(--app-shell-header-height, 60px);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% + var(--mantine-spacing-md) * 2);
+  margin: calc(var(--mantine-spacing-md) * -1) calc(var(--mantine-spacing-md) * -1) var(--mantine-spacing-md);
+  padding: 10px var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+}
+
+[data-mantine-color-scheme='dark'] .phone-context {
+  background: var(--mantine-color-dark-8);
+}
+
+.phone-context:active {
+  background: var(--mantine-color-default-hover);
+}
+
+.phone-context-page {
+  flex: none;
+  max-width: 45%;
+  color: var(--mantine-color-dimmed);
+}

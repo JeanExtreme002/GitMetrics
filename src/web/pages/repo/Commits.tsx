@@ -10,9 +10,10 @@ import {
 } from '@tabler/icons-react';
 import { useElementSize } from '@mantine/hooks';
 import { MarkGithubIcon } from '@primer/octicons-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CommitsResponse } from '../../../shared/types';
 import { PunchCard } from '../../components/punch';
+import { Explain } from '../../components/repo';
 import { Counter, Counters, NoData, PageHeader, QueryView, SectionHeader } from '../../components/ui';
 import { axisNumber, dayLabel, hourLabel, num, relative, timeTick } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -25,7 +26,7 @@ function CommitStats({ data }: { data: CommitsResponse }) {
       <Counter
         icon={IconGitCommit}
         value={num(data.totals.lastYear)}
-        label="This year"
+        label="Last 12 months"
         hint="Commits in the last 52 weeks"
       />
       <Counter
@@ -73,8 +74,14 @@ function ContributionCalendar({ daily }: { daily: CommitsResponse['daily'] }) {
   // The heatmap adds one trailing gap after the last column.
   const fitted = (width - CAL_LABELS - CAL_GAP) / weeks - CAL_GAP;
   const rectSize = width ? Math.min(Math.max(fitted, CAL_MIN), 26) : 16;
+  // When the year doesn't fit, as on a phone, it opens on the latest weeks: the ones people look for.
+  const viewport = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = viewport.current;
+    if (element) element.scrollLeft = element.scrollWidth;
+  }, [width]);
   return (
-    <ScrollArea type="auto">
+    <ScrollArea type="auto" viewportRef={viewport}>
       <Box ref={ref} miw={weeks * (CAL_MIN + CAL_GAP) + CAL_LABELS}>
         <Heatmap
           data={Object.fromEntries(Object.entries(daily).filter(([, v]) => v > 0))}
@@ -119,10 +126,10 @@ function LatestCommits({ commits }: { commits: CommitsResponse['recent'] }) {
             <Text size="sm" truncate>
               {c.message}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed" truncate className="commit-author">
               {c.author}
             </Text>
-            <Text size="xs" c="dimmed" ff="monospace">
+            <Text size="xs" c="dimmed" ff="monospace" className="commit-sha">
               {c.sha.slice(0, 7)}
             </Text>
             <Text size="xs" c="dimmed" ta="right" style={{ whiteSpace: 'nowrap' }}>
@@ -158,7 +165,7 @@ export function Commits() {
       <PageHeader
         title="Commits"
         icon={<IconGitCommit size={26} stroke={1.6} />}
-        description="The rhythm of work on the default branch."
+        description="The rhythm of work on the default branch: when changes land, how often and how big they are."
         stats={query.data && !query.data.pending ? <CommitStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}
@@ -174,14 +181,25 @@ export function Commits() {
           return (
             <>
               <Box>
-                <SectionHeader title="Contribution calendar" caption="Commits per day over the last year" />
+                <SectionHeader
+                  title="Contribution calendar"
+                  caption={`Commits per day over the last year, ${num(data.totals.lastYear)} in all. The stronger the color, the more commits`}
+                />
                 <ContributionCalendar daily={data.daily} />
               </Box>
 
               <Box mt={44}>
                 <SectionHeader
                   title="Code frequency"
-                  caption="Lines added and removed per week"
+                  caption={
+                    <>
+                      Lines added and removed per week
+                      <Explain>
+                        Green above the line is code added, red below is code removed. Tall bars usually mean
+                        a big feature, generated files or a cleanup; steady small bars mean regular work.
+                      </Explain>
+                    </>
+                  }
                   right={
                     data.codeFrequency && (
                       <SegmentedControl
@@ -225,7 +243,10 @@ export function Commits() {
 
               <Grid gap={48} mt={44}>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
-                  <SectionHeader title="Weekly commits" caption="Commits per week over the last 52 weeks" />
+                  <SectionHeader
+                    title="Weekly commits"
+                    caption={`Commits per week over the last 52 weeks, ${num(data.totals.avgPerWeek)} on average`}
+                  />
                   <BarChart
                     h={240}
                     data={data.weekly}
@@ -239,7 +260,16 @@ export function Commits() {
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
                     title="When commits happen"
-                    caption="Day of the week and hour, all time (UTC)"
+                    caption={
+                      <>
+                        Day of the week and hour, all time (UTC)
+                        <Explain>
+                          Each dot is an hour of the week: the bigger and stronger, the more commits were made
+                          then. Hours are in UTC, so they may be shifted from the authors&apos; own time
+                          zones.
+                        </Explain>
+                      </>
+                    }
                   />
                   {data.punchCard.some((p) => p.commits > 0) ? (
                     <PunchCard

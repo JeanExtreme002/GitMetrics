@@ -251,6 +251,10 @@ export function ReportModal({
     >
       {step.kind === 'choose' && (
         <>
+          {/* What the file is, before what goes in it: not everyone knows what a report here holds. */}
+          <Text size="sm" c="dimmed" mt={-6} mb="md">
+            A Markdown file of their pull requests in this period, to keep or share. Pick what goes in it.
+          </Text>
           <Stack gap={20} mt={4}>
             <Box>
               <Heading>Pull requests they opened</Heading>

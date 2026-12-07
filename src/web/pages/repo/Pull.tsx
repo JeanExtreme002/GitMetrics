@@ -282,10 +282,18 @@ const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-dig
 /** Dates (or times, for a pull request shorter than two days) along the bar. */
 function axisTicks(createdAt: string, total: number) {
   const start = new Date(createdAt).getTime();
-  return [0, 0.25, 0.5, 0.75, 1].map((f) => {
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => {
     const at = new Date(start + f * total * 3_600_000);
     return { left: f * 100, label: total < 48 ? clock.format(at) : dayLabel(at.toISOString()) };
   });
+  // A short pull request repeats the same minute or day along the bar: each label once is enough, and
+  // the first and last ones always show.
+  const end = ticks.at(-1)?.label;
+  return ticks.map((t, i) =>
+    i > 0 && i < ticks.length - 1 && (t.label === ticks[i - 1]?.label || t.label === end)
+      ? { ...t, label: '' }
+      : t,
+  );
 }
 
 function TimeSpent({ pull }: { pull: PullDetail }) {

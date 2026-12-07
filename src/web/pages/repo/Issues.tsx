@@ -13,6 +13,7 @@ import {
 import { useState } from 'react';
 import type { IssueItem, IssuesResponse, PersonCount } from '../../../shared/types';
 import { MonthlyChart } from '../../components/monthly';
+import { Explain } from '../../components/repo';
 import {
   Counter,
   Counters,
@@ -57,7 +58,7 @@ function Labels({ labels }: { labels: IssuesResponse['labels'] }) {
   const top = labels.slice(0, 6);
   const max = Math.max(1, ...top.map((l) => l.count));
   return (
-    <Group gap="xl" wrap="nowrap" align="center">
+    <Group gap="xl" wrap="nowrap" align="center" className="donut-split">
       <Box className="donut">
         <DonutChart
           data={top.map((l) => ({
@@ -215,7 +216,7 @@ export function Issues() {
         title="Issues"
         icon={<IconCircleDot size={26} stroke={1.6} />}
         description="What people report and ask for, and how fast it gets resolved."
-        stats={hasData ? <IssueStats data={query.data!} /> : undefined}
+        stats={query.data && hasData ? <IssueStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}
       />
@@ -229,7 +230,7 @@ export function Issues() {
               <EmptyState
                 icon={<IconCircleDot size={28} stroke={1.5} />}
                 title="No issues yet"
-                description="Issues opened on this repository will show up here."
+                description="Issues are how people report bugs and ask for changes. When someone opens one on this repository, how many come in and how fast they're resolved show up here."
               />
             );
           }
@@ -238,7 +239,15 @@ export function Issues() {
               <MonthlyChart
                 kind="issue"
                 title="Issues per month"
-                caption="Opened and closed in each month"
+                caption={
+                  <>
+                    Opened and closed in each month
+                    <Explain>
+                      Issues are how people report bugs and ask for features. When more are opened than closed
+                      month after month, the backlog is growing.
+                    </Explain>
+                  </>
+                }
                 initial={data.monthly}
                 series={[
                   { name: 'opened', label: 'Opened', color: semantic.open },

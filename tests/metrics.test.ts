@@ -157,6 +157,17 @@ describe('issues', () => {
 });
 
 describe('contributors', () => {
+  it("never counts fewer people than it lists, when GitHub's count lags behind its statistics", () => {
+    const person = (login: string) => ({
+      total: 1,
+      author: { login, avatar_url: '', html_url: '' },
+      weeks: [{ w: Date.parse('2025-06-01') / 1000, a: 1, d: 0, c: 1 }],
+    });
+    const result = buildContributors([person('ana'), person('bo'), person('cy')], [], 1, now);
+    expect(result.total).toBe(3);
+    expect(buildContributors([person('ana')], [], 7, now).total).toBe(7);
+  });
+
   it('derives totals, activity and new contributors', () => {
     const week = (iso: string) => Date.parse(iso) / 1000;
     const result = buildContributors(

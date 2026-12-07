@@ -64,6 +64,7 @@ import {
 import { repoPath } from '../components/repo';
 import { languageColor } from '../lib/languages';
 import { Repositories } from './Repositories';
+import '../styles/people.css';
 
 /*
  * An organization's pages beyond its overview, each reached from its own sidebar: its
@@ -270,6 +271,11 @@ export function People() {
                 icon={IconUsers}
                 value={num(query.data.total)}
                 label={query.data.member ? 'Members' : 'Public members'}
+                hint={
+                  query.data.member
+                    ? 'Everyone who belongs to the organization'
+                    : 'Members who chose to show it on their profile; you see these because you are not a member'
+                }
               />
               {query.data.member && (
                 <Counter
@@ -331,7 +337,10 @@ export function People() {
               </Box>
             )}
             {(shownMembers.length > 0 || shown.length === 0) && (
-              <SectionTitle title={data.member ? 'Members' : 'Public members'} />
+              <SectionTitle
+                title={data.member ? 'Members' : 'Public members'}
+                caption="Each one opens their page, with their repositories and their Radar"
+              />
             )}
             <PeopleGrid people={shownMembers.slice(0, limit)} tagOf={ownerTag} />
             {shown.length === 0 && shownOwners.length === 0 && (
@@ -589,9 +598,10 @@ function QualityStat({ measure, of }: { measure: QualityMeasure; of: number }) {
   const { label, hint, icon: Icon } = QUALITY[measure.key];
   const ratio = of ? measure.count / of : 0;
   return (
-    <Tooltip label={hint} position="top-start">
+    <Tooltip label={hint} position="top-start" multiline maw={280}>
       <Box className="quality-stat">
-        <Group gap={6} wrap="nowrap">
+        {/* Underlined in dots, as Radar's numbers: there's an explanation to read. */}
+        <Group gap={6} wrap="nowrap" className="people-hint">
           <Icon size={15} stroke={1.7} color="var(--mantine-color-dimmed)" />
           <Text size="sm" c="dimmed">
             {label}
@@ -1275,7 +1285,12 @@ export function Quality() {
                 label="Active"
                 hint="Its own repositories, not forks, not archived: what this page measures"
               />
-              <Counter icon={IconBook2} value={num(quality.archived)} label="Archived" />
+              <Counter
+                icon={IconBook2}
+                value={num(quality.archived)}
+                label="Archived"
+                hint="Read-only repositories, kept for reference: left out of what this page measures"
+              />
             </Counters>
           )
         }
@@ -1290,7 +1305,10 @@ export function Quality() {
             <EmptyState icon={<IconChecklist size={28} />} title="No active repositories to measure" />
           ) : (
             <>
-              <SectionTitle title="Quality" caption={`Across its ${num(h.active)} active repositories`} />
+              <SectionTitle
+                title="Quality"
+                caption={`The share of its ${num(h.active)} active repositories that has each: point at one to see what it checks`}
+              />
               <SimpleGrid
                 cols={{ base: 2, md: 4 }}
                 spacing={0}
