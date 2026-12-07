@@ -388,6 +388,13 @@ export function Actions() {
           const sample = data.sampleSize ?? data.totalRuns;
           const limited = sample < data.totalRuns;
           const days = data.daily.length;
+          // Of the days the chart shows, so the share always matches it, however much was read.
+          const shown = data.daily.reduce(
+            (t, d) => ({ success: t.success + d.success, failure: t.failure + d.failure }),
+            { success: 0, failure: 0 },
+          );
+          const shownRate =
+            shown.success + shown.failure ? shown.success / (shown.success + shown.failure) : null;
           return (
             <>
               {limited && !data.exactDaily && (
@@ -404,7 +411,7 @@ export function Actions() {
               <Box>
                 <SectionHeader
                   title="Runs per day"
-                  caption={`Finished runs by result over the last ${num(days)} days: ${percent(data.successRate, 1)} passed`}
+                  caption={`Finished runs by result over the last ${num(days)} days${shownRate === null ? '' : `: ${percent(shownRate, 1)} passed`}`}
                 />
                 <BarChart
                   h={260}

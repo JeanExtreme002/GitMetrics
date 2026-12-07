@@ -219,7 +219,7 @@ function Ranking({
         {data.reviewers.length
           ? `Nobody here has reviewed ${ENOUGH} pull requests yet, enough to rank by this.`
           : data.pulls
-            ? `None of the ${num(data.pulls)} pull requests read had a review from a person: they were merged without one, or reviewed only by bots.`
+            ? `None of the ${num(data.pulls)} pull requests read had a review from someone other than its author. Reviews by apps don't count.`
             : 'No reviews yet.'}
       </NoData>
     );

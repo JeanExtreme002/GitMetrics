@@ -44,12 +44,7 @@ function ContributorStats({ data }: { data: ContributorsResponse }) {
     <Counters>
       <Counter
         icon={IconUsers}
-        // GitHub's own count can lag behind its statistics: never fewer than the people listed below.
-        value={num(
-          data.total == null && !data.contributors.length
-            ? null
-            : Math.max(data.total ?? 0, data.contributors.length),
-        )}
+        value={num(data.total)}
         label="Contributors"
         hint="Everyone with a commit, including people without a GitHub account"
       />

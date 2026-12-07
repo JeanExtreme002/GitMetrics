@@ -254,15 +254,17 @@ function Totals({
   return (
     <Counters>
       {TOTALS.map((t) => (
-        <UnstyledButton
-          key={t.filter}
-          className="people-counter"
-          aria-pressed={active === t.filter}
-          aria-label={`${t.label}: ${num(data.counts[t.filter])}. Show them`}
-          onClick={() => onPick(t.filter)}
-        >
-          <Counter icon={t.icon} value={num(data.counts[t.filter])} label={t.label} hint={t.hint} />
-        </UnstyledButton>
+        // One stop per total: the button takes the focus and shows the hint, the counter in it doesn't.
+        <Tooltip key={t.filter} label={t.hint} events={{ hover: true, focus: true, touch: false }}>
+          <UnstyledButton
+            className="people-counter"
+            aria-pressed={active === t.filter}
+            aria-label={`${t.label}: ${num(data.counts[t.filter])}. ${t.hint}. Show them`}
+            onClick={() => onPick(t.filter)}
+          >
+            <Counter icon={t.icon} value={num(data.counts[t.filter])} label={t.label} />
+          </UnstyledButton>
+        </Tooltip>
       ))}
     </Counters>
   );

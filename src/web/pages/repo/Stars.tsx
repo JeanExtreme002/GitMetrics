@@ -241,7 +241,10 @@ export function Stars() {
           const points = resampleCumulative(data.points, 'stars', from || undefined);
           const spanDays = points.length ? (Date.now() - new Date(points[0]!.date).getTime()) / DAY : 0;
           const monthly = data.monthly.filter((m) => `${m.month}-31` >= from);
-          const gained = (points.at(-1)?.value ?? 0) - (points[0]?.value ?? 0);
+          // From the total just before the period, not the chart's first point, which already counts
+          // its first day.
+          const before = data.points.filter((p) => p.date.slice(0, 10) < from).at(-1)?.stars ?? 0;
+          const gained = (data.points.at(-1)?.stars ?? 0) - before;
           const best = monthly.reduce<(typeof monthly)[number] | null>(
             (top, m) => (m.stars > (top?.stars ?? 0) ? m : top),
             null,

@@ -682,7 +682,10 @@ function AccountFooter({ onNavigate }: { onNavigate: () => void }) {
   const viewer = data?.viewer;
   if (!viewer) return null;
   const left = rate.data ? rate.data.remaining / rate.data.limit : null;
-  return (
+  const budget = rate.data
+    ? `GitHub allows ${num(rate.data.limit)} API calls an hour. GitMetrics keeps answers, so browsing costs little. Back to ${num(rate.data.limit)} ${relative(rate.data.resetAt)}.`
+    : '';
+  const link = (
     <UnstyledButton component={NavLink} to="/settings" className="account-footer" onClick={onNavigate}>
       <Group gap="sm" wrap="nowrap">
         <Avatar src={viewer.avatarUrl} size={32} radius="xl" />
@@ -698,14 +701,7 @@ function AccountFooter({ onNavigate }: { onNavigate: () => void }) {
       </Group>
       {rate.data && left !== null && (
         // What the budget is, for whoever wonders: GitHub's hourly allowance, and when it refills.
-        <Tooltip
-          label={`GitHub allows ${num(rate.data.limit)} API calls an hour. GitMetrics keeps answers, so browsing costs little. Back to ${num(rate.data.limit)} ${relative(rate.data.resetAt)}.`}
-          position="top"
-          openDelay={400}
-          multiline
-          w={260}
-          fz="xs"
-        >
+        <Tooltip label={budget} position="top" openDelay={400} multiline w={260} fz="xs">
           <Box mt={12}>
             <Group justify="space-between" mb={5}>
               <Text size="xs" c={left < 0.15 ? 'red.6' : 'dimmed'}>
@@ -725,6 +721,21 @@ function AccountFooter({ onNavigate }: { onNavigate: () => void }) {
         </Tooltip>
       )}
     </UnstyledButton>
+  );
+  // From the keyboard the link itself takes the focus: the same explanation shows then.
+  return budget ? (
+    <Tooltip
+      label={budget}
+      position="top"
+      multiline
+      w={260}
+      fz="xs"
+      events={{ hover: false, focus: true, touch: false }}
+    >
+      {link}
+    </Tooltip>
+  ) : (
+    link
   );
 }
 

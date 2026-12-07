@@ -90,7 +90,8 @@ export function buildContributors(
   return {
     pending: stats === null && fallback.length === 0,
     historyPending: stats === null && fallback.length > 0,
-    total: total ?? contributors.length,
+    // GitHub's count can lag behind its statistics: never fewer than the people listed.
+    total: Math.max(total ?? 0, contributors.length),
     contributors,
     activeLast90Days,
     newPerMonth: [...newPerMonth.entries()].map(([month, count]) => ({ month, count })),
