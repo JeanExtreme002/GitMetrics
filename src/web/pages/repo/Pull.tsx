@@ -15,6 +15,7 @@ import {
   Text,
   Title,
   Tooltip,
+  VisuallyHidden,
 } from '@mantine/core';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import {
@@ -23,12 +24,10 @@ import {
   IconCircleDashed,
   IconCircleX,
   IconCheck,
-  IconChevronDown,
   IconClockHour4,
   IconCopy,
   IconEye,
   IconFileDiff,
-  IconFiles,
   IconGitCommit,
   IconGitMerge,
   IconGitPullRequest,
@@ -36,7 +35,6 @@ import {
   IconGitPullRequestDraft,
   IconHourglass,
   IconMessageCircle,
-  IconMessages,
   IconPencil,
   IconUserPlus,
   IconUsers,
@@ -54,12 +52,15 @@ import {
   QueryView,
   RefreshButton,
   SectionHeader,
+  ShowMore,
+  useShowMore,
 } from '../../components/ui';
 import { api } from '../../lib/api';
 import { date, dateTime, dayLabel, hours, num, percent, relative } from '../../lib/format';
 import { reviewerActivity, sharedFolder, span, type ReviewerPoint } from '../../lib/pulls';
 import { usePull, usePullChurn } from '../../lib/queries';
 import { FindReviewers } from '../../components/suggest';
+import { Explain } from '../../components/repo';
 import { semantic } from '../../theme';
 import { stackedBars } from '../../lib/charts';
 
@@ -136,24 +137,37 @@ function PullStats({ pull }: { pull: PullDetail }) {
 
 /** What went into the pull request, as one compact line under the description. */
 function ActivityLine({ pull }: { pull: PullDetail }) {
-  const items: [number, string, string, Icon][] = [
+  // The files changed are in the lines-changed number's hint, and the review threads in the comments'.
+  const items: [number, string, string, Icon, string?][] = [
     [pull.commits, 'commit', 'commits', IconGitCommit],
-    [pull.changedFiles, 'file changed', 'files changed', IconFiles],
-    [pull.comments, 'comment', 'comments', IconMessageCircle],
-    [pull.reviewThreads, 'review thread', 'review threads', IconMessages],
+    [
+      pull.comments,
+      'comment',
+      'comments',
+      IconMessageCircle,
+      `${num(pull.reviewThreads)} ${pull.reviewThreads === 1 ? 'review thread' : 'review threads'}`,
+    ],
     [pull.participants, 'person involved', 'people involved', IconUsers],
   ];
   return (
     <Group gap="lg" wrap="wrap" miw={0} style={{ flex: '1 1 420px' }}>
-      {items.map(([value, one, many, ItemIcon]) => (
+      {items.map(([value, one, many, ItemIcon, hint]) => (
         <Group key={many} gap={6} wrap="nowrap">
           <ItemIcon size={15} stroke={1.7} color="var(--mantine-color-dimmed)" />
-          <Text fz={13} c="dimmed">
-            <Text component="span" inherit fw={600} c="var(--mantine-color-text)" className="tabular">
-              {num(value)}
-            </Text>{' '}
-            {value === 1 ? one : many}
-          </Text>
+          <Tooltip label={hint} disabled={!hint} events={{ hover: true, focus: true, touch: true }}>
+            <Text
+              fz={13}
+              c="dimmed"
+              tabIndex={hint ? 0 : undefined}
+              className={hint ? 'pr-fact-hint' : undefined}
+            >
+              <Text component="span" inherit fw={600} c="var(--mantine-color-text)" className="tabular">
+                {num(value)}
+              </Text>{' '}
+              {value === 1 ? one : many}
+              {hint && <VisuallyHidden>, {hint}</VisuallyHidden>}
+            </Text>
+          </Tooltip>
           {/* The most involved people's faces: who approved first, then most active first. */}
           {many === 'people involved' && pull.involved && pull.involved.length > 0 && (
             <Tooltip.Group openDelay={150} closeDelay={80}>
@@ -364,7 +378,15 @@ function TimeSpent({ pull }: { pull: PullDetail }) {
     <Box mb={44}>
       <SectionHeader
         title="Activity over time"
-        caption={`Each stretch of its ${hours(total)} from opening to ${until}, and every commit, review request, review and comment on the way. Commits go by the date written in them`}
+        caption={
+          <>
+            Its {hours(total)} from opening to {until}, and everything on the way
+            <Explain>
+              Each stretch of time, and every commit, review request, review and comment. Commits go by the
+              date written in them.
+            </Explain>
+          </>
+        }
       />
       {/* One time scale for everything: the stretches on top, a lane per kind of review below. */}
       <div className="pr-time">
@@ -562,7 +584,7 @@ function Timeline({ pull }: { pull: PullDetail }) {
     <Box>
       <SectionHeader
         title="Timeline"
-        caption={`Its key moments at a glance, from opening to ${
+        caption={`Its key moments, from opening to ${
           pull.state === 'MERGED' ? 'merge' : pull.state === 'CLOSED' ? 'closing' : 'now'
         }`}
       />
@@ -683,6 +705,9 @@ function Recurring({ owner, repo, number }: { owner: string; repo: string; numbe
   const query = usePullChurn(owner, repo, number);
   const [by, setBy] = useState<'files' | 'folders'>('files');
   const churn = query.data?.churn;
+  const churnRows = churn ? churn[by] : [];
+  const more = useShowMore(churnRows.length, 6);
+  const shown = churnRows.slice(0, more.shown);
   // Nothing recurs with a single commit, and past GitHub's limits there is no exact answer.
   if (query.isError || (query.data && (!churn || churn.commits < 2))) return null;
   const rows = churn ? churn[by] : [];
@@ -723,7 +748,7 @@ function Recurring({ owner, repo, number }: { owner: string; repo: string; numbe
             </div>
           ))}
         {churn &&
-          rows.map((r) => {
+          shown.map((r) => {
             const slash = r.path.lastIndexOf('/');
             const name = by === 'files' ? r.path.slice(slash + 1) : within(r.path) || '(this folder)';
             const folder = by === 'files' && slash > 0 ? within(r.path.slice(0, slash)) : '';
@@ -763,6 +788,7 @@ function Recurring({ owner, repo, number }: { owner: string; repo: string; numbe
             );
           })}
       </div>
+      {churn && <ShowMore {...more} />}
     </Box>
   );
 }
@@ -772,7 +798,7 @@ const CHECKS_PAGE = 6;
 
 function Checks({ pull }: { pull: PullDetail }) {
   const c = pull.checks;
-  const [shown, setShown] = useState(CHECKS_PAGE);
+  const more = useShowMore(c.list.length, CHECKS_PAGE, CHECKS_PAGE);
   if (!c.list.length) {
     return (
       <Box>
@@ -809,7 +835,7 @@ function Checks({ pull }: { pull: PullDetail }) {
     <Box>
       <SectionHeader title="Checks" caption={`On the latest commit: ${caption}`} />
       <div className="rank-list lines-between">
-        {list.slice(0, shown).map((x) => (
+        {list.slice(0, more.shown).map((x) => (
           // A check with a page opens it, where its log is: what you look for when one fails.
           <Box
             key={x.name}
@@ -827,19 +853,7 @@ function Checks({ pull }: { pull: PullDetail }) {
         ))}
       </div>
       {/* Failing checks come first, so what shows at first is what matters. */}
-      {list.length > shown && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setShown((n) => n + CHECKS_PAGE)}
-          >
-            Show more ({num(list.length - shown)} left)
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} noun="checks" />
     </Box>
   );
 }

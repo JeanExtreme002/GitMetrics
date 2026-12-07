@@ -23,6 +23,9 @@ import {
   PersonAnchor,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
+  ViewSwitch,
 } from '../../components/ui';
 import { hours, num, percent, relative, sampleScope } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -116,97 +119,107 @@ function Labels({ labels }: { labels: IssuesResponse['labels'] }) {
 
 /** The people opening the most issues, as leaderboard rows with their share of all of them. */
 function Reporters({ people, analyzed }: { people: PersonCount[]; analyzed: number }) {
-  if (!people.length) return <NoData>No reporters yet.</NoData>;
   const top = people.slice(0, 10);
+  const more = useShowMore(top.length, 5);
+  if (!people.length) return <NoData>No reporters yet.</NoData>;
   const max = Math.max(1, ...top.map((p) => p.count));
   return (
-    <div className="rank-list lines-between">
-      {top.map((p, i) => (
-        <PersonAnchor
-          key={`${p.bot ? 'app' : 'person'}:${p.login}`}
-          login={p.login}
-          bot={p.bot}
-          underline="never"
-          c="inherit"
-          className="rank-row"
-        >
-          <Text size="xs" c="dimmed" className="tabular rank-pos">
-            {String(i + 1).padStart(2, '0')}
-          </Text>
-          <Group gap={8} wrap="nowrap" miw={0}>
-            <Avatar src={p.avatarUrl} size={20} radius="xl" />
-            <Text size="sm" fw={500} truncate>
-              {p.login}
+    <>
+      <div className="rank-list lines-between">
+        {top.slice(0, more.shown).map((p, i) => (
+          <PersonAnchor
+            key={`${p.bot ? 'app' : 'person'}:${p.login}`}
+            login={p.login}
+            bot={p.bot}
+            underline="never"
+            c="inherit"
+            className="rank-row"
+          >
+            <Text size="xs" c="dimmed" className="tabular rank-pos">
+              {String(i + 1).padStart(2, '0')}
             </Text>
-          </Group>
-          <div className="rank-track">
-            <div
-              className="rank-fill"
-              style={{ width: `${(p.count / max) * 100}%`, background: 'var(--mantine-color-green-6)' }}
-            />
-          </div>
-          <Text size="sm" fw={600} ta="right" className="tabular">
-            {num(p.count)}
-          </Text>
-          <Text size="xs" c="dimmed" ta="right" className="tabular">
-            {percent(analyzed ? p.count / analyzed : 0)}
-          </Text>
-        </PersonAnchor>
-      ))}
-    </div>
+            <Group gap={8} wrap="nowrap" miw={0}>
+              <Avatar src={p.avatarUrl} size={20} radius="xl" />
+              <Text size="sm" fw={500} truncate>
+                {p.login}
+              </Text>
+            </Group>
+            <div className="rank-track">
+              <div
+                className="rank-fill"
+                style={{ width: `${(p.count / max) * 100}%`, background: 'var(--mantine-color-green-6)' }}
+              />
+            </div>
+            <Text size="sm" fw={600} ta="right" className="tabular">
+              {num(p.count)}
+            </Text>
+            <Text size="xs" c="dimmed" ta="right" className="tabular">
+              {percent(analyzed ? p.count / analyzed : 0)}
+            </Text>
+          </PersonAnchor>
+        ))}
+      </div>
+      <ShowMore {...more} />
+    </>
   );
 }
 
 /** Issues as hairline rows: author, title with number and age, labels and comments. */
 function IssueList({ issues, empty }: { issues: IssueItem[]; empty: string }) {
+  const more = useShowMore(issues.length, 6);
   if (!issues.length) return <NoData>{empty}</NoData>;
   return (
-    <div className="rank-list lines-between">
-      {issues.map((i) => (
-        <Anchor
-          key={i.number}
-          href={i.url}
-          target="_blank"
-          underline="never"
-          c="inherit"
-          className="pull-row"
-        >
-          <Avatar src={i.avatarUrl} size={22} radius="xl" />
-          <Box miw={0}>
-            <Text size="sm" fw={500} truncate>
-              {i.title}
-            </Text>
-            <Group gap={6} wrap="nowrap" mt={2}>
-              <Text size="xs" c="dimmed" truncate style={{ flex: 'none', maxWidth: '60%' }}>
-                #{i.number} by {i.author} · opened {relative(i.createdAt)}
+    <>
+      <div className="rank-list lines-between">
+        {issues.slice(0, more.shown).map((i) => (
+          <Anchor
+            key={i.number}
+            href={i.url}
+            target="_blank"
+            underline="never"
+            c="inherit"
+            className="pull-row"
+          >
+            <Avatar src={i.avatarUrl} size={22} radius="xl" />
+            <Box miw={0}>
+              <Text size="sm" fw={500} truncate>
+                {i.title}
               </Text>
-              {i.labels.slice(0, 2).map((l) => (
-                <Badge
-                  key={l.name}
-                  size="xs"
-                  color={`#${l.color}`}
-                  variant="light"
-                  autoContrast
-                  tt="none"
-                  style={{ flex: 'none' }}
-                >
-                  {l.name}
-                </Badge>
-              ))}
+              <Group gap={6} wrap="nowrap" mt={2}>
+                <Text size="xs" c="dimmed" truncate style={{ flex: 'none', maxWidth: '60%' }}>
+                  #{i.number} by {i.author} · opened {relative(i.createdAt)}
+                </Text>
+                {i.labels.slice(0, 2).map((l) => (
+                  <Badge
+                    key={l.name}
+                    size="xs"
+                    color={`#${l.color}`}
+                    variant="light"
+                    autoContrast
+                    tt="none"
+                    style={{ flex: 'none' }}
+                  >
+                    {l.name}
+                  </Badge>
+                ))}
+              </Group>
+            </Box>
+            <Group gap={4} c="dimmed" wrap="nowrap" className="tabular">
+              <IconMessage size={14} />
+              <Text size="xs">{num(i.comments)}</Text>
             </Group>
-          </Box>
-          <Group gap={4} c="dimmed" wrap="nowrap" className="tabular">
-            <IconMessage size={14} />
-            <Text size="xs">{num(i.comments)}</Text>
-          </Group>
-        </Anchor>
-      ))}
-    </div>
+          </Anchor>
+        ))}
+      </div>
+      <ShowMore {...more} />
+    </>
   );
 }
 
 export function Issues() {
   const query = useSection<IssuesResponse>('issues');
+  // The issues open the longest, or the open ones with the most comments.
+  const [list, setList] = useState<'oldest' | 'discussed'>('oldest');
   const { fullName } = useRepoParams();
   const hasData = query.data && query.data.counts.open + query.data.counts.closed > 0;
 
@@ -283,17 +296,29 @@ export function Issues() {
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
-                    title="Oldest open issues"
-                    caption={`Open the longest without a resolution${limited ? `, among the latest ${num(data.sampleSize)}` : ''}`}
+                    title={list === 'oldest' ? 'Oldest open issues' : 'Most discussed'}
+                    caption={`${list === 'oldest' ? 'Open the longest without a resolution' : 'Open issues with the most comments'}${limited ? `, among the latest ${num(data.sampleSize)}` : ''}`}
+                    right={
+                      <ViewSwitch
+                        label="List"
+                        value={list}
+                        onChange={setList}
+                        data={[
+                          { value: 'oldest', label: 'Oldest' },
+                          { value: 'discussed', label: 'Discussed' },
+                        ]}
+                      />
+                    }
                   />
-                  <IssueList issues={data.openOldest} empty="No open issues. Inbox zero." />
-                  <Box mt={44}>
-                    <SectionHeader
-                      title="Most discussed"
-                      caption={`Open issues with the most comments${limited ? `, among the latest ${num(data.sampleSize)}` : ''}`}
+                  {list === 'oldest' ? (
+                    <IssueList key="oldest" issues={data.openOldest} empty="No open issues. Inbox zero." />
+                  ) : (
+                    <IssueList
+                      key="discussed"
+                      issues={data.mostDiscussed ?? []}
+                      empty="No open issue has comments yet."
                     />
-                    <IssueList issues={data.mostDiscussed ?? []} empty="No open issue has comments yet." />
-                  </Box>
+                  )}
                 </Grid.Col>
               </Grid>
 

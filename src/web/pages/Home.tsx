@@ -1,3 +1,4 @@
+import { DonutChart } from '@mantine/charts';
 import {
   Anchor,
   Avatar,
@@ -15,16 +16,18 @@ import {
 import { IconArrowRight, IconBook2, IconGitFork, IconStar, IconUsers } from '@tabler/icons-react';
 import { useLocalStorage } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import type { RankingEntry, RankingResponse, RepoSummary } from '../../shared/types';
 import { api } from '../lib/api';
-import { LanguagesDonut, RecentActivity, SectionTitle } from '../components/overview';
+import { RecentActivity, SectionTitle } from '../components/overview';
 import { RepoCard } from '../components/repo';
 import { EmptyState, ErrorState, MiniStat, PageSkeleton } from '../components/ui';
 import { compact, num, percent } from '../lib/format';
+import { languageColor } from '../lib/languages';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
 import { isPinned, useAuth, useOwners, useRepos } from '../lib/queries';
+import '../styles/home.css';
 
 function greeting() {
   const hour = new Date().getHours();
@@ -62,6 +65,91 @@ const rankingQuery = (mode: 'activity' | 'traffic') => ({
   staleTime: 10 * 60_000,
 });
 
+/** The ranking opens on a few rows; each "Show more" adds this many. */
+const RANK_FIRST = 5;
+const RANK_STEP = 10;
+
+/** "Show more" and "Show fewer" under a short list, quiet and centered. */
+function MoreOrFewer({
+  left,
+  expanded,
+  onMore,
+  onFewer,
+}: {
+  left: number;
+  expanded: boolean;
+  onMore: () => void;
+  onFewer: () => void;
+}) {
+  if (left <= 0 && !expanded) return null;
+  return (
+    <Group justify="center" gap={4} mt="xs">
+      {left > 0 && (
+        <Button variant="subtle" color="gray" size="xs" onClick={onMore}>
+          Show more ({num(left)} left)
+        </Button>
+      )}
+      {expanded && (
+        <Button variant="subtle" color="gray" size="xs" onClick={onFewer}>
+          Show fewer
+        </Button>
+      )}
+    </Group>
+  );
+}
+
+/** The ranked rows of one mode: a few at first, more on request. */
+function RankRows({ entries, mode }: { entries: RankingEntry[]; mode: TopMode }) {
+  const [limit, setLimit] = useState(RANK_FIRST);
+  const config = TOP_MODES[mode];
+  const shown = entries.slice(0, limit);
+  const total = entries.reduce((s, e) => s + e.value, 0);
+  const max = Math.max(1, entries[0]?.value ?? 1);
+  return (
+    <>
+      <div className="rank-list lines-between">
+        {shown.map((e, i) => (
+          <Anchor
+            key={e.fullName}
+            component={Link}
+            to={`/r/${e.fullName}/${config.page}`}
+            underline="never"
+            c="inherit"
+            className="rank-row"
+          >
+            <Text size="xs" c="dimmed" className="tabular rank-pos">
+              {String(i + 1).padStart(2, '0')}
+            </Text>
+            <Text size="sm" fw={500} truncate className="rank-name">
+              {e.name}
+            </Text>
+            <div className="rank-track">
+              <div
+                className="rank-fill"
+                style={{ width: `${(e.value / max) * 100}%`, background: config.fill }}
+              />
+            </div>
+            <Text size="sm" fw={600} ta="right" className="tabular">
+              {num(e.value)}
+            </Text>
+            <Tooltip label={config.secondary}>
+              <Text size="xs" c="dimmed" ta="right" className="tabular">
+                {mode === 'traffic' ? `${num(e.secondary ?? 0)} views` : percent(total ? e.value / total : 0)}
+              </Text>
+            </Tooltip>
+          </Anchor>
+        ))}
+      </div>
+      <MoreOrFewer
+        left={entries.length - shown.length}
+        expanded={limit > RANK_FIRST}
+        onMore={() => setLimit((l) => l + RANK_STEP)}
+        onFewer={() => setLimit(RANK_FIRST)}
+      />
+    </>
+  );
+}
+
 /**
  * A leaderboard of your repositories, ranked by stars, recent commits or traffic.
  * Stars come with the repository list; the other two are fetched when first needed.
@@ -80,10 +168,8 @@ function TopRepositories({ repos }: { repos: RepoSummary[] }) {
           .map((r) => ({ fullName: r.fullName, name: r.name, value: r.stars, secondary: null }))
           .filter((e) => e.value > 0)
       : (ranking.data?.entries ?? []);
-  const top = entries.slice(0, 6);
-  const total = entries.reduce((s, e) => s + e.value, 0);
-  const max = Math.max(1, top[0]?.value ?? 1);
   const loading = mode !== 'stars' && ranking.isLoading;
+  const failed = mode !== 'stars' && Boolean(ranking.error);
 
   return (
     <Box>
@@ -103,9 +189,9 @@ function TopRepositories({ repos }: { repos: RepoSummary[] }) {
           />
         }
       />
-      <div className="rank-list lines-between">
-        {loading &&
-          Array.from({ length: 6 }, (_, i) => (
+      {loading ? (
+        <div className="rank-list lines-between">
+          {Array.from({ length: RANK_FIRST }, (_, i) => (
             <div key={i} className="rank-row">
               <Skeleton h={10} w={16} />
               <Skeleton h={12} w={`${70 - i * 6}%`} />
@@ -114,69 +200,134 @@ function TopRepositories({ repos }: { repos: RepoSummary[] }) {
               <Skeleton h={10} />
             </div>
           ))}
-        {!loading && ranking.error && mode !== 'stars' && (
-          <Text size="sm" c="dimmed" py="md">
-            Could not load this ranking.{' '}
-            <Anchor component="button" size="sm" onClick={() => ranking.refetch()}>
-              Try again
-            </Anchor>
-          </Text>
-        )}
-        {!loading && !ranking.error && top.length === 0 && (
-          <Text size="sm" c="dimmed" py="md">
-            Nothing to rank here yet.
-          </Text>
-        )}
-        {!loading &&
-          top.map((e, i) => (
-            <Anchor
-              key={e.fullName}
-              component={Link}
-              to={`/r/${e.fullName}/${config.page}`}
-              underline="never"
-              c="inherit"
-              className="rank-row"
-            >
-              <Text size="xs" c="dimmed" className="tabular rank-pos">
-                {String(i + 1).padStart(2, '0')}
-              </Text>
-              <Text size="sm" fw={500} truncate className="rank-name">
-                {e.name}
-              </Text>
-              <div className="rank-track">
-                <div
-                  className="rank-fill"
-                  style={{ width: `${(e.value / max) * 100}%`, background: config.fill }}
-                />
-              </div>
-              <Text size="sm" fw={600} ta="right" className="tabular">
-                {num(e.value)}
-              </Text>
-              <Tooltip label={config.secondary}>
-                <Text size="xs" c="dimmed" ta="right" className="tabular">
-                  {mode === 'traffic'
-                    ? `${num(e.secondary ?? 0)} views`
-                    : percent(total ? e.value / total : 0)}
-                </Text>
-              </Tooltip>
-            </Anchor>
-          ))}
-      </div>
+        </div>
+      ) : failed ? (
+        <Text size="sm" c="dimmed" py="md">
+          Could not load this ranking.{' '}
+          <Anchor component="button" size="sm" onClick={() => ranking.refetch()}>
+            Try again
+          </Anchor>
+        </Text>
+      ) : entries.length === 0 ? (
+        <Text size="sm" c="dimmed" py="md">
+          Nothing to rank here yet.
+        </Text>
+      ) : (
+        // Keyed by mode, so switching tabs starts each ranking short again.
+        <RankRows key={mode} entries={entries} mode={mode} />
+      )}
     </Box>
   );
 }
 
-/** Your repositories by primary language. */
+/** How many languages the legend lists before folding the rest. */
+const LANGUAGES_FIRST = 4;
+const OTHER_COLOR = '#8c959f';
+
+/**
+ * Your repositories by primary language: a donut of the main ones and Other, and a legend of the
+ * main ones whose fold opens every other language on its own row.
+ */
 function Languages({ repos, owned }: { repos: RepoSummary[]; owned: number }) {
+  const [active, setActive] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   const counts = new Map<string, number>();
   for (const r of repos) if (r.language) counts.set(r.language, (counts.get(r.language) ?? 0) + 1);
-  const total = [...counts.values()].reduce((sum, c) => sum + c, 0);
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const main = sorted.slice(0, LANGUAGES_FIRST);
+  const rest = sorted.slice(LANGUAGES_FIRST);
+  const total = sorted.reduce((s, [, c]) => s + c, 0);
+  const otherCount = rest.reduce((s, [, c]) => s + c, 0);
+  const slices: [string, number][] = [
+    ...main,
+    ...(otherCount ? [['Other', otherCount] as [string, number]] : []),
+  ];
+  const max = Math.max(1, sorted[0]?.[1] ?? 1);
+  const restNames = new Set(rest.map(([name]) => name));
+  // A folded language lights up the Other slice it's part of.
+  const slice = (name: string) => (restNames.has(name) ? 'Other' : name);
+  const color = (name: string) => (name === 'Other' ? OTHER_COLOR : languageColor(name));
+
+  const row = ([name, count]: [string, number]) => (
+    <div
+      key={name}
+      className="legend-row label-legend-row"
+      onMouseEnter={() => setActive(slice(name))}
+      onMouseLeave={() => setActive(null)}
+    >
+      <span className="lang-dot" style={{ background: color(name), margin: 0 }} />
+      <Text size="sm" truncate>
+        {name}
+      </Text>
+      <Group gap={10} wrap="nowrap" className="tabular">
+        <Text size="sm" fw={600}>
+          {num(count)}
+        </Text>
+        <Text size="sm" c="dimmed" w={38} ta="right">
+          {count > 0 && count / total < 0.005 ? '<1%' : percent(count / total)}
+        </Text>
+      </Group>
+      <div className="rank-track legend-bar">
+        <div className="rank-fill" style={{ width: `${(count / max) * 100}%`, background: color(name) }} />
+      </div>
+    </div>
+  );
+
   return (
-    <LanguagesDonut
-      title="Languages you build with"
-      caption={`${total} of your ${owned} repositories, leaving out forks and those without code`}
-      counts={[...counts.entries()]}
-    />
+    <Box>
+      <SectionTitle
+        title="Languages you build with"
+        caption={`${num(total)} of your ${num(owned)} repositories, leaving out forks and those without code`}
+      />
+      <Group gap="xl" wrap="nowrap" align="flex-start" className="donut-split home-languages">
+        <Box className="donut">
+          <DonutChart
+            data={slices.map(([name, value]) => ({
+              name,
+              value,
+              color: active && active !== name ? 'var(--mantine-color-default-border)' : color(name),
+            }))}
+            size={160}
+            thickness={12}
+            paddingAngle={2}
+            startAngle={90}
+            endAngle={-270}
+            pieProps={{ cornerRadius: 2, isAnimationActive: false }}
+            strokeWidth={0}
+            tooltipDataSource="segment"
+            valueFormatter={(v) => `${num(v)} repositories`}
+          />{' '}
+          <div className="donut-label">
+            <Text fz={28} fw={600} lh={1} className="tabular">
+              {num(total)}
+            </Text>
+            <Text size="xs" c="dimmed" mt={4}>
+              repositories
+            </Text>
+          </div>
+        </Box>{' '}
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <div className="rank-list no-lines">
+            {main.map(row)}
+            {open && rest.map(row)}
+          </div>
+          {rest.length > 0 && (
+            <Button
+              variant="subtle"
+              color="gray"
+              size="xs"
+              mt={4}
+              onClick={() => setOpen((o) => !o)}
+              aria-expanded={open}
+            >
+              {open
+                ? 'Show fewer'
+                : `${num(rest.length)} more ${rest.length === 1 ? 'language' : 'languages'}`}
+            </Button>
+          )}
+        </Box>
+      </Group>
+    </Box>
   );
 }
 
@@ -214,17 +365,18 @@ export function Home() {
   // single pin never leaves the grid (and the activity column next to it) half empty.
   const pinned = all.filter((r) => isPinned(repos.data.favorites, r.fullName));
   const highlighted = [...pinned, ...sources.filter((r) => !pinned.includes(r))].slice(0, 4);
+  // Not "top": that's the ranking further down.
   const title = !pinned.length
-    ? 'Your top repositories'
+    ? 'Your repositories'
     : pinned.length >= highlighted.length
       ? 'Pinned'
       : 'Pinned and top repositories';
 
   return (
     <>
-      <Group justify="space-between" align="center" mb={32} gap="xl">
+      <Group justify="space-between" align="center" mb={44} gap="xl">
         <Group gap="lg" wrap="nowrap">
-          <Avatar src={viewer?.avatarUrl} size={64} radius="xl" />
+          <Avatar src={viewer?.avatarUrl} size={64} radius="xl" className="home-avatar" />
           <Box>
             <Title order={1} fz={30} fw={650} lts={-0.5}>
               {greeting()}, {viewer?.name?.split(' ')[0] ?? viewer?.login}
@@ -307,11 +459,11 @@ export function Home() {
         </Grid.Col>
       </Grid>
 
-      <Grid gap="md" mt="xl">
+      <Grid gap="md" mt={56} className="home-second">
         <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
           <TopRepositories repos={sources} />
         </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col lines-between">
+        <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="lines-between">
           <Languages repos={sources} owned={mine.length} />
         </Grid.Col>
       </Grid>

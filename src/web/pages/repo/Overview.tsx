@@ -14,6 +14,7 @@ import {
   Text,
   Title,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
@@ -22,7 +23,6 @@ import {
   IconArchive,
   IconArrowRight,
   IconBook2,
-  IconCalendar,
   IconCheck,
   IconDatabase,
   IconEye,
@@ -42,7 +42,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { CommitsResponse, OverviewResponse, StarsResponse } from '../../../shared/types';
 import { REPO_SECTIONS } from '../../components/Layout';
-import { Counter, NoData, QueryView, RefreshButton } from '../../components/ui';
+import { Counter, Disclosure, NoData, QueryView, RefreshButton } from '../../components/ui';
 import {
   cleanText,
   compact,
@@ -108,6 +108,34 @@ const HINTS: Record<string, string> = {
 function RepoCounter({ icon, value, label }: { icon: Icon; value: number; label: string }) {
   const text = (value === 1 ? label.replace(/s$/, '') : label).replace(/^./, (c) => c.toUpperCase());
   return <Counter icon={icon} value={compact(value)} label={text} hint={HINTS[label]} />;
+}
+
+/** Topics shown at first; the rest open from a quiet "+N" at the end of the row. */
+const TOPICS = 5;
+
+function Topics({ topics }: { topics: string[] }) {
+  const [all, setAll] = useState(false);
+  if (!topics.length) return null;
+  const hidden = topics.length - TOPICS;
+  return (
+    <Group gap={6} mt="md">
+      {(all ? topics : topics.slice(0, TOPICS)).map((t) => (
+        <Badge key={t} radius="xl" variant="default" tt="none" fw={500}>
+          {t}
+        </Badge>
+      ))}
+      {hidden > 0 && (
+        <UnstyledButton
+          className="topics-more"
+          onClick={() => setAll((a) => !a)}
+          aria-expanded={all}
+          aria-label={all ? 'Show fewer topics' : `Show ${hidden} more topics`}
+        >
+          {all ? 'Fewer' : `+${num(hidden)}`}
+        </UnstyledButton>
+      )}
+    </Group>
+  );
 }
 
 /** A quiet rounded label next to the title, like GitHub's Public / Private marker. */
@@ -285,7 +313,7 @@ function LatestCommits() {
         <DetailsLink to="commits" label="All" />
       </Group>
       <div className="rank-list lines-between">
-        {data.recent.slice(0, 7).map((c) => (
+        {data.recent.slice(0, 5).map((c) => (
           <Anchor
             key={c.sha}
             href={c.url}
@@ -352,19 +380,33 @@ function Languages({ languages }: { languages: OverviewResponse['languages'] }) 
   );
 }
 
+/** Missing files first, as they are what to act on; the ones present are one click away. */
 function Health({ health }: { health: NonNullable<OverviewResponse['health']> }) {
+  const missing = health.files.filter((f) => !f.present);
+  const present = health.files.filter((f) => f.present);
+  const row = (f: (typeof health.files)[number]) => (
+    <Group key={f.name} gap={8} wrap="nowrap" py={5} c={f.present ? undefined : 'dimmed'}>
+      {f.present ? (
+        <IconCheck size={16} stroke={2} color="var(--mantine-color-green-6)" />
+      ) : (
+        <IconMinus size={16} stroke={2} />
+      )}
+      <Text size="sm">{f.name}</Text>
+    </Group>
+  );
   return (
     <Box>
-      {health.files.map((f) => (
-        <Group key={f.name} gap={8} wrap="nowrap" py={5} c={f.present ? undefined : 'dimmed'}>
-          {f.present ? (
-            <IconCheck size={16} stroke={2} color="var(--mantine-color-green-6)" />
-          ) : (
-            <IconMinus size={16} stroke={2} />
-          )}
-          <Text size="sm">{f.name}</Text>
-        </Group>
-      ))}
+      {missing.map(row)}
+      <Text size="sm" c="dimmed" py={5}>
+        {missing.length
+          ? `${num(present.length)} of ${num(health.files.length)} recommended files present`
+          : `All ${num(health.files.length)} recommended files present`}
+      </Text>
+      {present.length > 0 && (
+        <Disclosure label="Show them" openLabel="Hide them">
+          {present.map(row)}
+        </Disclosure>
+      )}
     </Box>
   );
 }
@@ -484,8 +526,12 @@ export function Overview() {
           </Box>
           <Group gap="lg" mt="md" className="repo-meta">
             {repo.license && <Meta icon={IconScale}>{repo.license}</Meta>}
-            <Meta icon={IconCalendar}>Created {date(repo.createdAt)}</Meta>
-            <Meta icon={IconHistory}>Updated {relative(repo.pushedAt)}</Meta>
+            {/* When it was created is one hover away, behind when it was last updated. */}
+            <Tooltip label={`Created ${date(repo.createdAt)}`}>
+              <Box>
+                <Meta icon={IconHistory}>Updated {relative(repo.pushedAt)}</Meta>
+              </Box>
+            </Tooltip>
             {totals.commits !== null && <Meta icon={IconGitCommit}>{num(totals.commits)} commits</Meta>}
             {repo.sizeKb > 0 && (
               <Tooltip label="Its size on GitHub, with its whole history; files kept with Git LFS aside">
@@ -502,15 +548,7 @@ export function Overview() {
               </Meta>
             )}
           </Group>
-          {repo.topics.length > 0 && (
-            <Group gap={6} mt="md">
-              {repo.topics.slice(0, 10).map((t) => (
-                <Badge key={t} radius="xl" variant="default" tt="none" fw={500}>
-                  {t}
-                </Badge>
-              ))}
-            </Group>
-          )}
+          <Topics topics={repo.topics} />
 
           <Grid gap={40} mt={36}>
             <Grid.Col span={{ base: 12, lg: 8 }}>

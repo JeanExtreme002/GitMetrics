@@ -5,7 +5,6 @@ import {
   IconArrowUpRight,
   IconCalendarRepeat,
   IconCalendarTime,
-  IconChevronDown,
   IconDownload,
   IconInfoCircle,
   IconTag,
@@ -21,6 +20,8 @@ import {
   PageHeader,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
 } from '../../components/ui';
 import { compact, date, monthLabel, num, percent, relative } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -136,7 +137,8 @@ const PAGE = 10;
 
 /** Releases as hairline rows: tag, name, author and age, with downloads on the right. */
 function ReleaseList({ releases }: { releases: ReleaseItem[] }) {
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(releases.length, FIRST, PAGE);
+  const limit = more.shown;
   const hasDownloads = releases.some((r) => r.downloads > 0);
   return (
     <>
@@ -186,27 +188,16 @@ function ReleaseList({ releases }: { releases: ReleaseItem[] }) {
           </Anchor>
         ))}
       </div>
-      {releases.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, releases.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }
 
 /** The releases people download the most, as ranking rows with their share of all downloads. */
 function TopDownloads({ releases, total }: { releases: ReleaseItem[]; total: number }) {
-  const [limit, setLimit] = useState(FIRST);
   const top = [...releases].filter((r) => r.downloads > 0).sort((a, b) => b.downloads - a.downloads);
+  const more = useShowMore(top.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!top.length) return <NoData>No downloads yet.</NoData>;
   const max = top[0]!.downloads;
   return (
@@ -242,19 +233,7 @@ function TopDownloads({ releases, total }: { releases: ReleaseItem[]; total: num
           </Anchor>
         ))}
       </div>
-      {top.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, top.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }

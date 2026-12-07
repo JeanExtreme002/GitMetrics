@@ -136,6 +136,12 @@ const NUMBER = /^#?(\d{1,7})$/;
 
 const matches = (label: string, q: string) => !q || label.toLowerCase().includes(q.toLowerCase());
 
+/** Pages by name first, then by what they show: "views" finds Traffic. */
+function matchPages<T extends { label: string; hint?: string }>(pages: T[], q: string): T[] {
+  const byLabel = pages.filter((p) => matches(p.label, q));
+  return [...byLabel, ...pages.filter((p) => !byLabel.includes(p) && p.hint && matches(p.hint, q))];
+}
+
 const STATE: Record<IssueHit['state'], string> = { open: 'Open', closed: 'Closed', merged: 'Merged' };
 
 /**
@@ -188,15 +194,14 @@ export function useScopedActions(
 
   if (scope.kind === 'repo') {
     const base = `/r/${scope.owner}/${scope.name}`;
-    const pages: SpotlightActionData[] = repoPages
-      .filter((p) => matches(p.label, text))
-      .map((p) => ({
-        id: `page:${p.to}`,
-        label: p.label,
-        description: p.hint ?? `${scope.owner}/${scope.name}`,
-        leftSection: p.icon,
-        onClick: () => navigate(p.to ? `${base}/${p.to}` : base),
-      }));
+    // One line per page, as the sidebar lists them: what each shows is in the sidebar's hints.
+    const pages: SpotlightActionData[] = matchPages(repoPages, text).map((p) => ({
+      id: `page:${p.to}`,
+      label: p.label,
+      className: 'spotlight-page',
+      leftSection: p.icon,
+      onClick: () => navigate(p.to ? `${base}/${p.to}` : base),
+    }));
     const found: SpotlightActionData[] = [];
     // A number opens that pull request at once, before (or without) a search.
     const number = NUMBER.exec(text)?.[1];
@@ -233,12 +238,16 @@ export function useScopedActions(
   }
 
   const base = `/a/${scope.login}`;
-  const pages: SpotlightActionData[] = ACCOUNT_PAGES.filter(
-    (p) => (!p.organization || scope.organization) && matches(p.label, text),
+  const pages: SpotlightActionData[] = matchPages(
+    ACCOUNT_PAGES.filter((p) => !p.organization || scope.organization).map((p) => ({
+      ...p,
+      hint: ACCOUNT_HINTS[p.to],
+    })),
+    text,
   ).map((p) => ({
     id: `page:${p.to}`,
     label: p.label,
-    description: ACCOUNT_HINTS[p.to] ?? scope.login,
+    className: 'spotlight-page',
     leftSection: p.icon,
     onClick: () =>
       navigate(

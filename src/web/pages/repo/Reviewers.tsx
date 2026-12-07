@@ -453,7 +453,7 @@ export function Reviewers() {
         <PageHeader
           title="Reviewers"
           icon={<IconUserCheck size={26} stroke={1.6} />}
-          description="Who reviews pull requests here, and how: to know whom to ask for a review. From an open pull request, Find reviewers suggests who fits it best."
+          description="Who reviews pull requests here, and how: to know whom to ask for a review."
           stats={query.data ? <ReviewerStatsRow data={query.data} /> : undefined}
           onRefresh={query.refresh}
           refreshing={query.refreshing}
@@ -472,7 +472,7 @@ export function Reviewers() {
                   <Explain>
                     A review is a teammate reading a pull request before it&apos;s merged, to approve it, ask
                     for changes or comment. Fast, regular reviewers keep work moving; thorough ones catch more
-                    problems.
+                    problems. From an open pull request, Find reviewers suggests who fits it best.
                   </Explain>
                 </>
               }

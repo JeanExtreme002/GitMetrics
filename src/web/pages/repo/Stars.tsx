@@ -20,6 +20,9 @@ import {
   PersonAnchor,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
+  ViewSwitch,
 } from '../../components/ui';
 import {
   compact,
@@ -41,6 +44,8 @@ const MARKS = [
 ];
 
 const DAY = 86_400_000;
+
+type StarView = 'total' | 'monthly';
 
 /** When the repository first reached each round number of stars, and how long each step took. */
 function milestones(points: StarPoint[], total: number) {
@@ -72,7 +77,7 @@ function Milestones({ data }: { data: StarsResponse }) {
   const next = MARKS.find((m) => m > data.total);
   return (
     <Box>
-      <SectionHeader title="Milestones" caption="When the repository reached each round number of stars" />
+      <SectionHeader title="Milestones" caption="When it reached each round number of stars" />
       <div className="rank-list lines-between">
         {next && (
           <div className="milestone-row milestone-next">
@@ -109,15 +114,17 @@ function Milestones({ data }: { data: StarsResponse }) {
   );
 }
 
-/** The latest people to star the repository, as hairline rows under the monthly chart. */
+/** The latest people to star the repository, as hairline rows beside the milestones. */
 function RecentStargazers({ people, total }: { people: StarsResponse['recent']; total: number }) {
   const { fullName } = useRepoParams();
+  const more = useShowMore(people.length, 6);
+  const shown = people.slice(0, more.shown);
   if (!people.length) return null;
   return (
-    <Box mt={44}>
-      <SectionHeader title="Recent stargazers" caption="The latest people to star this repository" />
+    <Box>
+      <SectionHeader title="Recent stargazers" caption="The latest people to star it" />
       <div className="rank-list lines-between">
-        {people.map((p) => (
+        {shown.map((p) => (
           <PersonAnchor
             key={p.login}
             login={p.login}
@@ -143,6 +150,7 @@ function RecentStargazers({ people, total }: { people: StarsResponse['recent']; 
           </PersonAnchor>
         ))}
       </div>
+      <ShowMore {...more} />
       {total > people.length && (
         <Group justify="center" mt="sm">
           <Button
@@ -206,6 +214,7 @@ function StarRates({ data }: { data: StarsResponse }) {
 export function Stars() {
   const query = useSection<StarsResponse>('stars');
   const [range, setRange] = useState<RangeValue>('all');
+  const [view, setView] = useState<StarView>('total');
 
   return (
     <>
@@ -254,69 +263,76 @@ export function Stars() {
             <>
               <Box>
                 <SectionHeader
-                  title="Star history"
+                  title={view === 'total' ? 'Star history' : 'New stars per month'}
                   caption={
-                    range === 'all'
-                      ? `Total stars over time: ${num(data.total)}${data.firstStarAt ? ` since the first one, on ${date(data.firstStarAt)}` : ''}`
-                      : // A sampled history can't say exactly where the period starts: no count then.
-                        data.sampled
-                        ? 'Total stars over time, in this period'
-                        : `Total stars over time: +${num(gained)} in this period`
-                  }
-                  right={
-                    <>
-                      {data.sampled && (
-                        <Tooltip
-                          multiline
-                          w={260}
-                          label="This repository has many stars, so the curve is built from evenly spaced samples. The total is exact."
-                        >
-                          <Badge color="gray" variant="default" tt="none">
-                            Estimated curve
-                          </Badge>
-                        </Tooltip>
-                      )}
-                      <SegmentedControl
-                        size="xs"
-                        value={range}
-                        onChange={(v) => setRange(v as RangeValue)}
-                        data={rangeOptions(data.firstStarAt)}
-                      />
-                    </>
-                  }
-                />
-                <AreaChart
-                  h={320}
-                  data={points}
-                  dataKey="date"
-                  series={[{ name: 'value', label: 'Stars', color: semantic.stars }]}
-                  curveType="monotone"
-                  withDots={false}
-                  gridAxis="y"
-                  xAxisProps={{ tickFormatter: timeTick(spanDays), minTickGap: 48 }}
-                  yAxisProps={{ domain: ['auto', 'auto'] }}
-                  valueFormatter={num}
-                />
-              </Box>
-
-              <Grid gap={40} mt={44}>
-                <Grid.Col span={{ base: 12, lg: 8 }}>
-                  <SectionHeader
-                    title="New stars per month"
-                    caption={
+                    view === 'monthly' ? (
                       <>
                         {best
-                          ? `Stars gained each month in the selected period. Best: ${monthName(best.month)}, +${num(best.stars)}`
-                          : 'Stars gained each month in the selected period'}
+                          ? `Best in this period: ${monthName(best.month)}, +${num(best.stars)}`
+                          : 'Stars gained each month in this period'}
                         <Explain>
                           A spike usually follows a mention somewhere: a post, a newsletter or a list. Steady
                           months mean people keep finding it on their own.
                         </Explain>
                       </>
-                    }
+                    ) : range === 'all' ? (
+                      `Total stars over time: ${num(data.total)}${data.firstStarAt ? ` since the first one, on ${date(data.firstStarAt)}` : ''}`
+                    ) : // A sampled history can't say exactly where the period starts: no count then.
+                    data.sampled ? (
+                      'Total stars over time, in this period'
+                    ) : (
+                      `Total stars over time: +${num(gained)} in this period`
+                    )
+                  }
+                  right={
+                    <>
+                      {data.sampled && view === 'total' && (
+                        <Tooltip
+                          multiline
+                          w={260}
+                          label="This repository has many stars, so the curve is built from evenly spaced samples. The total is exact."
+                        >
+                          <Badge color="gray" variant="default" tt="none" visibleFrom="sm">
+                            Estimated curve
+                          </Badge>
+                        </Tooltip>
+                      )}
+                      <ViewSwitch
+                        label="Chart"
+                        value={view}
+                        onChange={setView}
+                        data={[
+                          { label: 'Total', value: 'total' },
+                          { label: 'Monthly', value: 'monthly' },
+                        ]}
+                      />
+                    </>
+                  }
+                />
+                {/* The period sits under the title, out of the way of the view switch. */}
+                <SegmentedControl
+                  size="xs"
+                  mb="md"
+                  value={range}
+                  onChange={(v) => setRange(v as RangeValue)}
+                  data={rangeOptions(data.firstStarAt)}
+                />
+                {view === 'total' ? (
+                  <AreaChart
+                    h={320}
+                    data={points}
+                    dataKey="date"
+                    series={[{ name: 'value', label: 'Stars', color: semantic.stars }]}
+                    curveType="monotone"
+                    withDots={false}
+                    gridAxis="y"
+                    xAxisProps={{ tickFormatter: timeTick(spanDays), minTickGap: 48 }}
+                    yAxisProps={{ domain: ['auto', 'auto'] }}
+                    valueFormatter={num}
                   />
+                ) : (
                   <BarChart
-                    h={300}
+                    h={320}
                     data={monthly}
                     dataKey="month"
                     series={[{ name: 'stars', label: 'New stars', color: semantic.stars }]}
@@ -326,9 +342,14 @@ export function Stars() {
                     barProps={{ radius: [4, 4, 0, 0], maxBarSize: 28 }}
                     valueFormatter={num}
                   />
+                )}
+              </Box>
+
+              <Grid gap={48} mt={44}>
+                <Grid.Col span={{ base: 12, lg: 7 }}>
                   <RecentStargazers people={data.recent ?? []} total={data.total} />
                 </Grid.Col>
-                <Grid.Col span={{ base: 12, lg: 4 }}>
+                <Grid.Col span={{ base: 12, lg: 5 }}>
                   <Milestones data={data} />
                 </Grid.Col>
               </Grid>

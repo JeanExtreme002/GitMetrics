@@ -4,13 +4,10 @@ import { MarkGithubIcon } from '@primer/octicons-react';
 import {
   IconAlertTriangle,
   IconArrowUpRight,
-  IconChevronDown,
   IconCircleCheck,
   IconClockHour4,
   IconInfoCircle,
-  IconMathAvg,
   IconPlayerPlay,
-  IconSum,
   IconX,
 } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -24,6 +21,8 @@ import {
   PageHeader,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
 } from '../../components/ui';
 import { compact, dayLabel, duration, num, percent, relative } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -98,23 +97,7 @@ function ActionStats({ data }: { data: ActionsResponse }) {
         icon={IconClockHour4}
         value={duration(data.medianDurationMs)}
         label="Median run"
-        hint={`Half of the runs finish faster than this; a few very long runs do not move it${of}`}
-      />
-      <Counter
-        icon={IconMathAvg}
-        value={duration(data.avgDurationMs)}
-        label="Average run"
-        hint={`Total run time divided by the number of runs; long runs pull it up${of}`}
-      />
-      <Counter
-        icon={IconSum}
-        value={duration(data.totalDurationMs)}
-        label="Run time"
-        hint={
-          of
-            ? `Wall-clock time of the latest ${num(sample)} runs added up`
-            : 'Wall-clock time of every run added up'
-        }
+        hint={`Half of the runs finish faster than this. On average ${duration(data.avgDurationMs)}, ${duration(data.totalDurationMs)} in all${of}`}
       />
     </Counters>
   );
@@ -148,75 +131,80 @@ function RecentResults({ runs }: { runs: WorkflowStat['recent'] }) {
 /** Workflows as ranking rows: name and file, recent results, runs, success rate and duration. */
 function Workflows({ workflows }: { workflows: WorkflowStat[] }) {
   const { fullName } = useRepoParams();
+  const more = useShowMore(workflows.length, 6);
+  const shown = workflows.slice(0, more.shown);
   if (!workflows.length) return <NoData>No workflows found.</NoData>;
   return (
-    <div className="rank-list">
-      <div className="workflow-row rank-head">
-        <div className="rank-head-label">Workflow</div>
-        <div className="rank-head-label workflow-dots-col">Latest runs</div>
-        <div className="rank-head-label rank-head-right">Runs</div>
-        <div className="rank-head-label">Success</div>
-        <div className="rank-head-label rank-head-right">Median</div>
-        <div className="rank-head-label rank-head-right">Average</div>
-      </div>
-      {workflows.map((w) => {
-        const file = w.path.replace('.github/workflows/', '');
-        return (
-          <Anchor
-            key={w.id}
-            href={
-              file
-                ? `https://github.com/${fullName}/actions/workflows/${file}`
-                : `https://github.com/${fullName}/actions`
-            }
-            target="_blank"
-            underline="never"
-            c="inherit"
-            className="workflow-row"
-            style={{ opacity: w.runs ? 1 : 0.55 }}
-          >
-            <Box miw={0}>
-              <Text size="sm" fw={500} truncate>
-                {w.name}
-              </Text>
-              <Text size="xs" c="dimmed" ff="monospace" truncate>
-                {file || 'No workflow file'}
-                {w.state !== 'active' && w.state !== 'unknown' ? ` · ${w.state.replace(/_/g, ' ')}` : ''}
-              </Text>
-            </Box>
-            <div className="workflow-dots-col">
-              <RecentResults runs={w.recent ?? []} />
-            </div>
-            <Text size="sm" fw={600} ta="right" className="tabular">
-              {num(w.runs)}
-            </Text>
-            {w.successRate == null ? (
-              <Text size="sm" c="dimmed">
-                —
-              </Text>
-            ) : (
-              <Group gap={10} wrap="nowrap">
-                <div className="rank-track" style={{ flex: 1 }}>
-                  <div
-                    className="rank-fill"
-                    style={{ width: `${w.successRate * 100}%`, background: rateColor(w.successRate) }}
-                  />
-                </div>
-                <Text size="xs" c="dimmed" ta="right" className="tabular" w={34}>
-                  {percent(w.successRate)}
+    <>
+      <div className="rank-list">
+        <div className="workflow-row rank-head">
+          <div className="rank-head-label">Workflow</div>
+          <div className="rank-head-label workflow-dots-col">Latest runs</div>
+          <div className="rank-head-label rank-head-right">Runs</div>
+          <div className="rank-head-label">Success</div>
+          <div className="rank-head-label rank-head-right">Median</div>
+          <div className="rank-head-label rank-head-right">Average</div>
+        </div>
+        {shown.map((w) => {
+          const file = w.path.replace('.github/workflows/', '');
+          return (
+            <Anchor
+              key={w.id}
+              href={
+                file
+                  ? `https://github.com/${fullName}/actions/workflows/${file}`
+                  : `https://github.com/${fullName}/actions`
+              }
+              target="_blank"
+              underline="never"
+              c="inherit"
+              className="workflow-row"
+              style={{ opacity: w.runs ? 1 : 0.55 }}
+            >
+              <Box miw={0}>
+                <Text size="sm" fw={500} truncate>
+                  {w.name}
                 </Text>
-              </Group>
-            )}
-            <Text size="sm" ta="right" className="tabular">
-              {duration(w.medianDurationMs)}
-            </Text>
-            <Text size="sm" c="dimmed" ta="right" className="tabular">
-              {duration(w.avgDurationMs)}
-            </Text>
-          </Anchor>
-        );
-      })}
-    </div>
+                <Text size="xs" c="dimmed" ff="monospace" truncate>
+                  {file || 'No workflow file'}
+                  {w.state !== 'active' && w.state !== 'unknown' ? ` · ${w.state.replace(/_/g, ' ')}` : ''}
+                </Text>
+              </Box>
+              <div className="workflow-dots-col">
+                <RecentResults runs={w.recent ?? []} />
+              </div>
+              <Text size="sm" fw={600} ta="right" className="tabular">
+                {num(w.runs)}
+              </Text>
+              {w.successRate == null ? (
+                <Text size="sm" c="dimmed">
+                  —
+                </Text>
+              ) : (
+                <Group gap={10} wrap="nowrap">
+                  <div className="rank-track" style={{ flex: 1 }}>
+                    <div
+                      className="rank-fill"
+                      style={{ width: `${w.successRate * 100}%`, background: rateColor(w.successRate) }}
+                    />
+                  </div>
+                  <Text size="xs" c="dimmed" ta="right" className="tabular" w={34}>
+                    {percent(w.successRate)}
+                  </Text>
+                </Group>
+              )}
+              <Text size="sm" ta="right" className="tabular">
+                {duration(w.medianDurationMs)}
+              </Text>
+              <Text size="sm" c="dimmed" ta="right" className="tabular">
+                {duration(w.avgDurationMs)}
+              </Text>
+            </Anchor>
+          );
+        })}
+      </div>
+      <ShowMore {...more} />
+    </>
   );
 }
 
@@ -232,7 +220,8 @@ function Failures({
   failures: ActionsResponse['recentFailures'];
   windowDays: number;
 }) {
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(failures.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!failures.length) return <NoData>No failures in the last {windowDays} days. Nice.</NoData>;
   return (
     <>
@@ -257,19 +246,7 @@ function Failures({
           </Anchor>
         ))}
       </div>
-      {failures.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, failures.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }
@@ -365,7 +342,6 @@ export function Actions() {
         icon={<IconPlayerPlay size={26} stroke={1.6} />}
         description="Whether the automated jobs that build and test this repository pass, and how long they take, over the last 30 days."
         stats={query.data && hasData ? <ActionStats data={query.data} /> : undefined}
-        statsFrom="xl"
         onRefresh={query.refresh}
         refreshing={query.refreshing}
       />
@@ -436,9 +412,8 @@ export function Actions() {
                 <Group gap={8} wrap="nowrap" mt={36} c="dimmed" align="flex-start">
                   <IconInfoCircle size={16} stroke={1.7} style={{ flex: 'none', marginTop: 2 }} />
                   <Text size="sm">
-                    This repository had {num(data.totalRuns)} runs in the last {data.windowDays} days. The
-                    chart and the run counts above count all of them; the run times above and the sections
-                    below look at the latest {num(sample)}.
+                    {num(data.totalRuns)} runs in the last {data.windowDays} days, all in the chart and the
+                    counts above. Run times and the sections below look at the latest {num(sample)}.
                   </Text>
                 </Group>
               )}
@@ -466,12 +441,11 @@ export function Actions() {
                   title="Workflows"
                   caption={
                     <>
-                      Runs, success rate and duration of each workflow; dots are the latest results, newest on
-                      the right
+                      Runs, success rate and duration of each one
                       <Explain>
                         A workflow is an automated job set up in the repository, such as running the tests on
                         every pull request. One that fails often, or takes much longer than the rest, is the
-                        place to look first.
+                        place to look first. The dots are its latest results, newest on the right.
                       </Explain>
                     </>
                   }

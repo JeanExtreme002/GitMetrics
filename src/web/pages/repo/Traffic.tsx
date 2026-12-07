@@ -11,6 +11,8 @@ import {
   PageHeader,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
 } from '../../components/ui';
 import { Explain } from '../../components/repo';
 import { compact, date, dayLabel, num, percent } from '../../lib/format';
@@ -64,57 +66,62 @@ interface RankItem {
 
 /** Referrers and pages as hairline leaderboard rows: bar for views, unique visitors on the right. */
 function TrafficRanking({ items, empty }: { items: RankItem[]; empty: string }) {
+  const more = useShowMore(items.length, 5);
+  const shown = items.slice(0, more.shown);
   if (!items.length) return <NoData>{empty}</NoData>;
   const max = Math.max(1, ...items.map((i) => i.count));
   const total = items.reduce((s, i) => s + i.count, 0);
   return (
-    <div className="rank-list lines-between">
-      {items.map((item, i) => {
-        const row = (
-          <>
-            <Text size="xs" c="dimmed" className="tabular rank-pos">
-              {String(i + 1).padStart(2, '0')}
-            </Text>
-            <Text size="sm" fw={500} truncate className="rank-name">
-              {item.label}
-            </Text>
-            <Tooltip label={`${percent(item.count / total)} of these views`}>
-              <div className="rank-track">
-                <div
-                  className="rank-fill"
-                  style={{
-                    width: `${(item.count / max) * 100}%`,
-                    background: 'var(--mantine-color-indigo-4)',
-                  }}
-                />
-              </div>
-            </Tooltip>
-            <Text size="sm" fw={600} ta="right" className="tabular">
-              {num(item.count)}
-            </Text>
-            <Text size="xs" c="dimmed" ta="right" className="tabular">
-              {num(item.uniques)} {item.uniques === 1 ? 'visitor' : 'visitors'}
-            </Text>
-          </>
-        );
-        return item.href ? (
-          <Anchor
-            key={item.key}
-            href={item.href}
-            target="_blank"
-            underline="never"
-            c="inherit"
-            className="rank-row traffic-row"
-          >
-            {row}
-          </Anchor>
-        ) : (
-          <div key={item.key} className="rank-row traffic-row">
-            {row}
-          </div>
-        );
-      })}
-    </div>
+    <>
+      <div className="rank-list lines-between">
+        {shown.map((item, i) => {
+          const row = (
+            <>
+              <Text size="xs" c="dimmed" className="tabular rank-pos">
+                {String(i + 1).padStart(2, '0')}
+              </Text>
+              <Text size="sm" fw={500} truncate className="rank-name">
+                {item.label}
+              </Text>
+              <Tooltip label={`${percent(item.count / total)} of these views`}>
+                <div className="rank-track">
+                  <div
+                    className="rank-fill"
+                    style={{
+                      width: `${(item.count / max) * 100}%`,
+                      background: 'var(--mantine-color-indigo-4)',
+                    }}
+                  />
+                </div>
+              </Tooltip>
+              <Text size="sm" fw={600} ta="right" className="tabular">
+                {num(item.count)}
+              </Text>
+              <Text size="xs" c="dimmed" ta="right" className="tabular">
+                {num(item.uniques)} {item.uniques === 1 ? 'visitor' : 'visitors'}
+              </Text>
+            </>
+          );
+          return item.href ? (
+            <Anchor
+              key={item.key}
+              href={item.href}
+              target="_blank"
+              underline="never"
+              c="inherit"
+              className="rank-row traffic-row"
+            >
+              {row}
+            </Anchor>
+          ) : (
+            <div key={item.key} className="rank-row traffic-row">
+              {row}
+            </div>
+          );
+        })}
+      </div>
+      <ShowMore {...more} />
+    </>
   );
 }
 
@@ -166,13 +173,13 @@ export function Traffic() {
                       {kind === 'views'
                         ? `${num(data.views.count)} views from ${num(data.views.uniques)} ${data.views.uniques === 1 ? 'visitor' : 'visitors'} in the last 14 days`
                         : `${num(data.clones.count)} clones by ${num(data.clones.uniques)} ${data.clones.uniques === 1 ? 'cloner' : 'cloners'} in the last 14 days`}
-                      {data.trackedSince
-                        ? `. GitMetrics saves every snapshot on this computer, so history builds up from ${date(data.trackedSince)}`
-                        : ''}
                       <Explain>
-                        {kind === 'views'
+                        {(kind === 'views'
                           ? 'A view is a page of the repository opened on GitHub; a visitor is a different person, counted once however many pages they open. GitHub keeps only the last 14 days.'
-                          : 'A clone is a full copy downloaded with Git, by a person or often by an automated build. Cloners are the different people or machines. GitHub keeps only the last 14 days.'}
+                          : 'A clone is a full copy downloaded with Git, by a person or often by an automated build. Cloners are the different people or machines. GitHub keeps only the last 14 days.') +
+                          (data.trackedSince
+                            ? ` GitMetrics saves every snapshot on this computer, so history builds up from ${date(data.trackedSince)}.`
+                            : '')}
                       </Explain>
                     </>
                   }
@@ -263,10 +270,7 @@ export function Traffic() {
                   />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
-                  <SectionHeader
-                    title="Popular content"
-                    caption="Most visited pages of this repository in the last 14 days"
-                  />
+                  <SectionHeader title="Popular content" caption="Most visited pages in the last 14 days" />
                   <TrafficRanking
                     empty="No page views in the last 14 days."
                     items={data.paths.map((p) => {

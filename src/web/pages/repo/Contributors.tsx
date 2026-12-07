@@ -1,14 +1,7 @@
 import { BarChart, DonutChart } from '@mantine/charts';
 import { Avatar, Box, Button, Grid, Group, Loader, SegmentedControl, Text } from '@mantine/core';
 import { MarkGithubIcon } from '@primer/octicons-react';
-import {
-  IconActivity,
-  IconArrowUpRight,
-  IconChevronDown,
-  IconCrown,
-  IconLifebuoy,
-  IconUsers,
-} from '@tabler/icons-react';
+import { IconActivity, IconArrowUpRight, IconCrown, IconLifebuoy, IconUsers } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { Contributor, ContributorsResponse } from '../../../shared/types';
 import { Explain } from '../../components/repo';
@@ -20,6 +13,9 @@ import {
   PersonAnchor,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
+  ViewSwitch,
 } from '../../components/ui';
 import { compact, date, monthLabel, num, percent, relative } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -80,7 +76,7 @@ function History({ history }: { history: ContributorsResponse['history'] }) {
     <Box>
       <SectionHeader
         title="Contributors per month"
-        caption="People who committed in each month, and how many of them made their first commit then"
+        caption="People who committed each month, and how many were new"
         right={
           <SegmentedControl
             size="xs"
@@ -212,33 +208,38 @@ function PersonList({
   detail: (c: Contributor) => string;
   value: (c: Contributor) => string;
 }) {
+  const more = useShowMore(people.length, 6);
+  const shown = people.slice(0, more.shown);
   if (!people.length) return <NoData>{empty}</NoData>;
   return (
-    <div className="rank-list lines-between">
-      {people.map((c) => (
-        <PersonAnchor
-          key={c.login}
-          login={c.login}
-          url={c.url}
-          underline="never"
-          c="inherit"
-          className="pull-row"
-        >
-          <Avatar src={c.avatarUrl} size={22} radius="xl" />
-          <Box miw={0}>
-            <Text size="sm" fw={500} truncate>
-              {c.login}
+    <>
+      <div className="rank-list lines-between">
+        {shown.map((c) => (
+          <PersonAnchor
+            key={c.login}
+            login={c.login}
+            url={c.url}
+            underline="never"
+            c="inherit"
+            className="pull-row"
+          >
+            <Avatar src={c.avatarUrl} size={22} radius="xl" />
+            <Box miw={0}>
+              <Text size="sm" fw={500} truncate>
+                {c.login}
+              </Text>
+              <Text size="xs" c="dimmed" truncate>
+                {detail(c)}
+              </Text>
+            </Box>
+            <Text size="sm" fw={600} className="tabular" style={{ whiteSpace: 'nowrap' }}>
+              {value(c)}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
-              {detail(c)}
-            </Text>
-          </Box>
-          <Text size="sm" fw={600} className="tabular" style={{ whiteSpace: 'nowrap' }}>
-            {value(c)}
-          </Text>
-        </PersonAnchor>
-      ))}
-    </div>
+          </PersonAnchor>
+        ))}
+      </div>
+      <ShowMore {...more} />
+    </>
   );
 }
 
@@ -252,11 +253,14 @@ function rankingCaption(listed: number, total: number | null) {
   return `Ranked by commits; ${num(missing)} more ${missing === 1 ? 'author has' : 'authors have'} no GitHub account linked`;
 }
 
+/** Contributors shown at first, and how many each "Show more" adds. */
+const FIRST = 10;
 const PAGE = 25;
 
 /** Everyone ranked by commits: share bar, lines changed and how long they have been around. */
 function Ranking({ contributors, hasHistory }: { contributors: Contributor[]; hasHistory: boolean }) {
-  const [limit, setLimit] = useState(PAGE);
+  const more = useShowMore(contributors.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!contributors.length) return <NoData>No contributors yet.</NoData>;
   const max = Math.max(1, contributors[0]!.commits);
   const commits = contributors.reduce((s, c) => s + c.commits, 0);
@@ -327,26 +331,17 @@ function Ranking({ contributors, hasHistory }: { contributors: Contributor[]; ha
           </PersonAnchor>
         ))}
       </div>
-      {contributors.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, contributors.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }
 
+type PeopleView = 'lately' | 'newest';
+
 export function Contributors() {
   const query = useSection<ContributorsResponse>('contributors');
   const { fullName } = useRepoParams();
+  const [people, setPeople] = useState<PeopleView>('lately');
 
   return (
     <>
@@ -402,30 +397,47 @@ export function Contributors() {
                     }
                   />
                   <Share contributors={data.contributors} />
-                  {hasHistory && (
-                    <Box mt={44}>
-                      <SectionHeader
-                        title="Newest contributors"
-                        caption="The latest people to make a first commit"
-                      />
+                </Grid.Col>
+                {hasHistory && (
+                  <Grid.Col span={{ base: 12, lg: 6 }}>
+                    <SectionHeader
+                      title={people === 'lately' ? 'Most active lately' : 'Newest contributors'}
+                      caption={
+                        people === 'lately'
+                          ? 'Commits in the last 90 days'
+                          : 'The latest to make a first commit'
+                      }
+                      right={
+                        <ViewSwitch
+                          label="List"
+                          value={people}
+                          onChange={setPeople}
+                          data={[
+                            { value: 'lately', label: 'Active' },
+                            { value: 'newest', label: 'Newest' },
+                          ]}
+                        />
+                      }
+                    />
+                    {people === 'lately' ? (
                       <PersonList
+                        key="lately"
+                        people={lately}
+                        empty="Nobody has committed in the last 90 days."
+                        detail={(c) => `Last commit ${relative(c.lastWeek)}`}
+                        value={(c) =>
+                          `${num(c.recentCommits)} ${c.recentCommits === 1 ? 'commit' : 'commits'}`
+                        }
+                      />
+                    ) : (
+                      <PersonList
+                        key="newest"
                         people={newest}
                         empty="No contributors yet."
                         detail={(c) => `First commit ${date(c.firstWeek)}`}
                         value={(c) => `${num(c.commits)} ${c.commits === 1 ? 'commit' : 'commits'}`}
                       />
-                    </Box>
-                  )}
-                </Grid.Col>
-                {hasHistory && (
-                  <Grid.Col span={{ base: 12, lg: 6 }}>
-                    <SectionHeader title="Most active lately" caption="Commits in the last 90 days" />
-                    <PersonList
-                      people={lately}
-                      empty="Nobody has committed in the last 90 days."
-                      detail={(c) => `Last commit ${relative(c.lastWeek)}`}
-                      value={(c) => `${num(c.recentCommits)} ${c.recentCommits === 1 ? 'commit' : 'commits'}`}
-                    />
+                    )}
                   </Grid.Col>
                 )}
               </Grid>

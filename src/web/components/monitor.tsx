@@ -230,6 +230,10 @@ function PlaceIcon({ place }: { place: Place }) {
   );
 }
 
+/** How many notifications the bell lists at first, and how many more each "Show more" adds. */
+const FIRST_SHOWN = 8;
+const MORE_SHOWN = 20;
+
 /**
  * The bell in the top bar: how many are new, and the latest, a click away; and who you monitor, so
  * someone no longer needed can be let go of rather than forgotten.
@@ -239,17 +243,26 @@ export function MonitorBell() {
   const { read, clear } = useMonitorActions();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<'notifications' | 'people'>('notifications');
+  const [limit, setLimit] = useState(FIRST_SHOWN);
   const unread = data?.unread ?? 0;
   const watched = data?.watched ?? [];
-  // What the list showed while open: one that came in while it showed the people stays new.
+  const notifications = data?.notifications ?? [];
+  const visible = notifications.slice(0, limit);
+  const hidden = notifications.length - visible.length;
+  // What the list showed while open: one that came in while it showed the people, or that waits
+  // behind "Show more", stays new.
   const shown = useRef(new Set<string>());
   useEffect(() => {
-    if (open && view === 'notifications') for (const n of data?.notifications ?? []) shown.current.add(n.id);
-  }, [open, view, data]);
+    if (open && view === 'notifications')
+      for (const n of data?.notifications.slice(0, limit) ?? []) shown.current.add(n.id);
+  }, [open, view, data, limit]);
   const close = () => {
     setOpen(false);
-    // Back to what's new next time, once the box has gone.
-    setTimeout(() => setView('notifications'), 200);
+    // Back to what's new, and to the first few, next time, once the box has gone.
+    setTimeout(() => {
+      setView('notifications');
+      setLimit(FIRST_SHOWN);
+    }, 200);
     // Seen once the list closes, so what's new stays marked while it's open.
     const seen = (data?.notifications ?? [])
       .filter((n) => !n.read && shown.current.has(n.id))
@@ -310,6 +323,11 @@ export function MonitorBell() {
               <Text size="sm" fw={600}>
                 Monitoring
               </Text>
+              {!!watched.length && (
+                <Text size="sm" c="dimmed" className="tabular">
+                  {watched.length}
+                </Text>
+              )}
             </Group>
             {watched.length ? (
               <ScrollArea.Autosize
@@ -338,21 +356,25 @@ export function MonitorBell() {
               </Text>
               <Group gap="md" wrap="nowrap">
                 {!!watched.length && (
-                  <UnstyledButton className="group-action" onClick={() => setView('people')}>
-                    Monitoring ({watched.length})
-                  </UnstyledButton>
-                )}
-                {!!data?.notifications.length && (
                   <UnstyledButton
                     className="group-action"
-                    onClick={() => clear.mutate((data?.notifications ?? []).map((n) => n.id))}
+                    onClick={() => setView('people')}
+                    aria-label={`Monitoring, ${watched.length} ${watched.length === 1 ? 'person' : 'people'}`}
+                  >
+                    Monitoring
+                  </UnstyledButton>
+                )}
+                {!!notifications.length && (
+                  <UnstyledButton
+                    className="group-action"
+                    onClick={() => clear.mutate(notifications.map((n) => n.id))}
                   >
                     Clear
                   </UnstyledButton>
                 )}
               </Group>
             </Group>
-            {data?.notifications.length ? (
+            {notifications.length ? (
               <ScrollArea.Autosize
                 mah={380}
                 type="scroll"
@@ -360,10 +382,15 @@ export function MonitorBell() {
                 classNames={{ content: 'monitor-scroll' }}
               >
                 <Box className="monitor-list">
-                  {data.notifications.map((n) => (
+                  {visible.map((n) => (
                     <NotificationRow key={n.id} notification={n} onOpen={close} />
                   ))}
                 </Box>
+                {hidden > 0 && (
+                  <UnstyledButton className="monitor-more" onClick={() => setLimit(limit + MORE_SHOWN)}>
+                    Show {Math.min(hidden, MORE_SHOWN)} more
+                  </UnstyledButton>
+                )}
               </ScrollArea.Autosize>
             ) : (
               <Text size="sm" c="dimmed" px="md" pb="md">

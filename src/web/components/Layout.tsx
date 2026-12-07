@@ -28,6 +28,7 @@ import { Spotlight, spotlight, type SpotlightActionData } from '@mantine/spotlig
 import {
   IconArrowLeft,
   IconBook2,
+  IconChevronRight,
   IconSelector,
   IconCode,
   IconEye,
@@ -206,11 +207,15 @@ const MAIN_HINTS = {
  */
 const AHEAD_SECTIONS = new Set(['stars', 'commits', 'contributors', 'releases']);
 
+/** "15 stars", "1 contributor": a count and its noun, for the hints that carry the sidebar's numbers. */
+const counted = (count: number, one: string, many = `${one}s`) => `${num(count)} ${count === 1 ? one : many}`;
+
 function NavItemLink({
   to,
   label,
   icon,
   hint,
+  detail,
   end,
   right,
   active,
@@ -218,6 +223,8 @@ function NavItemLink({
   onClick,
   ahead,
 }: NavItem & {
+  /** A number about the page, under its hint: kept off the row, so the sidebar reads as places. */
+  detail?: string;
   end?: boolean;
   right?: ReactNode;
   active?: boolean;
@@ -248,28 +255,86 @@ function NavItemLink({
       )}
     </NavLink>
   );
-  if (!hint) return link;
+  if (!hint && !detail) return link;
   // What the page shows, beside the sidebar after a short rest: there for whoever wonders, never in
   // the way of whoever knows.
   return (
-    <Tooltip label={hint} position="right" offset={14} openDelay={550} multiline maw={240} fz="xs">
+    <Tooltip
+      label={
+        <>
+          {hint}
+          {detail && <span className="nav-hint-detail">{detail}</span>}
+        </>
+      }
+      position="right"
+      offset={14}
+      openDelay={550}
+      multiline
+      maw={240}
+      fz="xs"
+    >
       {link}
     </Tooltip>
   );
 }
 
-function GroupLabel({ children, right }: { children: ReactNode; right?: ReactNode }) {
-  const label = (
-    <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" className="nav-group-label">
+function GroupLabel({ children }: { children: ReactNode }) {
+  return (
+    <Text size="xs" fw={500} c="dimmed" px="sm" className="nav-group-label">
       {children}
     </Text>
   );
-  if (!right) return label;
+}
+
+/**
+ * A secondary group of the home sidebar (pinned, recent, accounts) that folds under its label, so
+ * the four main places stand alone. Folded or not is remembered on this computer.
+ */
+function NavSection({
+  id,
+  label,
+  defaultOpen,
+  action,
+  folded,
+  children,
+}: {
+  id: string;
+  label: string;
+  defaultOpen: boolean;
+  /** A quiet action beside the label, such as Clear: shown while the section is open. */
+  action?: ReactNode;
+  /** What still shows while folded: the row of the page you're on, so where you are never hides. */
+  folded?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useLocalStorage({
+    key: `gitmetrics:nav-${id}`,
+    defaultValue: defaultOpen,
+    getInitialValueInEffect: false,
+  });
   return (
-    <Group justify="space-between" wrap="nowrap" pr="sm">
-      {label}
-      <Box className="nav-group-label">{right}</Box>
-    </Group>
+    <Box className="nav-section">
+      <Group justify="space-between" wrap="nowrap" pr="sm" className="nav-section-head">
+        <UnstyledButton
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="nav-section-toggle"
+          px="sm"
+        >
+          <Text span size="xs" fw={500}>
+            {label}
+          </Text>
+          <IconChevronRight
+            size={12}
+            stroke={2}
+            className="nav-section-chevron"
+            data-open={open || undefined}
+          />
+        </UnstyledButton>
+        {open && action}
+      </Group>
+      {open ? children : folded}
+    </Box>
   );
 }
 
@@ -298,12 +363,14 @@ function RepoNavigation({
     if (loaded) visit({ fullName: loaded.fullName, ownerAvatarUrl: loaded.ownerAvatarUrl });
   }, [loaded, visit]);
 
-  // Counts shown next to the sections they open, like the repository count on the home sidebar.
-  const counts: Record<string, number | null | undefined> = {
-    stars: overview.data?.repo.stars ?? summary?.stars,
-    issues: overview.data?.totals.openIssues,
-    pulls: overview.data?.totals.openPullRequests,
-    contributors: overview.data?.totals.contributors,
+  // The counts of the sections they open, in their hints: the rows stay names, quick to scan.
+  const stars = overview.data?.repo.stars ?? summary?.stars;
+  const totals = overview.data?.totals;
+  const details: Record<string, string | undefined> = {
+    stars: stars != null ? counted(stars, 'star') : undefined,
+    issues: totals ? `${num(totals.openIssues)} open` : undefined,
+    pulls: totals ? `${num(totals.openPullRequests)} open` : undefined,
+    contributors: totals?.contributors != null ? counted(totals.contributors, 'contributor') : undefined,
   };
   return (
     <>
@@ -336,7 +403,7 @@ function RepoNavigation({
               {...item}
               to={item.to ? `${base}/${item.to}` : base}
               end={!item.to}
-              right={counts[item.to] != null ? <Count>{compact(counts[item.to]!)}</Count> : undefined}
+              detail={details[item.to]}
               onClick={onNavigate}
               ahead={
                 item.to === ''
@@ -364,16 +431,41 @@ function OrgNavigation({ login, onNavigate }: { login: string; onNavigate: () =>
     enabled: false,
   });
   const securityCount = security.data?.security?.alerts?.open;
-  const items: (NavItem & { count?: number | null })[] = [
+  // Each count in its page's hint, as in a repository's sidebar.
+  const items: (NavItem & { detail?: string })[] = [
     { to: '', label: 'Overview', icon: icon(IconLayoutDashboard) },
-    { to: 'repositories', label: 'Repositories', icon: icon(IconBook2), count: data?.repositories.total },
-    { to: 'people', label: 'People', icon: icon(IconUsers), count: data?.members },
-    ...(data?.teams ? [{ to: 'teams', label: 'Teams', icon: icon(IconUsersGroup), count: data.teams }] : []),
+    {
+      to: 'repositories',
+      label: 'Repositories',
+      icon: icon(IconBook2),
+      detail: data ? counted(data.repositories.total, 'repository', 'repositories') : undefined,
+    },
+    {
+      to: 'people',
+      label: 'People',
+      icon: icon(IconUsers),
+      detail: data?.members != null ? counted(data.members, 'member') : undefined,
+    },
+    ...(data?.teams
+      ? [{ to: 'teams', label: 'Teams', icon: icon(IconUsersGroup), detail: counted(data.teams, 'team') }]
+      : []),
     { to: 'quality', label: 'Quality', icon: icon(IconChecklist) },
     // The count only once the page has read it: asking for it here would make the sidebar slow.
-    { to: 'security', label: 'Security', icon: icon(IconShieldCheck), count: securityCount },
+    {
+      to: 'security',
+      label: 'Security',
+      icon: icon(IconShieldCheck),
+      detail: securityCount != null ? counted(securityCount, 'open alert') : undefined,
+    },
     ...(data && data.sponsoring + data.sponsors > 0
-      ? [{ to: 'sponsors', label: 'Sponsors', icon: icon(IconHeart), count: data.sponsoring + data.sponsors }]
+      ? [
+          {
+            to: 'sponsors',
+            label: 'Sponsors',
+            icon: icon(IconHeart),
+            detail: `Supports ${num(data.sponsoring)}, supported by ${num(data.sponsors)}`,
+          },
+        ]
       : []),
   ];
   return (
@@ -389,14 +481,13 @@ function OrgNavigation({ login, onNavigate }: { login: string; onNavigate: () =>
           </Text>
         </Box>
       </Group>
-      {items.map(({ count, ...item }) => (
+      {items.map((item) => (
         <NavItemLink
           key={item.to}
           {...item}
           hint={ACCOUNT_HINTS[item.to]}
           to={item.to ? `${base}/${item.to}` : base}
           end={!item.to}
-          right={count != null ? <Count>{compact(count)}</Count> : undefined}
           onClick={onNavigate}
           ahead={
             item.to === ''
@@ -459,7 +550,7 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
 
   // The last repositories opened, exactly as they were opened, pinned ones included.
   const { recent, clear } = useRecentRepos();
-  const recentShown = recent.slice(0, 4);
+  const recentShown = recent.slice(0, 3);
 
   // Your accounts, blurred: for showing GitMetrics to others without showing who you work for.
   const [accountsHidden, setAccountsHidden] = useLocalStorage({
@@ -467,6 +558,23 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
     defaultValue: false,
     getInitialValueInEffect: false,
   });
+  const accountActive = (login: string) =>
+    location.pathname.toLowerCase() === `/a/${login.toLowerCase()}` ||
+    (onRepositories && params.get('owner') === login);
+  const accountLink = (o: (typeof owners)[number]) => (
+    <NavItemLink
+      key={o.login}
+      to={`/a/${o.login}`}
+      label={o.login}
+      icon={<Avatar src={o.avatarUrl} size={18} radius="sm" />}
+      detail={counted(o.count, 'of your repositories', 'of your repositories')}
+      // The account's page, and its repositories opened from there.
+      active={accountActive(o.login)}
+      onClick={onNavigate}
+      ahead={accountAhead(o.login)}
+    />
+  );
+  const activeAccount = owners.find((o) => accountActive(o.login));
 
   return (
     <>
@@ -483,20 +591,17 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
         label="Repositories"
         icon={icon(IconBook2)}
         hint={MAIN_HINTS.repositories}
+        detail={data ? counted(data.repos.length, 'repository', 'repositories') : undefined}
         active={onRepositories && !params.get('owner')}
-        right={<Count>{data ? data.repos.length : ''}</Count>}
         onClick={onNavigate}
       />
-
       <NavItemLink
         to="/pulls"
         label="Pull requests"
         icon={icon(IconGitPullRequest)}
-        hint={
-          reviews
-            ? `${MAIN_HINTS.pulls}. ${reviews} ${reviews === 1 ? 'waits' : 'wait'} for your review.`
-            : MAIN_HINTS.pulls
-        }
+        hint={MAIN_HINTS.pulls}
+        detail={reviews ? `${reviews} ${reviews === 1 ? 'waits' : 'wait'} for your review` : undefined}
+        // The one number on the sidebar: something waits for you.
         right={reviews ? <Count>{reviews}</Count> : undefined}
         onClick={onNavigate}
       />
@@ -510,17 +615,65 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
         onClick={onNavigate}
       />
 
-      {/* While your repositories load, the accounts they belong to aren't known yet: hold their place. */}
-      {!data && (
-        <>
-          <GroupLabel>Accounts</GroupLabel>
-          <NavSkeleton rows={3} />
-        </>
-      )}
-      {owners.length > 1 && (
-        <>
-          <GroupLabel
-            right={
+      <Box className="nav-secondary">
+        <NavSection id="pinned" label="Pinned" defaultOpen>
+          {/* Until your repositories load, which are pinned isn't known: no "nothing pinned" yet. */}
+          {!data ? (
+            <NavSkeleton rows={2} />
+          ) : pinned.length ? (
+            pinned.map((r) => (
+              <NavItemLink
+                key={r.id}
+                to={repoPath(r)}
+                label={r.name}
+                title={r.fullName}
+                icon={<span className="lang-dot" style={{ background: languageColor(r.language) }} />}
+                detail={`${r.fullName} · ${counted(r.stars, 'star')}`}
+                onClick={onNavigate}
+              />
+            ))
+          ) : (
+            <Text size="xs" c="dimmed" px="sm" py={4}>
+              Pin a repository to keep it here
+            </Text>
+          )}
+        </NavSection>
+
+        {recentShown.length > 0 && (
+          <NavSection
+            id="recent"
+            label="Recent"
+            defaultOpen
+            action={
+              <UnstyledButton onClick={clear} className="group-action" aria-label="Clear recent repositories">
+                Clear
+              </UnstyledButton>
+            }
+          >
+            {recentShown.map((r) => {
+              const [owner, name] = r.fullName.split('/') as [string, string];
+              return (
+                <NavItemLink
+                  key={r.fullName}
+                  to={repoPath({ owner, name })}
+                  label={name}
+                  title={r.fullName}
+                  icon={<Avatar src={r.ownerAvatarUrl} size={18} radius="sm" />}
+                  onClick={onNavigate}
+                />
+              );
+            })}
+          </NavSection>
+        )}
+
+        {/* Folded at first: the Repositories page filters by account too. While your repositories
+            load, the accounts they belong to aren't known yet. */}
+        {(!data || owners.length > 1) && (
+          <NavSection
+            id="accounts"
+            label="Accounts"
+            defaultOpen={false}
+            action={
               <Tooltip label={accountsHidden ? 'Show accounts' : 'Hide accounts'} openDelay={400}>
                 <UnstyledButton
                   onClick={() => setAccountsHidden(!accountsHidden)}
@@ -537,77 +690,24 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
                 </UnstyledButton>
               </Tooltip>
             }
-          >
-            Accounts
-          </GroupLabel>
-          <div className={accountsHidden ? 'nav-accounts hidden' : 'nav-accounts'}>
-            {owners.map((o) => (
-              <NavItemLink
-                key={o.login}
-                to={`/a/${o.login}`}
-                label={o.login}
-                icon={<Avatar src={o.avatarUrl} size={18} radius="sm" />}
-                // The account's page, and its repositories opened from there.
-                active={
-                  location.pathname.toLowerCase() === `/a/${o.login.toLowerCase()}` ||
-                  (onRepositories && params.get('owner') === o.login)
-                }
-                right={<Count>{o.count}</Count>}
-                onClick={onNavigate}
-                ahead={accountAhead(o.login)}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      <GroupLabel>Pinned</GroupLabel>
-      {/* Until your repositories load, which are pinned isn't known: no "nothing pinned" yet. */}
-      {!data ? (
-        <NavSkeleton rows={2} />
-      ) : pinned.length ? (
-        pinned.map((r) => (
-          <NavItemLink
-            key={r.id}
-            to={repoPath(r)}
-            label={r.name}
-            icon={<span className="lang-dot" style={{ background: languageColor(r.language) }} />}
-            right={<Count>{compact(r.stars)}</Count>}
-            onClick={onNavigate}
-          />
-        ))
-      ) : (
-        <Text size="xs" c="dimmed" px="sm" lh={1.5}>
-          Use the pin on any repository to keep it one click away.
-        </Text>
-      )}
-
-      {recentShown.length > 0 && (
-        <>
-          <GroupLabel
-            right={
-              <UnstyledButton onClick={clear} className="group-action" aria-label="Clear recent repositories">
-                Clear
-              </UnstyledButton>
+            folded={
+              activeAccount && (
+                <div className={accountsHidden ? 'nav-accounts hidden' : 'nav-accounts'}>
+                  {accountLink(activeAccount)}
+                </div>
+              )
             }
           >
-            Recent
-          </GroupLabel>
-          {recentShown.map((r) => {
-            const [owner, name] = r.fullName.split('/') as [string, string];
-            return (
-              <NavItemLink
-                key={r.fullName}
-                to={repoPath({ owner, name })}
-                label={name}
-                title={r.fullName}
-                icon={<Avatar src={r.ownerAvatarUrl} size={18} radius="sm" />}
-                onClick={onNavigate}
-              />
-            );
-          })}
-        </>
-      )}
+            {!data ? (
+              <NavSkeleton rows={3} />
+            ) : (
+              <div className={accountsHidden ? 'nav-accounts hidden' : 'nav-accounts'}>
+                {owners.map(accountLink)}
+              </div>
+            )}
+          </NavSection>
+        )}
+      </Box>
     </>
   );
 }
@@ -683,41 +783,40 @@ function AccountFooter({ onNavigate }: { onNavigate: () => void }) {
   if (!viewer) return null;
   const left = rate.data ? rate.data.remaining / rate.data.limit : null;
   const budget = rate.data
-    ? `GitHub allows ${num(rate.data.limit)} API calls an hour. GitMetrics keeps answers, so browsing costs little. Back to ${num(rate.data.limit)} ${relative(rate.data.resetAt)}.`
+    ? `${num(rate.data.remaining)} of the ${num(rate.data.limit)} API calls GitHub allows an hour are left. GitMetrics keeps answers, so browsing costs little. Back to ${num(rate.data.limit)} ${relative(rate.data.resetAt)}.`
     : '';
+  const low = left !== null && left < 0.15;
+  // You and the budget in two lines: your login is in the menu under your picture.
   const link = (
-    <UnstyledButton component={NavLink} to="/settings" className="account-footer" onClick={onNavigate}>
-      <Group gap="sm" wrap="nowrap">
-        <Avatar src={viewer.avatarUrl} size={32} radius="xl" />
-        <Box miw={0} style={{ flex: 1 }}>
-          <Text size="sm" fw={600} truncate>
-            {viewer.name ?? viewer.login}
-          </Text>
-          <Text size="xs" c="dimmed" truncate>
-            @{viewer.login}
-          </Text>
-        </Box>
-        <IconSettings size={17} stroke={1.6} color="var(--mantine-color-dimmed)" />
+    <UnstyledButton
+      component={NavLink}
+      to="/settings"
+      className="account-footer"
+      onClick={onNavigate}
+      aria-label={`Settings, signed in as @${viewer.login}`}
+    >
+      <Group gap={10} wrap="nowrap">
+        <Avatar src={viewer.avatarUrl} size={24} radius="xl" />
+        <Text size="sm" fw={500} truncate style={{ flex: 1 }}>
+          {viewer.name ?? viewer.login}
+        </Text>
+        <IconSettings size={16} stroke={1.6} color="var(--mantine-color-dimmed)" />
       </Group>
       {rate.data && left !== null && (
         // What the budget is, for whoever wonders: GitHub's hourly allowance, and when it refills.
         <Tooltip label={budget} position="top" openDelay={400} multiline w={260} fz="xs">
-          <Box mt={12}>
-            <Group justify="space-between" mb={5}>
-              <Text size="xs" c={left < 0.15 ? 'red.6' : 'dimmed'}>
-                {left < 0.15 ? 'Few API calls left' : 'API calls left'}
-              </Text>
-              <Text size="xs" c="dimmed" className="tabular">
-                {num(rate.data.remaining)} / {num(rate.data.limit)}
-              </Text>
-            </Group>
+          <Group gap={10} wrap="nowrap" mt={10}>
             <Progress
               value={left * 100}
-              size={4}
-              color={left < 0.15 ? 'red' : 'gray'}
+              size={3}
+              color={low ? 'red' : 'gray'}
+              style={{ flex: 1 }}
               aria-label={`${num(rate.data.remaining)} of ${num(rate.data.limit)} API calls left this hour`}
             />
-          </Box>
+            <Text size="xs" c={low ? 'red.6' : 'dimmed'} className="tabular" style={{ flex: 'none' }}>
+              {low ? `Only ${num(rate.data.remaining)} calls left` : `${num(rate.data.remaining)} calls left`}
+            </Text>
+          </Group>
         </Tooltip>
       )}
     </UnstyledButton>
@@ -775,7 +874,8 @@ function ColorSchemeToggle() {
   return (
     <Tooltip label={computed === 'dark' ? 'Light mode' : 'Dark mode'}>
       <ActionIcon
-        variant="default"
+        variant="subtle"
+        color="gray"
         size="lg"
         aria-label="Toggle color scheme"
         onClick={() => setColorScheme(computed === 'dark' ? 'light' : 'dark')}
@@ -939,8 +1039,10 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
   ): SpotlightActionData => ({
     id,
     label,
-    description,
-    leftSection: <Icon size={20} stroke={1.5} />,
+    // One line per page: what it shows still finds it ("API usage" finds Settings).
+    keywords: [description],
+    className: 'spotlight-page',
+    leftSection: <Icon size={18} stroke={1.5} />,
     onClick: () => navigate(to),
   });
   const pages: SpotlightActionData[] = [
@@ -1350,13 +1452,14 @@ export function Layout() {
           <Box p="sm" pr={14}>
             {repoMatch ? (
               <>
-                <NavItemLink
-                  to={ownerRepositories}
-                  label="All repositories"
-                  icon={icon(IconArrowLeft)}
-                  onClick={close}
-                />
-                <Box mt="sm" />
+                <Box className="nav-back">
+                  <NavItemLink
+                    to={ownerRepositories}
+                    label="All repositories"
+                    icon={icon(IconArrowLeft)}
+                    onClick={close}
+                  />
+                </Box>
                 <RepoNavigation
                   owner={repoMatch.params.owner!}
                   repo={repoMatch.params.repo!}
@@ -1365,8 +1468,9 @@ export function Layout() {
               </>
             ) : orgLogin || accountPending ? (
               <>
-                <NavItemLink to="/" label="Home" icon={icon(IconArrowLeft)} onClick={close} />
-                <Box mt="sm" />
+                <Box className="nav-back">
+                  <NavItemLink to="/" label="Home" icon={icon(IconArrowLeft)} onClick={close} />
+                </Box>
                 {orgLogin ? (
                   <OrgNavigation login={orgLogin} onNavigate={close} />
                 ) : (

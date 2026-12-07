@@ -1,0 +1,15 @@
+/* Home page. */
+
+/* On a phone the greeting keeps its room: a smaller picture beside it. */
+@media (max-width: 36em) {
+  .home-avatar {
+    width: 48px !important;
+    height: 48px !important;
+    min-width: 48px !important;
+  }
+
+  /* Each section below the cards starts clearly apart from the one above. */
+  .home-second .mantine-Grid-col + .mantine-Grid-col {
+    margin-top: 40px;
+  }
+}

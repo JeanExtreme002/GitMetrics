@@ -15,7 +15,6 @@ import { MarkGithubIcon } from '@primer/octicons-react';
 import {
   IconArrowUpRight,
   IconCalendarTime,
-  IconChevronDown,
   IconCircleCheck,
   IconInfoCircle,
   IconRocket,
@@ -33,6 +32,8 @@ import {
   PageHeader,
   QueryView,
   SectionHeader,
+  ShowMore,
+  useShowMore,
 } from '../../components/ui';
 import { dayLabel, hourLabel, monthLabel, num, percent, relative } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -198,7 +199,8 @@ const PAGE = 10;
 
 /** Environments as rows: name with its live link, share of deployments and the latest outcome. */
 function Environments({ environments }: { environments: DeploymentsResponse['environments'] }) {
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(environments.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!environments.length) return <NoData />;
   // Exact all-time totals when GitHub gave them, otherwise the count among the fetched ones.
   const count = (e: DeploymentsResponse['environments'][number]) => e.total ?? e.deployments;
@@ -257,19 +259,7 @@ function Environments({ environments }: { environments: DeploymentsResponse['env
           </div>
         ))}
       </div>
-      {environments.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, environments.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }
@@ -277,7 +267,8 @@ function Environments({ environments }: { environments: DeploymentsResponse['env
 /** Recent deployments as hairline rows: who, where, which ref and how it went. */
 function RecentDeployments({ deployments }: { deployments: DeploymentItem[] }) {
   const { fullName } = useRepoParams();
-  const [limit, setLimit] = useState(FIRST);
+  const more = useShowMore(deployments.length, FIRST, PAGE);
+  const limit = more.shown;
   if (!deployments.length) return <NoData />;
   return (
     <>
@@ -323,19 +314,7 @@ function RecentDeployments({ deployments }: { deployments: DeploymentItem[] }) {
           </Anchor>
         ))}
       </div>
-      {deployments.length > limit && (
-        <Group justify="center" mt="sm">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="compact-sm"
-            rightSection={<IconChevronDown size={14} />}
-            onClick={() => setLimit((l) => l + PAGE)}
-          >
-            Show {num(Math.min(PAGE, deployments.length - limit))} more
-          </Button>
-        </Group>
-      )}
+      <ShowMore {...more} />
     </>
   );
 }
