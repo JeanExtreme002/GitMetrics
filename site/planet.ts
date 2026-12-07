@@ -36,9 +36,9 @@ const FRAME_MS = 1000 / 30 - 2;
 /** The ground's resolution, as a share of the page's, and the blur it's laid with: soft, far away. */
 const GROUND_SCALE = 0.5;
 const GROUND_BLUR = 0.9;
-/** A row thinner than this, in pixels, is drawn as one band: its gaps wouldn't show. */
 /** A busy day narrower than this, in pixels, isn't drawn: it wouldn't show. */
 const SMALLEST_GREEN = 1.5;
+/** A row thinner than this, in pixels, is drawn as one band: its gaps wouldn't show. */
 const THIN_ROW = 2.5;
 
 /**

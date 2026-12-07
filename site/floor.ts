@@ -45,16 +45,16 @@ function hash(x: number, y: number, seed = 0) {
   return (h >>> 0) / 4294967296;
 }
 
-/**
- * Draws the floor on `canvas`, its horizon where `horizonAt` says (in the canvas's own pixels, from
- * its top), until the page goes away.
- */
 /** What stands on the floor: its left and right, in the canvas's own pixels, for the shadow it casts. */
 export interface Standing {
   left: number;
   right: number;
 }
 
+/**
+ * Draws the floor on `canvas`, its horizon where `horizonAt` says (in the canvas's own pixels, from
+ * its top), until the page goes away.
+ */
 export function drawFloor(
   canvas: HTMLCanvasElement,
   horizonAt: () => number,

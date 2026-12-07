@@ -257,6 +257,18 @@ export function MonitorBell() {
     shown.current.clear();
     if (seen.length) read.mutate(seen);
   };
+  // Escape closes it, as a menu does. The popover only listens inside its box, which the bell's
+  // button keeps the focus out of when clicked.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) closeRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   return (
     <Popover
       opened={open}
