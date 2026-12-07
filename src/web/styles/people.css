@@ -22,7 +22,7 @@
 .people-views {
   display: flex;
   gap: 24px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   white-space: nowrap;
 }
 
@@ -113,7 +113,7 @@
   align-items: start;
   gap: 12px;
   padding: 12px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   color: inherit;
   text-decoration: none;
   transition: background 120ms ease;
@@ -156,6 +156,25 @@
 /* A repository's marks (private, fork, archived): a quiet pill beside its name. */
 .people-mark {
   flex: none;
-  border-color: var(--app-hairline);
+  border-color: var(--mantine-color-default-border);
   color: var(--mantine-color-dimmed);
+}
+
+/* Before anyone is picked: steps, then what a look shows, straight on the page. */
+.people-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 50%;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.people-find {
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }

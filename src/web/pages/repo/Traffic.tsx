@@ -173,13 +173,13 @@ export function Traffic() {
                       {kind === 'views'
                         ? `${num(data.views.count)} views from ${num(data.views.uniques)} ${data.views.uniques === 1 ? 'visitor' : 'visitors'} in the last 14 days`
                         : `${num(data.clones.count)} clones by ${num(data.clones.uniques)} ${data.clones.uniques === 1 ? 'cloner' : 'cloners'} in the last 14 days`}
+                      {data.trackedSince
+                        ? `. GitMetrics saves every snapshot on this computer, so history builds up from ${date(data.trackedSince)}`
+                        : ''}
                       <Explain>
-                        {(kind === 'views'
+                        {kind === 'views'
                           ? 'A view is a page of the repository opened on GitHub; a visitor is a different person, counted once however many pages they open. GitHub keeps only the last 14 days.'
-                          : 'A clone is a full copy downloaded with Git, by a person or often by an automated build. Cloners are the different people or machines. GitHub keeps only the last 14 days.') +
-                          (data.trackedSince
-                            ? ` GitMetrics saves every snapshot on this computer, so history builds up from ${date(data.trackedSince)}.`
-                            : '')}
+                          : 'A clone is a full copy downloaded with Git, by a person or often by an automated build. Cloners are the different people or machines. GitHub keeps only the last 14 days.'}
                       </Explain>
                     </>
                   }
@@ -270,7 +270,10 @@ export function Traffic() {
                   />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
-                  <SectionHeader title="Popular content" caption="Most visited pages in the last 14 days" />
+                  <SectionHeader
+                    title="Popular content"
+                    caption="Most visited pages of this repository in the last 14 days"
+                  />
                   <TrafficRanking
                     empty="No page views in the last 14 days."
                     items={data.paths.map((p) => {

@@ -42,7 +42,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { CommitsResponse, OverviewResponse, StarsResponse } from '../../../shared/types';
 import { REPO_SECTIONS } from '../../components/Layout';
-import { Counter, Disclosure, NoData, QueryView, RefreshButton } from '../../components/ui';
+import { Counter, NoData, QueryView, RefreshButton } from '../../components/ui';
 import {
   cleanText,
   compact,
@@ -313,7 +313,7 @@ function LatestCommits() {
         <DetailsLink to="commits" label="All" />
       </Group>
       <div className="rank-list lines-between">
-        {data.recent.slice(0, 5).map((c) => (
+        {data.recent.slice(0, 7).map((c) => (
           <Anchor
             key={c.sha}
             href={c.url}
@@ -380,33 +380,19 @@ function Languages({ languages }: { languages: OverviewResponse['languages'] }) 
   );
 }
 
-/** Missing files first, as they are what to act on; the ones present are one click away. */
 function Health({ health }: { health: NonNullable<OverviewResponse['health']> }) {
-  const missing = health.files.filter((f) => !f.present);
-  const present = health.files.filter((f) => f.present);
-  const row = (f: (typeof health.files)[number]) => (
-    <Group key={f.name} gap={8} wrap="nowrap" py={5} c={f.present ? undefined : 'dimmed'}>
-      {f.present ? (
-        <IconCheck size={16} stroke={2} color="var(--mantine-color-green-6)" />
-      ) : (
-        <IconMinus size={16} stroke={2} />
-      )}
-      <Text size="sm">{f.name}</Text>
-    </Group>
-  );
   return (
     <Box>
-      {missing.map(row)}
-      <Text size="sm" c="dimmed" py={5}>
-        {missing.length
-          ? `${num(present.length)} of ${num(health.files.length)} recommended files present`
-          : `All ${num(health.files.length)} recommended files present`}
-      </Text>
-      {present.length > 0 && (
-        <Disclosure label="Show them" openLabel="Hide them">
-          {present.map(row)}
-        </Disclosure>
-      )}
+      {health.files.map((f) => (
+        <Group key={f.name} gap={8} wrap="nowrap" py={5} c={f.present ? undefined : 'dimmed'}>
+          {f.present ? (
+            <IconCheck size={16} stroke={2} color="var(--mantine-color-green-6)" />
+          ) : (
+            <IconMinus size={16} stroke={2} />
+          )}
+          <Text size="sm">{f.name}</Text>
+        </Group>
+      ))}
     </Box>
   );
 }

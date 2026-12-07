@@ -248,13 +248,7 @@ export function SectionHeader({
   hint?: string;
 }) {
   return (
-    <Group
-      justify="space-between"
-      align={caption ? 'flex-start' : 'center'}
-      mb="md"
-      gap="sm"
-      className="section-header"
-    >
+    <Group justify="space-between" align="flex-start" mb="md" gap="sm" className="section-header">
       <Box miw={0}>
         <Group gap={6} wrap="nowrap">
           <Text component="h3" fw={600} fz="md" lh={1.4} m={0} className="section-title">
@@ -263,7 +257,7 @@ export function SectionHeader({
           {hint && <InfoHint size={14}>{hint}</InfoHint>}
         </Group>
         {caption && (
-          <Text fz={13} lh={1.5} c="dimmed" mt={2} className="section-caption">
+          <Text size="sm" c="dimmed" mt={2} className="section-caption">
             {caption}
           </Text>
         )}

@@ -6,7 +6,6 @@ import {
   Button,
   Group,
   Paper,
-  Popover,
   SegmentedControl,
   Select,
   Stack,
@@ -16,7 +15,6 @@ import {
   Tooltip,
 } from '@mantine/core';
 import {
-  IconAdjustmentsHorizontal,
   IconBook2,
   IconBuilding,
   IconCode,
@@ -33,7 +31,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { RepoSummary } from '../../shared/types';
 import { LanguageDot, PinButton, repoPath } from '../components/repo';
-import { ErrorState, PageHeader, PageSkeleton, ShowMore } from '../components/ui';
+import { ErrorState, PageHeader, PageSkeleton } from '../components/ui';
 import { cleanText, num, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { useAccountRepos, useOwners, useRepos } from '../lib/queries';
@@ -195,41 +193,17 @@ function Marks({ repo }: { repo: RepoSummary }) {
   return (
     <>
       {repo.visibility !== 'public' && (
-        <Badge
-          size="xs"
-          variant="outline"
-          color="gray"
-          tt="none"
-          radius="xl"
-          fw={500}
-          className="people-mark"
-        >
+        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
           {repo.visibility === 'internal' ? 'Internal' : 'Private'}
         </Badge>
       )}
       {repo.fork && (
-        <Badge
-          size="xs"
-          variant="outline"
-          color="gray"
-          tt="none"
-          radius="xl"
-          fw={500}
-          className="people-mark"
-        >
+        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
           Fork
         </Badge>
       )}
       {repo.archived && (
-        <Badge
-          size="xs"
-          variant="outline"
-          color="yellow"
-          tt="none"
-          radius="xl"
-          fw={500}
-          className="people-mark"
-        >
+        <Badge size="xs" variant="outline" color="yellow" style={{ flex: 'none' }}>
           Archived
         </Badge>
       )}
@@ -438,8 +412,6 @@ export function Repositories({
     setParams(value && value !== 'all' ? { owner: value } : {});
   };
 
-  const narrowing = (shownLanguage ? 1 : 0) + (shownVisibility ? 1 : 0);
-
   return (
     <>
       <PageHeader
@@ -474,7 +446,7 @@ export function Repositories({
             value={owner}
             onChange={setOwner}
             allowDeselect={false}
-            w={{ base: 'calc(100% - 112px)', xs: 210 }}
+            w={{ base: '100%', xs: 210 }}
             data={[
               { value: 'all', label: 'All accounts' },
               ...owners.map((o) => ({ value: o.login, label: o.login })),
@@ -513,83 +485,59 @@ export function Repositories({
             maxDropdownHeight={360}
           />
         )}
-        {/* Language and visibility, used now and then, folded into one button that says how many are on. */}
-        <Popover position="bottom-end" shadow="md" radius="md" width={280}>
-          <Popover.Target>
-            <Button
-              variant="default"
-              leftSection={<IconAdjustmentsHorizontal size={16} stroke={1.7} />}
-              aria-label={narrowing ? `Filters: ${narrowing} on` : 'Filters'}
-            >
-              Filters
-              {narrowing > 0 && (
-                <Text span size="sm" c="dimmed" ml={6} className="tabular">
-                  {narrowing}
-                </Text>
-              )}
-            </Button>
-          </Popover.Target>
-          <Popover.Dropdown>
-            <Stack gap="sm">
-              <Select
-                value={shownLanguage}
-                onChange={(v) => {
-                  setLanguage(v);
-                  setLimit(PAGE);
-                }}
-                placeholder="All languages"
-                data={languages.map(({ value, label }) => ({ value, label }))}
-                clearable
-                searchable
-                nothingFoundMessage="No language matches"
-                label="Language"
-                // As the accounts: the language's color in the field, and each one's count on its right.
-                leftSection={
-                  shownLanguage ? (
-                    <LanguageMark language={shownLanguage} />
-                  ) : (
-                    <IconCode size={15} stroke={1.7} />
-                  )
-                }
-                renderOption={({ option }) => (
-                  <OptionRow
-                    mark={<LanguageMark language={option.value} />}
-                    label={option.label}
-                    count={languages.find((l) => l.value === option.value)?.count ?? 0}
-                  />
-                )}
-                comboboxProps={{ withinPortal: false }}
-                maxDropdownHeight={360}
+        <Select
+          value={shownLanguage}
+          onChange={(v) => {
+            setLanguage(v);
+            setLimit(PAGE);
+          }}
+          placeholder="All languages"
+          data={languages.map(({ value, label }) => ({ value, label }))}
+          clearable
+          searchable
+          nothingFoundMessage="No language matches"
+          w={{ base: 'calc(50% - 6px)', xs: 190 }}
+          // As the accounts: the language's color in the field, and each one's count on its right.
+          leftSection={
+            shownLanguage ? <LanguageMark language={shownLanguage} /> : <IconCode size={15} stroke={1.7} />
+          }
+          renderOption={({ option }) => (
+            <OptionRow
+              mark={<LanguageMark language={option.value} />}
+              label={option.label}
+              count={languages.find((l) => l.value === option.value)?.count ?? 0}
+            />
+          )}
+          comboboxProps={{ width: 260, position: 'bottom-start' }}
+          maxDropdownHeight={360}
+        />
+        <Select
+          value={shownVisibility}
+          onChange={(v) => {
+            setVisibility(v as Visibility | null);
+            setLimit(PAGE);
+          }}
+          placeholder="All visibility"
+          data={visibilities.map(({ value, label }) => ({ value, label }))}
+          clearable
+          w={{ base: 'calc(50% - 6px)', xs: 170 }}
+          aria-label="Visibility"
+          leftSection={(() => {
+            const Mark = VISIBILITY_ICON[shownVisibility ?? 'all'];
+            return <Mark size={15} stroke={1.7} />;
+          })()}
+          renderOption={({ option }) => {
+            const Mark = VISIBILITY_ICON[option.value as Visibility];
+            return (
+              <OptionRow
+                mark={<Mark size={16} stroke={1.6} color="var(--mantine-color-dimmed)" />}
+                label={option.label}
+                count={visibilities.find((v) => v.value === option.value)?.count ?? 0}
               />
-              <Select
-                value={shownVisibility}
-                onChange={(v) => {
-                  setVisibility(v as Visibility | null);
-                  setLimit(PAGE);
-                }}
-                placeholder="All visibility"
-                data={visibilities.map(({ value, label }) => ({ value, label }))}
-                clearable
-                label="Visibility"
-                leftSection={(() => {
-                  const Mark = VISIBILITY_ICON[shownVisibility ?? 'all'];
-                  return <Mark size={15} stroke={1.7} />;
-                })()}
-                renderOption={({ option }) => {
-                  const Mark = VISIBILITY_ICON[option.value as Visibility];
-                  return (
-                    <OptionRow
-                      mark={<Mark size={16} stroke={1.6} color="var(--mantine-color-dimmed)" />}
-                      label={option.label}
-                      count={visibilities.find((v) => v.value === option.value)?.count ?? 0}
-                    />
-                  );
-                }}
-                comboboxProps={{ withinPortal: false }}
-              />
-            </Stack>
-          </Popover.Dropdown>
-        </Popover>
+            );
+          }}
+          comboboxProps={{ width: 240, position: 'bottom-start' }}
+        />
       </Group>
 
       {/* The kind, the result count and the order of the list sit together, right above the table. */}
@@ -687,15 +635,13 @@ export function Repositories({
           </Stack>
         )}
       </Paper>
-      <ShowMore
-        shown={Math.min(limit, filtered.length)}
-        total={filtered.length}
-        onMore={() => setLimit((l) => l + PAGE)}
-        onFewer={() => setLimit(PAGE)}
-        expanded={limit > PAGE && filtered.length > PAGE}
-        next={Math.min(PAGE, Math.max(0, filtered.length - limit))}
-        noun="repositories"
-      />
+      {filtered.length > limit && (
+        <Group justify="center" mt="md">
+          <Button variant="default" onClick={() => setLimit((l) => l + PAGE)}>
+            Show more ({num(filtered.length - limit)} left)
+          </Button>
+        </Group>
+      )}
     </>
   );
 }

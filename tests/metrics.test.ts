@@ -115,6 +115,15 @@ describe('pull requests', () => {
     expect(result.topAuthors).toEqual([{ login: 'octocat', avatarUrl: '', count: 4 }]);
   });
 
+  it('keeps up to 20 pull requests in each list, for the page to show more of', () => {
+    const open = Array.from({ length: 25 }, (_, i) =>
+      pull({ number: i + 1, state: 'OPEN', mergedAt: null, closedAt: null }),
+    );
+    const result = buildPulls({ open: 25, merged: 0, closed: 0 }, open, now);
+    expect(result.openNewest).toHaveLength(20);
+    expect(result.openOldest).toHaveLength(20);
+  });
+
   it('marks an app among the authors, which GitHub names without its [bot]', () => {
     const app = { __typename: 'Bot', login: 'dependabot', avatarUrl: '' };
     const person = { __typename: 'User', login: 'ana', avatarUrl: '' };

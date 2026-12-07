@@ -14,7 +14,7 @@
 .explore {
   margin-top: 56px;
   padding-top: 28px;
-  border-top: 1px solid var(--app-hairline);
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
 .explore-groups {
@@ -166,21 +166,6 @@
   .pr-axis-tick:nth-child(4) {
     display: none;
   }
-}
-
-/* A pull request's facts line: a number with more behind it (the review threads behind the
-   comments) is dotted, like the header counters with a hint. */
-.pr-fact-hint {
-  cursor: help;
-  text-decoration: underline dotted;
-  text-decoration-color: color-mix(in srgb, var(--mantine-color-dimmed) 45%, transparent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-}
-
-.pr-fact-hint:hover,
-.pr-fact-hint:focus-visible {
-  text-decoration-color: currentColor;
 }
 
 /* Overview: the "+N" after the first topics, as quiet as the topics themselves. */

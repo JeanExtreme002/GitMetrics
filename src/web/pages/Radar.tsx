@@ -29,6 +29,7 @@ import {
   IconCalendarTime,
   IconCheck,
   IconChevronDown,
+  IconEye,
   IconFileText,
   IconGitMerge,
   IconGitPullRequest,
@@ -39,6 +40,7 @@ import {
   IconTarget,
   IconThumbUp,
   IconUserCheck,
+  IconUsers,
   IconWorld,
   type Icon,
 } from '@tabler/icons-react';
@@ -1268,7 +1270,7 @@ function Results({
               label="Opened"
               hint="Pull requests they opened in the period, where the radar looks, and how many of them were merged"
               value={num(o.total)}
-              note={`${num(o.merged)} merged · ${num(o.open)} open`}
+              note={`${num(o.merged)} merged · ${num(o.open)} still open`}
             />
             <Stat
               label="Reviews"
@@ -1432,21 +1434,125 @@ function Results({
   );
 }
 
-/** Before anyone is picked: one line, and the quickest way in. */
-function Start({ onStart }: { onStart?: () => void }) {
+/** The three choices over the results, in the order they're made. */
+const STEPS = [
+  {
+    title: 'Pick a person',
+    text: 'Type a GitHub username, paste a link to their profile, or choose someone from your organizations.',
+  },
+  {
+    title: 'Choose where',
+    text: 'Leave it on all of GitHub, or narrow it to one organization, account or repository.',
+  },
+  {
+    title: 'Set the period',
+    text: 'The last 30 days up to two years, or days of your own. The longer it is, the longer it takes.',
+  },
+];
+
+/** Everything a look shows, so the page says what it holds before anyone is picked. */
+const FINDS: { icon: Icon; title: string; text: string }[] = [
+  {
+    icon: IconGitPullRequest,
+    title: 'What they open and review',
+    text: 'How many pull requests they opened, merged and reviewed, and how fast.',
+  },
+  {
+    icon: IconTarget,
+    title: 'At a glance',
+    text: 'A few plain sentences about what stands out in the period.',
+  },
+  {
+    icon: IconCalendarTime,
+    title: 'When they work',
+    text: 'Their activity day by day, and the days and hours they are busiest.',
+  },
+  {
+    icon: IconUsers,
+    title: 'Where and with whom',
+    text: 'The repositories they work in, who reviews their work, and whose they review.',
+  },
+  {
+    icon: IconEye,
+    title: 'Their pull requests',
+    text: 'Each one they opened, reviewed or commented on, a click from its details.',
+  },
+  {
+    icon: IconFileText,
+    title: 'Report and monitor',
+    text: 'Save it all as a Markdown report, or be told in the bell when they open or review one.',
+  },
+];
+
+/** Before anyone is picked: how Radar works, what it shows, and the quickest way in. */
+function Welcome({ onStart }: { onStart?: () => void }) {
   return (
-    <EmptyState
-      icon={<IconRadar size={28} stroke={1.6} />}
-      title="Pick someone to look at"
-      description="Their pull requests and reviews show up here."
-      action={
-        onStart && (
-          <Button {...PRIMARY_ACTION} onClick={onStart}>
-            Start with yourself
-          </Button>
-        )
-      }
-    />
+    <Box className="people-welcome">
+      <Text fw={600} size="lg">
+        Point the radar at someone
+      </Text>
+      <Text c="dimmed" size="sm" mt={4} maw={620}>
+        Radar shows what one person does with pull requests: what they open and review, where, when and with
+        whom. Make the three choices above, or start with yourself.
+      </Text>
+      {onStart && (
+        <Button
+          {...PRIMARY_ACTION}
+          mt="lg"
+          leftSection={<IconRadar size={16} stroke={1.7} />}
+          onClick={onStart}
+        >
+          Start with yourself
+        </Button>
+      )}
+
+      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={40} verticalSpacing="lg" mt={40}>
+        {STEPS.map((step, i) => (
+          <Group key={step.title} gap={12} wrap="nowrap" align="flex-start">
+            <span className="people-step" aria-hidden>
+              {i + 1}
+            </span>
+            <Box miw={0}>
+              <Text size="sm" fw={600}>
+                {step.title}
+              </Text>
+              <Text size="sm" c="dimmed" mt={2} lh={1.5}>
+                {step.text}
+              </Text>
+            </Box>
+          </Group>
+        ))}
+      </SimpleGrid>
+
+      <Box mt={44}>
+        <SectionTitle
+          title="What you'll see"
+          caption="Every look holds all of this, each part only when there's something to show"
+        />
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing={40} verticalSpacing={0}>
+          {FINDS.map(({ icon: FindIcon, title, text }) => (
+            <Group key={title} gap={12} wrap="nowrap" align="flex-start" py={10} className="people-find">
+              <span className="radar-insight-icon">
+                <FindIcon size={16} stroke={1.8} />
+              </span>
+              <Box miw={0}>
+                <Text size="sm" fw={500}>
+                  {title}
+                </Text>
+                <Text size="sm" c="dimmed" lh={1.5}>
+                  {text}
+                </Text>
+              </Box>
+            </Group>
+          ))}
+        </SimpleGrid>
+      </Box>
+
+      <Group gap={8} wrap="nowrap" c="dimmed" align="flex-start" mt={28}>
+        <IconInfoCircle size={16} stroke={1.7} style={{ flex: 'none', marginTop: 2 }} />
+        <Text size="sm">A private repository counts only when your account can read it.</Text>
+      </Group>
+    </Box>
   );
 }
 
@@ -1575,7 +1681,7 @@ export function Radar() {
       />
 
       {!user ? (
-        <Start onStart={viewer ? () => set({ user: viewer }) : undefined} />
+        <Welcome onStart={viewer ? () => set({ user: viewer }) : undefined} />
       ) : query.isLoading ? (
         <Loading days={spanDays} />
       ) : !query.data && query.error instanceof ApiError && query.error.status === 404 ? (

@@ -1,9 +1,9 @@
 import { BarChart, Heatmap } from '@mantine/charts';
-import { Anchor, Avatar, Box, Button, Group, ScrollArea, SegmentedControl, Text } from '@mantine/core';
+import { Anchor, Avatar, Box, Button, Grid, Group, ScrollArea, SegmentedControl, Text } from '@mantine/core';
 import { IconArrowUpRight, IconCalendarWeek, IconClock, IconFlame, IconGitCommit } from '@tabler/icons-react';
 import { useElementSize } from '@mantine/hooks';
 import { MarkGithubIcon } from '@primer/octicons-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CommitsResponse } from '../../../shared/types';
 import { PunchCard } from '../../components/punch';
 import { Explain } from '../../components/repo';
@@ -16,7 +16,6 @@ import {
   SectionHeader,
   ShowMore,
   useShowMore,
-  ViewSwitch,
 } from '../../components/ui';
 import { axisNumber, dayLabel, hourLabel, num, relative, timeTick } from '../../lib/format';
 import { useRepoParams, useSection } from '../../lib/queries';
@@ -147,84 +146,6 @@ function LatestCommits({ commits }: { commits: CommitsResponse['recent'] }) {
   );
 }
 
-type ActivityView = 'calendar' | 'weekly' | 'hours';
-
-/**
- * When work happens, three ways, one at a time: the contribution calendar, commits per week and
- * the hours of the week. They answer the same question, so they share one place on the page.
- */
-function Activity({ data }: { data: CommitsResponse }) {
-  const [view, setView] = useState<ActivityView>('calendar');
-  const titles: Record<ActivityView, string> = {
-    calendar: 'Contribution calendar',
-    weekly: 'Weekly commits',
-    hours: 'When commits happen',
-  };
-  const captions: Record<ActivityView, ReactNode> = {
-    calendar: (
-      <>
-        Commits per day over the last year, {num(data.totals.lastYear)} in all
-        <Explain>The stronger the color, the more commits that day.</Explain>
-      </>
-    ),
-    weekly: `Commits per week over the last 52 weeks, ${num(data.totals.avgPerWeek)} on average`,
-    hours: (
-      <>
-        Day of the week and hour, all time (UTC)
-        <Explain>
-          Each dot is an hour of the week: the bigger and stronger, the more commits were made then. Hours are
-          in UTC, so they may be shifted from the authors&apos; own time zones.
-        </Explain>
-      </>
-    ),
-  };
-  return (
-    <Box>
-      <SectionHeader
-        title={titles[view]}
-        caption={captions[view]}
-        right={
-          <ViewSwitch
-            label="Chart"
-            value={view}
-            onChange={setView}
-            data={[
-              { label: 'Calendar', value: 'calendar' },
-              { label: 'Weekly', value: 'weekly' },
-              { label: 'Hours', value: 'hours' },
-            ]}
-          />
-        }
-      />
-      {view === 'calendar' ? (
-        <ContributionCalendar daily={data.daily} />
-      ) : view === 'weekly' ? (
-        <BarChart
-          h={240}
-          data={data.weekly}
-          dataKey="week"
-          series={[{ name: 'commits', label: 'Commits', color: semantic.commits }]}
-          gridAxis="y"
-          xAxisProps={{ tickFormatter: dayLabel, minTickGap: 36 }}
-          barProps={{ radius: [3, 3, 0, 0] }}
-        />
-      ) : data.punchCard.some((p) => p.commits > 0) ? (
-        <Box maw={720}>
-          <PunchCard
-            data={data.punchCard.map((p) => ({ day: p.day, hour: p.hour, count: p.commits }))}
-            unit={['commit', 'commits']}
-            zone="UTC"
-          />
-        </Box>
-      ) : (
-        <NoData>
-          {data.punchCardPending ? 'GitHub is still computing when commits happen.' : undefined}
-        </NoData>
-      )}
-    </Box>
-  );
-}
-
 export function Commits() {
   const query = useSection<CommitsResponse>('commits');
   const { fullName } = useRepoParams();
@@ -250,7 +171,13 @@ export function Commits() {
             : 0;
           return (
             <>
-              <Activity data={data} />
+              <Box>
+                <SectionHeader
+                  title="Contribution calendar"
+                  caption={`Commits per day over the last year, ${num(data.totals.lastYear)} in all. The stronger the color, the more commits`}
+                />
+                <ContributionCalendar daily={data.daily} />
+              </Box>
 
               <Box mt={44}>
                 <SectionHeader
@@ -305,8 +232,55 @@ export function Commits() {
                 )}
               </Box>
 
+              <Grid gap={48} mt={44}>
+                <Grid.Col span={{ base: 12, lg: 6 }}>
+                  <SectionHeader
+                    title="Weekly commits"
+                    caption={`Commits per week over the last 52 weeks, ${num(data.totals.avgPerWeek)} on average`}
+                  />
+                  <BarChart
+                    h={240}
+                    data={data.weekly}
+                    dataKey="week"
+                    series={[{ name: 'commits', label: 'Commits', color: semantic.commits }]}
+                    gridAxis="y"
+                    xAxisProps={{ tickFormatter: dayLabel, minTickGap: 36 }}
+                    barProps={{ radius: [3, 3, 0, 0] }}
+                  />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, lg: 6 }}>
+                  <SectionHeader
+                    title="When commits happen"
+                    caption={
+                      <>
+                        Day of the week and hour, all time (UTC)
+                        <Explain>
+                          Each dot is an hour of the week: the bigger and stronger, the more commits were made
+                          then. Hours are in UTC, so they may be shifted from the authors&apos; own time
+                          zones.
+                        </Explain>
+                      </>
+                    }
+                  />
+                  {data.punchCard.some((p) => p.commits > 0) ? (
+                    <PunchCard
+                      data={data.punchCard.map((p) => ({ day: p.day, hour: p.hour, count: p.commits }))}
+                      unit={['commit', 'commits']}
+                      zone="UTC"
+                    />
+                  ) : (
+                    <NoData>
+                      {data.punchCardPending ? 'GitHub is still computing when commits happen.' : undefined}
+                    </NoData>
+                  )}
+                </Grid.Col>
+              </Grid>
+
               <Box mt={44}>
-                <SectionHeader title="Latest commits" caption="On the default branch" />
+                <SectionHeader
+                  title="Latest commits"
+                  caption="The most recent commits on the default branch"
+                />
                 <LatestCommits commits={data.recent} />
                 {data.recent.length > 0 && (
                   <Group justify="center" mt="sm">

@@ -1,5 +1,6 @@
 import { DonutChart } from '@mantine/charts';
 import { Avatar, Badge, Box, Button, Grid, Group, Text } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { Link } from 'react-router';
 import {
@@ -8,6 +9,7 @@ import {
   IconClockHour4,
   IconGitMerge,
   IconGitPullRequest,
+  IconGitPullRequestClosed,
   IconPercentage,
 } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -56,10 +58,16 @@ function PullStats({ data }: { data: PullsResponse }) {
         hint="Merged pull requests"
       />
       <Counter
+        icon={IconGitPullRequestClosed}
+        value={num(data.counts.closed)}
+        label="Closed"
+        hint="Closed without being merged"
+      />
+      <Counter
         icon={IconPercentage}
         value={percent(data.mergeRate)}
         label="Merge rate"
-        hint={`Share of finished pull requests that were merged; ${num(data.counts.closed)} closed without merging`}
+        hint="Share of finished pull requests that were merged"
       />
       <Counter
         icon={IconClockHour4}
@@ -188,7 +196,9 @@ function Authors({ people, analyzed }: { people: PersonCount[]; analyzed: number
 /** Pull requests as hairline rows: author, title with number and age, and lines changed. */
 function PullList({ pulls, empty, merged }: { pulls: PullItem[]; empty: string; merged?: boolean }) {
   const { fullName } = useRepoParams();
-  const more = useShowMore(pulls.length, 6);
+  // More at first where there's room for them: a phone starts shorter.
+  const wide = useMediaQuery('(min-width: 48em)', true, { getInitialValueInEffect: false });
+  const more = useShowMore(pulls.length, wide ? 10 : 6);
   const shown = pulls.slice(0, more.shown);
   if (!pulls.length) return <NoData>{empty}</NoData>;
   return (

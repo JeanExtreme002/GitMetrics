@@ -1,16 +1,7 @@
 :root {
   --app-surface: var(--mantine-color-body);
-  /*
-   * The lines between a list's rows and between side-by-side blocks: a step quieter than the
-   * borders of buttons and fields, so lists read as one calm block and controls keep their edge.
-   */
-  --app-hairline: #21262d;
   /* The room between two sections of a page, the same on every page (see Section in ui.tsx). */
   --section-gap: 48px;
-}
-
-:root[data-mantine-color-scheme='light'] {
-  --app-hairline: #dfe3e8;
 }
 
 @media (max-width: 36em) {
@@ -67,11 +58,6 @@
   text-wrap: pretty;
 }
 
-.section-title {
-  letter-spacing: -0.006em;
-}
-
-/* A section's caption stays a step behind its title: smaller, and never competing with it. */
 .section-caption {
   text-wrap: pretty;
 }
@@ -518,7 +504,7 @@
 
 /* Leaderboard rows used on the home page instead of cards. */
 .rank-list {
-  border-top: 1px solid var(--app-hairline);
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
 .rank-row {
@@ -527,7 +513,7 @@
   align-items: center;
   gap: 14px;
   padding: 11px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   transition: background 120ms ease;
 }
 
@@ -583,7 +569,7 @@
 /* Archived and private on an account page: a label and its share, over a bar of the whole. */
 .owns-bar {
   padding: 9px 4px 11px;
-  border-top: 1px solid var(--app-hairline);
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
 .owns-bar .rank-track {
@@ -597,7 +583,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 .account-link {
@@ -724,7 +710,7 @@ a.bar-link:hover {
 
 .quality-strip.alert-strip > :nth-child(n + 2) {
   padding-left: 14px;
-  border-left: 1px solid var(--app-hairline);
+  border-left: 1px solid var(--mantine-color-default-border);
 }
 
 .alert-value {
@@ -757,7 +743,7 @@ a.bar-link:hover {
   }
 
   .quality-strip > * + * {
-    border-left: 1px solid var(--app-hairline);
+    border-left: 1px solid var(--mantine-color-default-border);
   }
 }
 
@@ -767,12 +753,12 @@ a.bar-link:hover {
   align-items: center;
   gap: 12px;
   padding: 9px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 @media (min-width: 62em) {
   .split-col {
-    border-left: 1px solid var(--app-hairline);
+    border-left: 1px solid var(--mantine-color-default-border);
   }
 }
 
@@ -830,7 +816,7 @@ a.bar-link:hover {
 }
 
 .setting-row + .setting-row {
-  border-top: 1px solid var(--app-hairline);
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
 /* No line above the first or below the last: no room kept for one either. */
@@ -872,7 +858,7 @@ a.bar-link:hover {
 .side-section {
   padding: 4px 0 22px;
   margin-bottom: 22px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 .side-section:last-child {
@@ -886,7 +872,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 12px;
   padding: 10px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   transition: background 120ms ease;
 }
 
@@ -932,7 +918,7 @@ a.bar-link:hover {
 }
 
 .counter-line + .counter-line {
-  border-top: 1px solid var(--app-hairline);
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
 /* The "More numbers" button sits level with the numbers beside it. */
@@ -1001,7 +987,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 12px;
   padding: 10px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 .milestone-next {
@@ -1014,7 +1000,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 12px;
   padding: 9px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   transition: background 120ms ease;
 }
 
@@ -1082,7 +1068,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 12px;
   padding: 10px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   transition: background 120ms ease;
 }
 
@@ -1182,7 +1168,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 14px;
   padding: 11px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   transition: background 120ms ease;
 }
 
@@ -1243,7 +1229,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 18px;
   padding: 11px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   transition: background 120ms ease;
 }
 
@@ -1324,7 +1310,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 14px;
   padding: 11px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 .env-row.rank-head {
@@ -1377,7 +1363,7 @@ a.bar-link:hover {
   align-items: center;
   gap: 14px;
   padding: 11px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   color: inherit;
   text-decoration: none;
   transition: background 120ms ease;
@@ -1444,7 +1430,7 @@ a.bar-link:hover {
 
 .pr-check {
   padding: 10px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
@@ -1511,7 +1497,7 @@ a.pull-row {
   align-items: center;
   gap: 14px;
   padding: 10px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 .pr-folder-track {
@@ -1596,7 +1582,7 @@ a.pull-row {
   align-items: center;
   gap: 14px;
   padding: 10px 4px;
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 /* A row that opens a page (a check's run, a file in the pull request): quiet until hovered. */
@@ -1727,6 +1713,18 @@ a.pull-row {
   background: var(--mantine-color-default-hover);
 }
 
+/* What stands out: an icon in a soft circle, and the sentence. */
+.radar-insight-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--mantine-color-teal-5) 14%, transparent);
+  color: var(--mantine-color-teal-5);
+}
+
 /* A repository picked to narrow the pull requests below. */
 .radar-repo {
   width: 100%;
@@ -1814,7 +1812,7 @@ a.pull-row {
 }
 
 .radar-fact + .radar-fact {
-  border-left: 1px solid var(--app-hairline);
+  border-left: 1px solid var(--mantine-color-default-border);
 }
 
 .radar-fact:last-child {
@@ -2103,11 +2101,11 @@ a.pull-row {
 
 /* The bell's list: hairline rows, what's new a shade apart until the list is closed. */
 .monitor-list {
-  border-top: 1px solid var(--app-hairline);
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
 .monitor-row {
-  border-bottom: 1px solid var(--app-hairline);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   transition: background 120ms ease;
 }
 

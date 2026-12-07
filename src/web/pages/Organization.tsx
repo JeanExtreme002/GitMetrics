@@ -607,7 +607,7 @@ function QualityStat({ measure, of }: { measure: QualityMeasure; of: number }) {
             {label}
           </Text>
         </Group>
-        <Text fz={28} fw={650} lh={1.1} mt={8} className="tabular">
+        <Text fz={34} fw={650} lh={1.1} mt={8} className="tabular">
           {percent(ratio)}
         </Text>
         <div className="rank-track" style={{ marginTop: 12 }}>
@@ -1007,23 +1007,29 @@ function Stale({ stale, active }: { stale: QualityResponse['stale']; active: num
     <Box mt={48}>
       <SectionTitle
         title="Not pushed to in over a year"
-        caption={`${num(stale.length)} of its ${num(active)} active repositories (${percent(stale.length / active)}), candidates for archiving`}
+        caption={`${num(stale.length)} of its ${num(active)} active repositories, ${percent(stale.length / active)}: candidates for archiving`}
       />
-      {/* How long, as one quiet legend over the bar, rather than three large numbers. */}
-      <Group gap="lg" wrap="wrap" mb={10}>
+      <SimpleGrid cols={3} spacing={0} className="quality-strip alert-strip">
         {counts.map((g) => (
-          <Group key={g.key} gap={7} wrap="nowrap">
-            <span className="lang-dot" style={{ background: cssColor(g.color), margin: 0 }} />
-            <Text size="sm" c="dimmed">
-              {g.label}
-            </Text>
-            <Text size="sm" fw={600} className="tabular">
+          <Box key={g.key} className="quality-stat">
+            <Group gap={7} wrap="nowrap">
+              <span className="lang-dot" style={{ background: cssColor(g.color), margin: 0 }} />
+              <Text size="sm" c="dimmed" truncate>
+                {g.label}
+              </Text>
+            </Group>
+            <Text fw={650} lh={1.1} mt={8} className="tabular alert-value">
               {num(g.count)}
             </Text>
-          </Group>
+          </Box>
         ))}
-      </Group>
-      <div className="severity-split" role="img" aria-label="Untouched repositories by years">
+      </SimpleGrid>
+      <div
+        className="severity-split"
+        style={{ marginTop: 18 }}
+        role="img"
+        aria-label="Untouched repositories by years"
+      >
         {counts
           .filter((g) => g.count > 0)
           .map((g) => (
@@ -1301,7 +1307,7 @@ export function Quality() {
             <>
               <SectionTitle
                 title="Quality"
-                caption={`Share of its ${num(h.active)} active repositories that has each`}
+                caption={`The share of its ${num(h.active)} active repositories that has each: point at one to see what it checks`}
               />
               <SimpleGrid
                 cols={{ base: 2, md: 4 }}

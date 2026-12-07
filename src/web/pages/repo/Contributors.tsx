@@ -413,7 +413,7 @@ export function Contributors() {
                           value={people}
                           onChange={setPeople}
                           data={[
-                            { value: 'lately', label: 'Active' },
+                            { value: 'lately', label: 'Most active' },
                             { value: 'newest', label: 'Newest' },
                           ]}
                         />

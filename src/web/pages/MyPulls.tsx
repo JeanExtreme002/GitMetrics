@@ -32,15 +32,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { MyPull, MyPullsResponse, PullFilter } from '../../shared/types';
-import {
-  Counter,
-  Counters,
-  EmptyState,
-  PageHeader,
-  QueryView,
-  ShowMore,
-  useShowMore,
-} from '../components/ui';
+import { Counter, Counters, EmptyState, PageHeader, QueryView } from '../components/ui';
 import { api } from '../lib/api';
 import { num, relative } from '../lib/format';
 import {
@@ -55,9 +47,6 @@ import {
 } from '../lib/pulls';
 import { myPullsPath, useAuth, useBaseline, useMyPulls, useOwners } from '../lib/queries';
 import '../styles/people.css';
-
-/** Rows shown at first, and added by each "Show more". */
-const PAGE = 20;
 
 const FILTERS: { value: PullFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -150,18 +139,14 @@ function PullRow({ pull }: { pull: MyPull }) {
   );
 }
 
-/** A long list shows its first rows, the rest a click away. */
+/** Every pull request of the tab, as hairline rows. */
 function PullList({ pulls }: { pulls: MyPull[] }) {
-  const more = useShowMore(pulls.length, PAGE, PAGE);
   return (
-    <>
-      <div className="rank-list">
-        {pulls.slice(0, more.shown).map((p) => (
-          <PullRow key={`${p.repo}#${p.number}`} pull={p} />
-        ))}
-      </div>
-      <ShowMore {...more} noun="pull requests" />
-    </>
+    <div className="rank-list">
+      {pulls.map((p) => (
+        <PullRow key={`${p.repo}#${p.number}`} pull={p} />
+      ))}
+    </div>
   );
 }
 

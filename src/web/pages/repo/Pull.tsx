@@ -15,7 +15,6 @@ import {
   Text,
   Title,
   Tooltip,
-  VisuallyHidden,
 } from '@mantine/core';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import {
@@ -28,6 +27,7 @@ import {
   IconCopy,
   IconEye,
   IconFileDiff,
+  IconFiles,
   IconGitCommit,
   IconGitMerge,
   IconGitPullRequest,
@@ -35,6 +35,7 @@ import {
   IconGitPullRequestDraft,
   IconHourglass,
   IconMessageCircle,
+  IconMessages,
   IconPencil,
   IconUserPlus,
   IconUsers,
@@ -60,7 +61,6 @@ import { date, dateTime, dayLabel, hours, num, percent, relative } from '../../l
 import { reviewerActivity, sharedFolder, span, type ReviewerPoint } from '../../lib/pulls';
 import { usePull, usePullChurn } from '../../lib/queries';
 import { FindReviewers } from '../../components/suggest';
-import { Explain } from '../../components/repo';
 import { semantic } from '../../theme';
 import { stackedBars } from '../../lib/charts';
 
@@ -137,37 +137,24 @@ function PullStats({ pull }: { pull: PullDetail }) {
 
 /** What went into the pull request, as one compact line under the description. */
 function ActivityLine({ pull }: { pull: PullDetail }) {
-  // The files changed are in the lines-changed number's hint, and the review threads in the comments'.
-  const items: [number, string, string, Icon, string?][] = [
+  const items: [number, string, string, Icon][] = [
     [pull.commits, 'commit', 'commits', IconGitCommit],
-    [
-      pull.comments,
-      'comment',
-      'comments',
-      IconMessageCircle,
-      `${num(pull.reviewThreads)} ${pull.reviewThreads === 1 ? 'review thread' : 'review threads'}`,
-    ],
+    [pull.changedFiles, 'file changed', 'files changed', IconFiles],
+    [pull.comments, 'comment', 'comments', IconMessageCircle],
+    [pull.reviewThreads, 'review thread', 'review threads', IconMessages],
     [pull.participants, 'person involved', 'people involved', IconUsers],
   ];
   return (
     <Group gap="lg" wrap="wrap" miw={0} style={{ flex: '1 1 420px' }}>
-      {items.map(([value, one, many, ItemIcon, hint]) => (
+      {items.map(([value, one, many, ItemIcon]) => (
         <Group key={many} gap={6} wrap="nowrap">
           <ItemIcon size={15} stroke={1.7} color="var(--mantine-color-dimmed)" />
-          <Tooltip label={hint} disabled={!hint} events={{ hover: true, focus: true, touch: true }}>
-            <Text
-              fz={13}
-              c="dimmed"
-              tabIndex={hint ? 0 : undefined}
-              className={hint ? 'pr-fact-hint' : undefined}
-            >
-              <Text component="span" inherit fw={600} c="var(--mantine-color-text)" className="tabular">
-                {num(value)}
-              </Text>{' '}
-              {value === 1 ? one : many}
-              {hint && <VisuallyHidden>, {hint}</VisuallyHidden>}
-            </Text>
-          </Tooltip>
+          <Text fz={13} c="dimmed">
+            <Text component="span" inherit fw={600} c="var(--mantine-color-text)" className="tabular">
+              {num(value)}
+            </Text>{' '}
+            {value === 1 ? one : many}
+          </Text>
           {/* The most involved people's faces: who approved first, then most active first. */}
           {many === 'people involved' && pull.involved && pull.involved.length > 0 && (
             <Tooltip.Group openDelay={150} closeDelay={80}>
@@ -378,15 +365,7 @@ function TimeSpent({ pull }: { pull: PullDetail }) {
     <Box mb={44}>
       <SectionHeader
         title="Activity over time"
-        caption={
-          <>
-            Its {hours(total)} from opening to {until}, and everything on the way
-            <Explain>
-              Each stretch of time, and every commit, review request, review and comment. Commits go by the
-              date written in them.
-            </Explain>
-          </>
-        }
+        caption={`Each stretch of its ${hours(total)} from opening to ${until}, and every commit, review request, review and comment on the way. Commits go by the date written in them`}
       />
       {/* One time scale for everything: the stretches on top, a lane per kind of review below. */}
       <div className="pr-time">
@@ -584,7 +563,7 @@ function Timeline({ pull }: { pull: PullDetail }) {
     <Box>
       <SectionHeader
         title="Timeline"
-        caption={`Its key moments, from opening to ${
+        caption={`Its key moments at a glance, from opening to ${
           pull.state === 'MERGED' ? 'merge' : pull.state === 'CLOSED' ? 'closing' : 'now'
         }`}
       />

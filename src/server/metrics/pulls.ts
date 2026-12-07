@@ -106,6 +106,9 @@ async function collect<T>(
   return { counts, nodes };
 }
 
+/** The pull requests each list holds: more than the page shows at first, so "Show more" has some. */
+const PULL_LIST = 20;
+
 export function topAuthors(items: { author: Author | null }[], limit = 8): PersonCount[] {
   const map = new Map<string, PersonCount>();
   for (const { author } of items) {
@@ -183,16 +186,16 @@ export function buildPulls(
     openOldest: pulls
       .filter((p) => p.state === 'OPEN')
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .slice(0, 6)
+      .slice(0, PULL_LIST)
       .map(toPullItem),
     openNewest: pulls
       .filter((p) => p.state === 'OPEN')
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 6)
+      .slice(0, PULL_LIST)
       .map(toPullItem),
     recentMerged: merged
       .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!))
-      .slice(0, 6)
+      .slice(0, PULL_LIST)
       .map(toPullItem),
   };
 }
