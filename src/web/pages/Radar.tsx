@@ -1300,7 +1300,7 @@ function Results({
 
           <ViewTabs value={view} onChange={show} />
 
-          <Box id="radar-view" role="tabpanel" aria-labelledby={`radar-tab-${view}`} pt={28}>
+          <Box id="radar-view" role="tabpanel" aria-labelledby={`radar-tab-${view}`} tabIndex={0} pt={28}>
             {view === 'overview' && (
               <Stack gap={44}>
                 <AtAGlance items={glance} />

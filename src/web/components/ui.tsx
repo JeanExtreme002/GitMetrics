@@ -350,14 +350,17 @@ function MoreCounters({ children }: { children: ReactNode }) {
  *   <ShowMore {...more} />
  */
 export function useShowMore(total: number, first: number, step = 10) {
-  const [limit, setLimit] = useState(first);
+  // The rows asked for beyond the first: kept apart, so a `first` that changes (wider screen, more
+  // rows) applies at once, and only a "Show more" makes something for "Show fewer" to undo.
+  const [extra, setExtra] = useState(0);
+  const limit = first + extra;
   return {
     shown: Math.min(limit, total),
     total,
-    onMore: () => setLimit((l) => l + step),
-    onFewer: () => setLimit(first),
+    onMore: () => setExtra((e) => e + step),
+    onFewer: () => setExtra(0),
     /** Whether "Show more" was used, so "Show fewer" has something to undo. */
-    expanded: limit > first && total > first,
+    expanded: extra > 0 && total > first,
     /** How many the next "Show more" adds. */
     next: Math.min(step, Math.max(0, total - limit)),
   };
