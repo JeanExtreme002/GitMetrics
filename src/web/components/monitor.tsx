@@ -25,7 +25,7 @@ import {
   IconBuilding,
   IconWorld,
 } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { ActivityScope, MonitorKind, MonitorNotification, Watched } from '../../shared/types';
 import { relative } from '../lib/format';
@@ -241,12 +241,21 @@ export function MonitorBell() {
   const [view, setView] = useState<'notifications' | 'people'>('notifications');
   const unread = data?.unread ?? 0;
   const watched = data?.watched ?? [];
+  // What the list showed while open: one that came in while it showed the people stays new.
+  const shown = useRef(new Set<string>());
+  useEffect(() => {
+    if (open && view === 'notifications') for (const n of data?.notifications ?? []) shown.current.add(n.id);
+  }, [open, view, data]);
   const close = () => {
     setOpen(false);
     // Back to what's new next time, once the box has gone.
     setTimeout(() => setView('notifications'), 200);
     // Seen once the list closes, so what's new stays marked while it's open.
-    if (unread) read.mutate((data?.notifications ?? []).filter((n) => !n.read).map((n) => n.id));
+    const seen = (data?.notifications ?? [])
+      .filter((n) => !n.read && shown.current.has(n.id))
+      .map((n) => n.id);
+    shown.current.clear();
+    if (seen.length) read.mutate(seen);
   };
   return (
     <Popover

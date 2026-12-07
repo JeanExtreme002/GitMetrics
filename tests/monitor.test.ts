@@ -563,5 +563,12 @@ describe('the monitoring routes', () => {
     ]);
     const cleared = await shown('/api/monitor/clear');
     expect(cleared.notifications.map((n) => n.id)).toEqual(['2']);
+
+    // Anything but a list of ids changes nothing, rather than everything.
+    for (const path of ['/api/monitor/read', '/api/monitor/clear']) {
+      const bad = await send(path, { method: 'POST', body: JSON.stringify({ ids: [1] }) });
+      expect(bad.status, path).toBe(400);
+    }
+    expect(store.view().notifications.map((n) => [n.id, n.read])).toEqual([['2', false]]);
   });
 });

@@ -34,6 +34,8 @@ jobs:
       # The version npm serves, not main's: a bump merged before its release isn't out yet. Run by the
       # release once it's published, it waits a little for npm to show it.
       - name: Read the published version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           wanted=$(node -p "require('./package.json').version")
           latest=$(npm view @gitmetrics/app dist-tags.latest 2>/dev/null || true)
@@ -43,6 +45,15 @@ jobs:
               sleep 10
               latest=$(npm view @gitmetrics/app dist-tags.latest 2>/dev/null || true)
             done
+          fi
+          # npm out of reach: the latest release, which is what npm publishes. Never main's own version,
+          # which may not be released yet; with neither, the deploy stops rather than name it.
+          if [ -z "$latest" ]; then
+            latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName | ltrimstr("v")' 2>/dev/null || true)
+          fi
+          if ! echo "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Couldn't read the published version from npm or the latest release."
+            exit 1
           fi
           echo "SITE_VERSION=$latest" >> "$GITHUB_ENV"
       - run: npm run site:build

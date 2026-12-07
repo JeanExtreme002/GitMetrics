@@ -208,9 +208,19 @@ export function createApp(options: AppOptions = {}) {
       methods: { device: Boolean(clientId()), gh: Boolean(await ghToken()) },
     };
     if (!gh) return c.json(status);
-    const user = await memory.wrap(`viewer:${config.auth!.login}`, 5 * MINUTE, () =>
-      validateToken(config.auth!.token, fetchImpl),
-    );
+    const checked = config.auth!.token;
+    let user: Awaited<ReturnType<typeof validateToken>>;
+    try {
+      user = await memory.wrap(`viewer:${config.auth!.login}`, 5 * MINUTE, () =>
+        validateToken(checked, fetchImpl),
+      );
+    } catch (error) {
+      if (!(error instanceof GitHubError && error.status === 401)) throw error;
+      // Refused: signed out, but only if that token is still the one kept. Answered late, after
+      // signing in again, the new sign-in stays.
+      if (config.auth?.token === checked) config.clearAuth();
+      return c.json({ error: error.message, status: 401 }, 401);
+    }
     return c.json({
       ...status,
       authenticated: true,
@@ -924,20 +934,29 @@ export function createApp(options: AppOptions = {}) {
     monitor.unwatch(c.req.param('login'));
     return c.json(monitor.view());
   });
-  /** The notifications the list showed, by id, as sent with read and clear; none sent, all of them. */
-  const shownIds = async (c: Context) => {
+  /**
+   * The notifications the list showed, by id, as sent with read and clear; none sent, all of them.
+   * Null when what was sent isn't a list of ids: nothing is changed then, rather than everything.
+   */
+  const shownIds = async (c: Context): Promise<string[] | undefined | null> => {
     const body = (await c.req.json().catch(() => null)) as { ids?: unknown } | null;
     const ids = body?.ids;
-    return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? (ids as string[]) : undefined;
+    if (ids === undefined) return undefined;
+    return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? (ids as string[]) : null;
   };
+  const invalidIds = { error: 'Invalid notifications.', status: 400 };
   app.post('/api/monitor/read', async (c) => {
+    const ids = await shownIds(c);
+    if (ids === null) return c.json(invalidIds, 400);
     const monitor = monitorOf();
-    monitor.markRead(await shownIds(c));
+    monitor.markRead(ids);
     return c.json(monitor.view());
   });
   app.post('/api/monitor/clear', async (c) => {
+    const ids = await shownIds(c);
+    if (ids === null) return c.json(invalidIds, 400);
     const monitor = monitorOf();
-    monitor.clear(await shownIds(c));
+    monitor.clear(ids);
     return c.json(monitor.view());
   });
 
