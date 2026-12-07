@@ -279,7 +279,8 @@ function Languages({ repos, owned }: { repos: RepoSummary[]; owned: number }) {
         title="Languages you build with"
         caption={`${num(total)} of your ${num(owned)} repositories, leaving out forks and those without code`}
       />
-      <Group gap="xl" wrap="nowrap" align="flex-start" className="donut-split home-languages">
+      {/* Centered beside its legend, as on the other pages: not pressed under the caption. */}
+      <Group gap="xl" wrap="nowrap" align="center" mt="lg" className="donut-split home-languages">
         <Box className="donut">
           <DonutChart
             data={slices.map(([name, value]) => ({
