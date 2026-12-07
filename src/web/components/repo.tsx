@@ -6,6 +6,21 @@ import type { RepoSummary } from '../../shared/types';
 import { cleanText, compact, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { useFavorites } from '../lib/queries';
+import { InfoHint } from './ui';
+import '../styles/repo.css';
+
+/**
+ * "What does this mean?": a small info icon at the end of a caption, with the plain-language answer
+ * in a tooltip. It takes focus, so the answer is there from the keyboard too.
+ */
+export function Explain({ children }: { children: string }) {
+  // The app's own "what is this" hint, set inline at the end of a caption.
+  return (
+    <InfoHint size={14} className="explain">
+      {children}
+    </InfoHint>
+  );
+}
 
 export function LanguageDot({ language }: { language: string | null }) {
   if (!language) return null;

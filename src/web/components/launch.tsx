@@ -112,14 +112,14 @@ export function LaunchSetting() {
       <Switch
         color="teal"
         label="Start with your computer"
-        description="It runs quietly in the background, always a click away, and keeps collecting traffic every day. From the next start on."
+        description="From the next time your computer starts, it runs quietly in the background, a click away, and saves your traffic every day."
         checked={status.autostart}
         disabled={set.isPending}
         onChange={(e) => set.mutate({ autostart: e.currentTarget.checked })}
       />
       {set.error && (
         <Text size="xs" c="red.6">
-          {(set.error as Error).message}
+          {set.error.message}
         </Text>
       )}
       <BrowserInstall />
@@ -308,7 +308,7 @@ export function LaunchOffer() {
       <LaunchIllustration />
       {added && status?.platform ? (
         <Box p={24} pt={20}>
-          <Text fw={700} fz={22} lh={1.25} ta="center">
+          <Text fw={700} fz={22} lh={1.25} ta="center" style={{ textWrap: 'balance' }}>
             {KEEP_IT[status.platform].title}
           </Text>
           <Text size="sm" c="dimmed" ta="center" mt={8} maw={360} mx="auto" style={{ textWrap: 'balance' }}>
@@ -327,37 +327,37 @@ export function LaunchOffer() {
         </Box>
       ) : (
         <Box p={24} pt={20}>
-          <Text fw={700} fz={22} lh={1.25} ta="center">
+          <Text fw={700} fz={22} lh={1.25} ta="center" style={{ textWrap: 'balance' }}>
             Open GitMetrics like any app
           </Text>
-          <Text size="sm" c="dimmed" ta="center" mt={8} maw={360} mx="auto">
-            No terminal needed: just a click away.
+          <Text size="sm" c="dimmed" ta="center" mt={8} maw={360} mx="auto" style={{ textWrap: 'balance' }}>
+            Open it with a click, with no terminal to keep open.
           </Text>
           {status?.platform && (
             <Stack gap={10} mt={22}>
               <Choice
                 icon={<IconLayoutGrid size={18} stroke={1.7} />}
                 title={`Add it to ${SHORTCUT_PLACE[status.platform]}`}
-                description="Open it with a click, from among your apps."
+                description="Find it with your other apps and open it with a click."
                 checked={shortcut}
                 onChange={setShortcut}
               />
               <Choice
                 icon={<IconPower size={18} stroke={1.7} />}
                 title="Start it with your computer"
-                description="Quietly, in the background, so your traffic is collected every day."
+                description="It runs quietly in the background, so your traffic is saved every day, even when you don't open it."
                 checked={autostart}
                 onChange={setAutostart}
               />
               {/* About the choices, beside them. */}
               <Text size="xs" c="dimmed">
-                You can change this whenever you like, in Settings.
+                You can change either one at any time in Settings.
               </Text>
             </Stack>
           )}
           {set.error && (
             <Text size="xs" c="red.6" mt="sm">
-              {(set.error as Error).message}
+              {set.error.message}
             </Text>
           )}
           <Group justify="space-between" mt={24}>
@@ -372,7 +372,7 @@ export function LaunchOffer() {
               loading={set.isPending}
               onClick={accept}
             >
-              Let&apos;s do it
+              Set it up
             </Button>
           </Group>
         </Box>

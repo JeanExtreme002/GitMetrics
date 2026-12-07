@@ -28,6 +28,7 @@ import { Spotlight, spotlight, type SpotlightActionData } from '@mantine/spotlig
 import {
   IconArrowLeft,
   IconBook2,
+  IconSelector,
   IconCode,
   IconEye,
   IconEyeOff,
@@ -61,7 +62,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { api, post } from '../lib/api';
-import { compact, num } from '../lib/format';
+import { cleanText, compact, num, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { useRecentRepos } from '../lib/recent';
 import { snoozed, type Dismissed } from '../lib/update';
@@ -69,7 +70,6 @@ import { accountAhead, usePrefetchIntent, type Ahead } from '../lib/prefetch';
 import {
   isPinned,
   sectionQuery,
-  accountPageKey,
   accountPageQuery,
   accountReposQuery,
   type Section,
@@ -84,49 +84,120 @@ import {
 import { parseAccountQuery } from '../lib/accounts';
 import { parsePullQuery } from '../lib/pulls';
 import type { OverviewResponse, SearchResponse, SecurityResponse, UpdateInfo } from '../../shared/types';
-import { ScopeChip, scopePlaceholder, useScopedActions, type SearchScope } from './search-scope';
+import {
+  ACCOUNT_HINTS,
+  ScopeChip,
+  scopePlaceholder,
+  useScopedActions,
+  type SearchScope,
+} from './search-scope';
 import { MonitorBell } from './monitor';
 import { PinButton, repoPath } from './repo';
 import { Logo } from './ui';
 import { LaunchOffer } from './launch';
+import '../styles/navigation.css';
 
 interface NavItem {
   to: string;
   label: string;
   icon: ReactNode;
+  /** What the page shows, in a few plain words: on hover in the sidebar, and in the search. */
+  hint?: string;
 }
 
 const icon = (Component: typeof IconStar) => <Component size={18} stroke={1.6} />;
 
 export const REPO_SECTIONS: { group: string; items: NavItem[] }[] = [
-  { group: '', items: [{ to: '', label: 'Overview', icon: icon(IconLayoutDashboard) }] },
+  {
+    group: '',
+    items: [
+      { to: '', label: 'Overview', icon: icon(IconLayoutDashboard), hint: 'The repository at a glance' },
+    ],
+  },
   {
     group: 'Popularity',
     items: [
-      { to: 'stars', label: 'Stars', icon: icon(IconStar) },
-      { to: 'traffic', label: 'Traffic', icon: icon(IconChartArea) },
+      { to: 'stars', label: 'Stars', icon: icon(IconStar), hint: 'Star history, and how fast it grows' },
+      {
+        to: 'traffic',
+        label: 'Traffic',
+        icon: icon(IconChartArea),
+        hint: 'Views, clones and where visitors come from',
+      },
     ],
   },
   {
     group: 'Activity',
     items: [
-      { to: 'commits', label: 'Commits', icon: icon(IconGitCommit) },
-      { to: 'pulls', label: 'Pull requests', icon: icon(IconGitPullRequest) },
-      { to: 'reviewers', label: 'Reviewers', icon: icon(IconUserCheck) },
-      { to: 'issues', label: 'Issues', icon: icon(IconCircleDot) },
-      { to: 'contributors', label: 'Contributors', icon: icon(IconUsers) },
+      {
+        to: 'commits',
+        label: 'Commits',
+        icon: icon(IconGitCommit),
+        hint: 'The rhythm of work on the default branch',
+      },
+      {
+        to: 'pulls',
+        label: 'Pull requests',
+        icon: icon(IconGitPullRequest),
+        hint: 'How changes flow in, and how fast they land',
+      },
+      {
+        to: 'reviewers',
+        label: 'Reviewers',
+        icon: icon(IconUserCheck),
+        hint: 'Who reviews here, and whom to ask',
+      },
+      {
+        to: 'issues',
+        label: 'Issues',
+        icon: icon(IconCircleDot),
+        hint: 'What people report, and how fast it gets resolved',
+      },
+      {
+        to: 'contributors',
+        label: 'Contributors',
+        icon: icon(IconUsers),
+        hint: 'The people behind the code',
+      },
     ],
   },
-  { group: 'Code', items: [{ to: 'code', label: 'Hotspots', icon: icon(IconCode) }] },
+  {
+    group: 'Code',
+    items: [{ to: 'code', label: 'Hotspots', icon: icon(IconCode), hint: 'The files that change the most' }],
+  },
   {
     group: 'Delivery',
     items: [
-      { to: 'actions', label: 'Actions', icon: icon(IconPlayerPlay) },
-      { to: 'releases', label: 'Releases', icon: icon(IconTag) },
-      { to: 'deployments', label: 'Deployments', icon: icon(IconRocket) },
+      {
+        to: 'actions',
+        label: 'Actions',
+        icon: icon(IconPlayerPlay),
+        hint: 'How healthy and fast the workflows are',
+      },
+      {
+        to: 'releases',
+        label: 'Releases',
+        icon: icon(IconTag),
+        hint: 'How often it ships, and the downloads',
+      },
+      {
+        to: 'deployments',
+        label: 'Deployments',
+        icon: icon(IconRocket),
+        hint: 'Where the code goes live, and whether it worked',
+      },
     ],
   },
 ];
+
+/** The app's own pages, as the sidebar and the search list them. */
+const MAIN_HINTS = {
+  home: 'Your projects, activity and top repositories',
+  repositories: 'Browse and filter every repository you can see',
+  pulls: 'Every pull request that involves you, and what each one needs',
+  radar: 'What anyone on GitHub opens and reviews',
+  settings: 'Your account, API usage and data',
+};
 
 /**
  * The sections loaded when the pointer rests on their link: cheap for GitHub. Not Traffic (only with
@@ -139,6 +210,7 @@ function NavItemLink({
   to,
   label,
   icon,
+  hint,
   end,
   right,
   active,
@@ -155,11 +227,11 @@ function NavItemLink({
   ahead?: Ahead | Ahead[] | null;
 }) {
   const intent = usePrefetchIntent();
-  return (
+  const link = (
     <NavLink
       to={to}
       end={end}
-      title={title}
+      title={hint ? undefined : title}
       style={{ textDecoration: 'none', color: 'inherit' }}
       onClick={onClick}
       {...intent(ahead)}
@@ -176,11 +248,19 @@ function NavItemLink({
       )}
     </NavLink>
   );
+  if (!hint) return link;
+  // What the page shows, beside the sidebar after a short rest: there for whoever wonders, never in
+  // the way of whoever knows.
+  return (
+    <Tooltip label={hint} position="right" offset={14} openDelay={550} multiline maw={240} fz="xs">
+      {link}
+    </Tooltip>
+  );
 }
 
 function GroupLabel({ children, right }: { children: ReactNode; right?: ReactNode }) {
   const label = (
-    <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" mt="lg" mb={6} style={{ letterSpacing: 0.6 }}>
+    <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" className="nav-group-label">
       {children}
     </Text>
   );
@@ -188,9 +268,7 @@ function GroupLabel({ children, right }: { children: ReactNode; right?: ReactNod
   return (
     <Group justify="space-between" wrap="nowrap" pr="sm">
       {label}
-      <Box mt="lg" mb={6}>
-        {right}
-      </Box>
+      <Box className="nav-group-label">{right}</Box>
     </Group>
   );
 }
@@ -279,8 +357,10 @@ function RepoNavigation({
 function OrgNavigation({ login, onNavigate }: { login: string; onNavigate: () => void }) {
   const { data } = useAccount(login);
   const base = `/a/${data?.login ?? login}`;
-  const security = useQuery<{ security: SecurityResponse | null }>({
-    queryKey: accountPageKey(login, 'security'),
+  // Only read from the cache: with its query function all the same, so a refetch of the cached
+  // page (on focus, or once it's stale) never finds an observer without one.
+  const security = useQuery({
+    ...accountPageQuery<{ security: SecurityResponse | null }>(login, 'security'),
     enabled: false,
   });
   const securityCount = security.data?.security?.alerts?.open;
@@ -313,6 +393,7 @@ function OrgNavigation({ login, onNavigate }: { login: string; onNavigate: () =>
         <NavItemLink
           key={item.to}
           {...item}
+          hint={ACCOUNT_HINTS[item.to]}
           to={item.to ? `${base}/${item.to}` : base}
           end={!item.to}
           right={count != null ? <Count>{compact(count)}</Count> : undefined}
@@ -389,11 +470,19 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
 
   return (
     <>
-      <NavItemLink to="/" label="Home" icon={icon(IconHome)} end onClick={onNavigate} />
+      <NavItemLink
+        to="/"
+        label="Home"
+        icon={icon(IconHome)}
+        hint={MAIN_HINTS.home}
+        end
+        onClick={onNavigate}
+      />
       <NavItemLink
         to="/repositories"
         label="Repositories"
         icon={icon(IconBook2)}
+        hint={MAIN_HINTS.repositories}
         active={onRepositories && !params.get('owner')}
         right={<Count>{data ? data.repos.length : ''}</Count>}
         onClick={onNavigate}
@@ -403,6 +492,11 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
         to="/pulls"
         label="Pull requests"
         icon={icon(IconGitPullRequest)}
+        hint={
+          reviews
+            ? `${MAIN_HINTS.pulls}. ${reviews} ${reviews === 1 ? 'waits' : 'wait'} for your review.`
+            : MAIN_HINTS.pulls
+        }
         right={reviews ? <Count>{reviews}</Count> : undefined}
         onClick={onNavigate}
       />
@@ -410,6 +504,7 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
         to="/radar"
         label="Radar"
         icon={icon(IconRadar)}
+        hint={MAIN_HINTS.radar}
         // A faint glow in the logo's red, breathing softly: there's something here worth a look.
         right={<span className="nav-dot" aria-hidden />}
         onClick={onNavigate}
@@ -602,17 +697,32 @@ function AccountFooter({ onNavigate }: { onNavigate: () => void }) {
         <IconSettings size={17} stroke={1.6} color="var(--mantine-color-dimmed)" />
       </Group>
       {rate.data && left !== null && (
-        <Box mt={12}>
-          <Group justify="space-between" mb={5}>
-            <Text size="xs" c="dimmed">
-              API calls left
-            </Text>
-            <Text size="xs" c="dimmed" className="tabular">
-              {num(rate.data.remaining)} / {num(rate.data.limit)}
-            </Text>
-          </Group>
-          <Progress value={left * 100} size={4} color={left < 0.15 ? 'red' : 'gray'} />
-        </Box>
+        // What the budget is, for whoever wonders: GitHub's hourly allowance, and when it refills.
+        <Tooltip
+          label={`GitHub allows ${num(rate.data.limit)} API calls an hour. GitMetrics keeps answers, so browsing costs little. Back to ${num(rate.data.limit)} ${relative(rate.data.resetAt)}.`}
+          position="top"
+          openDelay={400}
+          multiline
+          w={260}
+          fz="xs"
+        >
+          <Box mt={12}>
+            <Group justify="space-between" mb={5}>
+              <Text size="xs" c={left < 0.15 ? 'red.6' : 'dimmed'}>
+                {left < 0.15 ? 'Few API calls left' : 'API calls left'}
+              </Text>
+              <Text size="xs" c="dimmed" className="tabular">
+                {num(rate.data.remaining)} / {num(rate.data.limit)}
+              </Text>
+            </Group>
+            <Progress
+              value={left * 100}
+              size={4}
+              color={left < 0.15 ? 'red' : 'gray'}
+              aria-label={`${num(rate.data.remaining)} of ${num(rate.data.limit)} API calls left this hour`}
+            />
+          </Box>
+        </Tooltip>
       )}
     </UnstyledButton>
   );
@@ -630,15 +740,19 @@ function SearchButton({ scope, onClear }: { scope: SearchScope | null; onClear: 
         if (!(event.target as HTMLElement).closest('[data-scope-clear]')) spotlight.open();
       }}
       className="search-button"
+      aria-label={`Search (${IS_MAC ? '⌘K' : 'Ctrl+K'}, or /)`}
+      aria-keyshortcuts="Meta+K Control+K /"
     >
       <Group gap="xs" wrap="nowrap">
         <IconSearch size={16} stroke={1.6} style={{ flex: 'none' }} />
-        {scope && <ScopeChip scope={scope} onClear={onClear} maxWidth={130} />}
+        {scope && <ScopeChip scope={scope} onClear={onClear} maxWidth={150} short />}
         {/* What the search finds: repositories, accounts and pull requests, by name or by link. */}
         <Text size="sm" c="dimmed" truncate style={{ flex: 1 }}>
           {scope ? scopePlaceholder(scope) : 'Search repositories, accounts and PRs'}
         </Text>
-        <Kbd size="xs">{IS_MAC ? '⌘ K' : 'Ctrl K'}</Kbd>
+        <Kbd size="xs" className="search-kbd">
+          {IS_MAC ? '⌘ K' : 'Ctrl K'}
+        </Kbd>
       </Group>
     </UnstyledButton>
   );
@@ -658,6 +772,21 @@ function ColorSchemeToggle() {
         {computed === 'dark' ? <IconSun size={18} stroke={1.6} /> : <IconMoon size={18} stroke={1.6} />}
       </ActionIcon>
     </Tooltip>
+  );
+}
+
+function ColorSchemeItem() {
+  const { setColorScheme } = useMantineColorScheme();
+  const computed = useComputedColorScheme('dark');
+  return (
+    <Menu.Item
+      hiddenFrom="sm"
+      closeMenuOnClick={false}
+      leftSection={computed === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
+      onClick={() => setColorScheme(computed === 'dark' ? 'light' : 'dark')}
+    >
+      {computed === 'dark' ? 'Light mode' : 'Dark mode'}
+    </Menu.Item>
   );
 }
 
@@ -691,6 +820,9 @@ function UserMenu() {
           </Text>
         </Menu.Label>
         <Menu.Divider />
+        <Menu.Item leftSection={<IconUser size={16} />} onClick={() => navigate(`/a/${viewer.login}`)}>
+          Your profile
+        </Menu.Item>
         <Menu.Item
           leftSection={<MarkGithubIcon size={16} />}
           component="a"
@@ -702,6 +834,8 @@ function UserMenu() {
         <Menu.Item leftSection={<IconSettings size={16} />} onClick={() => navigate('/settings')}>
           Settings
         </Menu.Item>
+        {/* On a phone the top bar has no room for the theme switch: it lives here too. */}
+        <ColorSchemeItem />
         <Menu.Divider />
         <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={signOut}>
           Sign out
@@ -710,6 +844,9 @@ function UserMenu() {
     </Menu>
   );
 }
+
+/** What the search lists: results, in named groups or alone. */
+type SpotlightGroups = (SpotlightActionData | { group: string; actions: SpotlightActionData[] })[];
 
 /** A typed owner/name, or a pasted GitHub link, turned into owner/name. */
 export function parseRepoQuery(text: string): string {
@@ -782,46 +919,60 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
 
   const own = data?.repos ?? [];
   const ownNames = new Set(own.map((r) => r.fullName.toLowerCase()));
+  const pageAction = (
+    id: string,
+    label: string,
+    Icon: typeof IconHome,
+    to: string,
+    description: string,
+  ): SpotlightActionData => ({
+    id,
+    label,
+    description,
+    leftSection: <Icon size={20} stroke={1.5} />,
+    onClick: () => navigate(to),
+  });
   const pages: SpotlightActionData[] = [
-    {
-      id: 'home',
-      label: 'Home',
-      description: 'Overview of your projects, activity and top repositories',
-      leftSection: <IconHome size={20} stroke={1.5} />,
-      onClick: () => navigate('/'),
-    },
-    {
-      id: 'repositories',
-      label: 'Repositories',
-      description: 'Browse and filter every repository',
-      leftSection: <IconBook2 size={20} stroke={1.5} />,
-      onClick: () => navigate('/repositories'),
-    },
-    {
-      id: 'pulls',
-      label: 'Pull requests',
-      description: 'Every pull request that involves you, and what each one needs',
-      leftSection: <IconGitPullRequest size={20} stroke={1.5} />,
-      onClick: () => navigate('/pulls'),
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      description: 'Account, API usage and data',
-      leftSection: <IconSettings size={20} stroke={1.5} />,
-      onClick: () => navigate('/settings'),
-    },
+    pageAction('home', 'Home', IconHome, '/', MAIN_HINTS.home),
+    pageAction('repositories', 'Repositories', IconBook2, '/repositories', MAIN_HINTS.repositories),
+    pageAction('pulls', 'Pull requests', IconGitPullRequest, '/pulls', MAIN_HINTS.pulls),
+    pageAction('radar', 'Radar', IconRadar, '/radar', MAIN_HINTS.radar),
+    pageAction('settings', 'Settings', IconSettings, '/settings', MAIN_HINTS.settings),
   ];
   const mine: SpotlightActionData[] = own.map((r) => ({
     id: r.fullName,
     label: r.fullName,
-    description: r.description ?? undefined,
+    description: cleanText(r.description) || undefined,
     keywords: [r.name, r.language ?? '', ...r.topics],
     leftSection: <Avatar src={r.ownerAvatarUrl} size={26} radius="md" />,
     rightSection: stars(r.stars),
     onClick: () => navigate(repoPath(r)),
   }));
-  const local = matchActions(text, [...pages, ...mine]).slice(0, 8);
+  // Before anything is typed: the pages, then the repositories opened last, to get back to at once.
+  const { recent } = useRecentRepos();
+  const recentActions: SpotlightActionData[] = recent.slice(0, 5).map((r) => {
+    const known = own.find((o) => o.fullName.toLowerCase() === r.fullName.toLowerCase());
+    const [owner, name] = r.fullName.split('/') as [string, string];
+    return {
+      id: `recent:${r.fullName}`,
+      label: r.fullName,
+      description: cleanText(known?.description) || undefined,
+      leftSection: <Avatar src={r.ownerAvatarUrl} size={26} radius="md" />,
+      rightSection: known ? stars(known.stars) : undefined,
+      onClick: () => navigate(repoPath({ owner, name })),
+    };
+  });
+  const local: SpotlightGroups = text
+    ? [
+        { group: 'Pages', actions: matchActions(text, pages).slice(0, 3) },
+        { group: 'Your repositories', actions: matchActions(text, mine).slice(0, 6) },
+      ]
+    : [
+        { group: 'Go to', actions: pages },
+        recentActions.length
+          ? { group: 'Recent repositories', actions: recentActions }
+          : { group: 'Your repositories', actions: mine.slice(0, 4) },
+      ];
 
   const elsewhere: SpotlightActionData[] = [];
   if (pull) {
@@ -842,7 +993,7 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
       elsewhere.push({
         id: `open:${text}`,
         label: found?.fullName ?? text,
-        description: found?.description ?? 'Open this repository',
+        description: cleanText(found?.description) || 'Open this repository',
         leftSection: found ? (
           <Avatar src={found.ownerAvatarUrl} size={26} radius="md" />
         ) : (
@@ -858,7 +1009,7 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
       elsewhere.push({
         id: `github:${r.fullName}`,
         label: r.fullName,
-        description: r.description ?? undefined,
+        description: cleanText(r.description) || undefined,
         leftSection: <Avatar src={r.ownerAvatarUrl} size={26} radius="md" />,
         rightSection: stars(r.stars),
         onClick: () => navigate(repoPath(r)),
@@ -913,58 +1064,169 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
     }
   }
 
-  const repoActions = pull
-    ? elsewhere
-    : elsewhere.length
-      ? [...local, { group: 'On GitHub', actions: elsewhere.slice(0, 6) }]
-      : local;
-  const actions = accounts.length
-    ? [...repoActions, { group: 'Accounts', actions: accounts.slice(0, 4) }]
-    : repoActions;
+  const groups: SpotlightGroups = pull
+    ? [{ group: 'Pull request', actions: elsewhere }]
+    : [
+        ...local,
+        { group: 'On GitHub', actions: elsewhere.slice(0, 6) },
+        { group: 'Accounts', actions: accounts.slice(0, 4) },
+      ];
+  const actions = (scope ? scoped.actions : groups).filter((g) => !('actions' in g) || g.actions.length);
   const searching =
     (searchable && (search.isFetching || debounced !== text)) ||
     (Boolean(account) && accountSearch.isFetching);
 
+  const nothingFound = scope
+    ? scoped.searching
+      ? 'Searching GitHub…'
+      : 'Nothing here matches your search'
+    : searching
+      ? 'Searching GitHub…'
+      : 'No repository or account matches your search';
+
   return (
-    <Spotlight
-      actions={scope ? scoped.actions : actions}
-      filter={(_query, list) => list}
+    <Spotlight.Root
       query={query}
       onQueryChange={setQuery}
-      nothingFound={
-        scope
-          ? scoped.searching
-            ? 'Searching GitHub…'
-            : 'Nothing here matches your search'
-          : searching
-            ? 'Searching GitHub…'
-            : 'No repository or account matches your search'
-      }
-      highlightQuery
       shortcut={['mod + K', '/']}
-      searchProps={{
-        leftSection: scope ? (
-          <Group gap={8} wrap="nowrap" ref={chipRef} pl={12}>
-            <IconSearch size={18} stroke={1.5} style={{ flex: 'none' }} />
-            <ScopeChip scope={scope} onClear={onClear} maxWidth={narrow ? 140 : 180} />
-          </Group>
-        ) : (
-          <IconSearch size={18} stroke={1.5} />
-        ),
-        leftSectionWidth: scope ? chipWidth + 20 : undefined,
+      scrollable
+      maxHeight="min(560px, calc(100dvh - 200px))"
+    >
+      <Spotlight.Search
+        leftSection={
+          scope ? (
+            <Group gap={8} wrap="nowrap" ref={chipRef} pl={12}>
+              <IconSearch size={18} stroke={1.5} style={{ flex: 'none' }} />
+              <ScopeChip scope={scope} onClear={onClear} maxWidth={narrow ? 140 : 180} />
+            </Group>
+          ) : (
+            <IconSearch size={18} stroke={1.5} />
+          )
+        }
+        leftSectionWidth={scope ? chipWidth + 20 : undefined}
         // Mantine lets clicks through the left section by default: the chip's X has to get them.
-        leftSectionPointerEvents: scope ? 'auto' : undefined,
-        placeholder: scope
-          ? narrow
-            ? 'Search…'
-            : scopePlaceholder(scope)
-          : 'Jump to a repository or account, search GitHub, or paste a link…',
+        leftSectionPointerEvents={scope ? 'auto' : undefined}
+        placeholder={
+          scope
+            ? narrow
+              ? 'Search…'
+              : scopePlaceholder(scope)
+            : narrow
+              ? 'Repositories, accounts, links…'
+              : 'Jump to a repository or account, search GitHub, or paste a link…'
+        }
         // As on GitHub: Backspace in an empty search lets go of the scope.
-        onKeyDown: (event) => {
+        onKeyDown={(event) => {
           if (scope && event.key === 'Backspace' && !query) onClear();
-        },
-      }}
-    />
+        }}
+      />
+      {actions.length > 0 && (
+        <Spotlight.ActionsList>
+          {actions.map((item) =>
+            'actions' in item ? (
+              <Spotlight.ActionsGroup key={item.group} label={item.group}>
+                {item.actions.map((action) => (
+                  <SpotlightItem key={action.id} action={action} />
+                ))}
+              </Spotlight.ActionsGroup>
+            ) : (
+              <SpotlightItem key={item.id} action={item} />
+            ),
+          )}
+        </Spotlight.ActionsList>
+      )}
+      {actions.length === 0 && <Spotlight.Empty>{nothingFound}</Spotlight.Empty>}
+      {/* How to drive it from the keyboard, and what else it understands: for whoever explores. */}
+      <Spotlight.Footer className="spotlight-footer">
+        <Group gap={14} wrap="nowrap" className="spotlight-keys">
+          <span>
+            <Kbd size="xs">↑</Kbd> <Kbd size="xs">↓</Kbd> to move
+          </span>
+          <span>
+            <Kbd size="xs">↵</Kbd> to open
+          </span>
+          <span>
+            <Kbd size="xs">esc</Kbd> to close
+          </span>
+        </Group>
+        <Text size="xs" c="dimmed" truncate>
+          {scope
+            ? 'Backspace in an empty search looks everywhere'
+            : 'Tip: @name finds people, owner/name any repository'}
+        </Text>
+      </Spotlight.Footer>
+    </Spotlight.Root>
+  );
+}
+
+/** One result outside any group. */
+function SpotlightItem({ action: { id: _id, group: _group, ...action } }: { action: SpotlightActionData }) {
+  return <Spotlight.Action highlightQuery {...action} />;
+}
+
+/** The organization pages' names, as its sidebar has them, for the bar that says where you are. */
+const ACCOUNT_PAGE_LABELS: Record<string, string> = {
+  '': 'Overview',
+  repositories: 'Repositories',
+  people: 'People',
+  teams: 'Teams',
+  quality: 'Quality',
+  security: 'Security',
+  sponsors: 'Sponsors',
+};
+
+/** A repository's page, by the part of its address after owner/name. */
+function repoPageLabel(rest: string): string {
+  const [first = '', number] = rest.split('/');
+  if (first === 'pull' && number) return `Pull request #${number}`;
+  return REPO_PAGES.find((p) => p.to === first)?.label ?? 'Overview';
+}
+
+/**
+ * On a phone, where the sidebar hides behind the menu: which repository or organization this is
+ * and which of its pages, in one line under the top bar, that opens its sections when tapped.
+ */
+function PhoneContext({
+  avatarUrl,
+  owner,
+  name,
+  page,
+  opened,
+  onOpen,
+}: {
+  avatarUrl: string;
+  owner?: string;
+  name: string;
+  page: string;
+  opened: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <UnstyledButton
+      hiddenFrom="sm"
+      className="phone-context"
+      onClick={onOpen}
+      aria-expanded={opened}
+      aria-label={`${owner ? `${owner}/${name}` : name}, ${page}. Show its pages`}
+    >
+      <Avatar src={avatarUrl} size={22} radius="sm" />
+      <Text size="sm" truncate miw={0} style={{ flex: 1 }}>
+        {owner && (
+          <Text span c="dimmed" inherit>
+            {owner} /{' '}
+          </Text>
+        )}
+        <Text span fw={600} inherit>
+          {name}
+        </Text>
+      </Text>
+      <Group gap={4} wrap="nowrap" className="phone-context-page">
+        <Text size="sm" c="dimmed" truncate maw={150}>
+          {page}
+        </Text>
+        <IconSelector size={15} stroke={1.6} style={{ flex: 'none' }} />
+      </Group>
+    </UnstyledButton>
   );
 }
 
@@ -1129,6 +1391,24 @@ export function Layout() {
       </AppShell.Navbar>
 
       <AppShell.Main>
+        {repoMatch ? (
+          <PhoneContext
+            avatarUrl={avatar(repoMatch.params.owner ?? '', repoOwner.data?.avatarUrl)}
+            owner={repoOwner.data?.login ?? repoMatch.params.owner ?? ''}
+            name={repoMatch.params.repo ?? ''}
+            page={repoPageLabel(repoMatch.params['*'] ?? '')}
+            opened={opened}
+            onOpen={toggle}
+          />
+        ) : orgLogin && accountMatch ? (
+          <PhoneContext
+            avatarUrl={avatar(orgLogin, account.data?.avatarUrl)}
+            name={account.data?.name ?? account.data?.login ?? orgLogin}
+            page={ACCOUNT_PAGE_LABELS[accountMatch.params['*'] ?? ''] ?? 'Overview'}
+            opened={opened}
+            onOpen={toggle}
+          />
+        ) : null}
         <Box maw={1280} mx="auto">
           <Outlet />
         </Box>

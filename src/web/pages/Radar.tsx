@@ -42,11 +42,13 @@ import {
   IconThumbUp,
   IconUser,
   IconUserCheck,
+  IconUsers,
   IconWorld,
   type Icon,
 } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import '../styles/people.css';
 import { Link, useSearchParams } from 'react-router';
 import type { ActivityPerson, ActivityPull, ActivityResponse } from '../../shared/types';
 import { MonitorButton } from '../components/monitor';
@@ -211,6 +213,7 @@ function PersonPicker({
   return (
     <Autocomplete
       label="Who"
+      description="Anyone with a GitHub account"
       placeholder="GitHub username"
       // A person to look at, not a sign-in: "username" brings password managers' icons and offers.
       autoComplete="off"
@@ -311,6 +314,7 @@ function ScopePicker({ value, onPick }: { value: string; onPick: (where: string)
   return (
     <Autocomplete
       label="Where"
+      description="All of GitHub, one account or one repository"
       placeholder="All of GitHub"
       value={text}
       onChange={(v) => {
@@ -444,10 +448,13 @@ function PeriodPicker({
   return (
     <Popover opened={opened} onChange={setOpened} position="bottom-start" shadow="md" radius="md" width={340}>
       <Popover.Target>
-        <Box>
+        <Box pt={2}>
           {/* Labelled as the fields beside it are, so the three line up. */}
-          <Text size="sm" fw={500} lh={1.55} mb={5}>
+          <Text size="sm" fw={500} lh={1.55}>
             Period
+          </Text>
+          <Text size="xs" c="dimmed" lh={1.2} mt={1} mb={5}>
+            How far back to look
           </Text>
           <UnstyledButton
             className="radar-period"
@@ -586,20 +593,32 @@ function Stat({
   label,
   value,
   note,
+  hint,
 }: {
   icon: Icon;
   label: string;
   value: ReactNode;
   note?: ReactNode;
+  /** What the number means, in plain words, for whoever wonders. */
+  hint: string;
 }) {
   return (
     <Box className="quality-stat">
-      <Group gap={6} wrap="nowrap" c="dimmed">
-        <StatIcon size={15} stroke={1.7} style={{ flex: 'none' }} />
-        <Text size="sm" c="dimmed" truncate>
-          {label}
-        </Text>
-      </Group>
+      <Tooltip label={hint} multiline w={260} position="top-start" openDelay={150}>
+        <Group
+          gap={6}
+          wrap="nowrap"
+          c="dimmed"
+          className="people-hint"
+          tabIndex={0}
+          aria-label={`${label}: ${hint}`}
+        >
+          <StatIcon size={15} stroke={1.7} style={{ flex: 'none' }} />
+          <Text size="sm" c="dimmed" truncate>
+            {label}
+          </Text>
+        </Group>
+      </Tooltip>
       <Text fw={650} lh={1.1} mt={8} className="tabular alert-value">
         {value}
       </Text>
@@ -742,8 +761,8 @@ function insights(data: ActivityResponse, when: ReturnType<typeof useWhen>): Ins
 function AtAGlance({ items }: { items: Insight[] }) {
   if (!items.length) return null;
   return (
-    <Box mt={44}>
-      <SectionTitle title="At a glance" caption="What stands out in this period" />
+    <Box mt={44} id="radar-glance" className="people-anchor">
+      <SectionTitle title="At a glance" caption="What stands out in this period, in plain words" />
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing={40} verticalSpacing={0}>
         {items.map(({ icon: ItemIcon, text }, i) => (
           <Group key={i} gap={12} wrap="nowrap" align="flex-start" py={9} className="radar-insight">
@@ -1187,6 +1206,33 @@ function Who({ data, onReport }: { data: ActivityResponse; onReport: () => void 
   );
 }
 
+/** A place on the results, to jump to from the line of contents over them. */
+interface Part {
+  id: string;
+  label: string;
+}
+
+/**
+ * The results are long: a quiet line of what's on them, each a jump to its part, so whoever
+ * explores sees everything there is, and whoever came for one list gets to it at once.
+ */
+function Contents({ parts }: { parts: Part[] }) {
+  const jump = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return (
+    <nav aria-label="On this page" className="people-contents filter-scroll">
+      <Text size="xs" c="dimmed" className="people-contents-label">
+        On this page
+      </Text>
+      {parts.map((p) => (
+        <UnstyledButton key={p.id} className="people-contents-link" onClick={() => jump(p.id)}>
+          {p.label}
+        </UnstyledButton>
+      ))}
+    </nav>
+  );
+}
+
 /** Everything about one person, once read. */
 function Results({
   data,
@@ -1206,6 +1252,15 @@ function Results({
   const nothing = o.total === 0 && r.total === 0;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ');
   const pullsAt = () => document.getElementById('radar-pulls')?.scrollIntoView({ behavior: 'smooth' });
+  const glance = insights(data, when);
+  const parts: Part[] = [
+    { id: 'radar-summary', label: 'Summary' },
+    ...(glance.length ? [{ id: 'radar-glance', label: 'At a glance' }] : []),
+    { id: 'radar-time', label: 'Over time' },
+    { id: 'radar-when', label: 'When they work' },
+    { id: 'radar-where', label: 'Where and with whom' },
+    { id: 'radar-pulls', label: 'Pull requests' },
+  ];
 
   return (
     <>
@@ -1221,6 +1276,8 @@ function Results({
         </Group>
       )}
 
+      {!nothing && <Contents parts={parts} />}
+
       {nothing ? (
         <EmptyState
           icon={<IconRadar size={28} />}
@@ -1230,32 +1287,37 @@ function Results({
       ) : (
         <>
           <SimpleGrid
+            id="radar-summary"
             cols={{ base: 2, md: 5 }}
             spacing={0}
             verticalSpacing="lg"
-            className="quality-strip radar-strip"
+            className="quality-strip radar-strip people-anchor"
           >
             <Stat
               icon={IconGitPullRequest}
               label="Opened"
+              hint="Pull requests they opened in the period, where the radar looks"
               value={num(o.total)}
               note={`${num(o.open)} still open`}
             />
             <Stat
               icon={IconGitMerge}
               label="Merged"
+              hint="How many of the pull requests they opened in the period were merged"
               value={num(o.merged)}
               note={o.total ? `${percent(o.merged / o.total)} of those opened` : 'None opened'}
             />
             <Stat
               icon={IconEye}
               label="Reviews"
+              hint="Reviews they submitted on pull requests: approvals, requests for changes and comments"
               value={num(r.total)}
               note={`On ${num(r.pulls)} pull requests`}
             />
             <Stat
               icon={IconClockHour4}
               label="Time to merge"
+              hint="Half of their merged pull requests took less than this from opening to merge, half took more"
               value={o.medianMergeHours === null ? '—' : hours(o.medianMergeHours)}
               note={
                 o.merged && o.selfMerged / o.merged >= 0.5
@@ -1266,6 +1328,7 @@ function Results({
             <Stat
               icon={IconUserCheck}
               label="First review"
+              hint="How long a pull request waited, from opening to their first review on it, at the median"
               value={r.medianFirstReviewHours === null ? '—' : hours(r.medianFirstReviewHours)}
               note={
                 r.medianFirstReviewHours === null && r.pulls > 0
@@ -1275,9 +1338,9 @@ function Results({
             />
           </SimpleGrid>
 
-          <AtAGlance items={insights(data, when)} />
+          <AtAGlance items={glance} />
 
-          <Box mt={44}>
+          <Box mt={44} id="radar-time" className="people-anchor">
             <SectionTitle
               title="Over time"
               caption={
@@ -1303,7 +1366,7 @@ function Results({
             />
           </Box>
 
-          <Grid gap="md" mt={44}>
+          <Grid gap="md" mt={44} id="radar-when" className="people-anchor">
             <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
               <SectionTitle
                 title="When they work"
@@ -1337,7 +1400,7 @@ function Results({
           </Grid>
 
           {/* Their own work on the left, their reviews on the right, each with its people under it. */}
-          <Grid gap="md" mt={44}>
+          <Grid gap="md" mt={44} id="radar-where" className="people-anchor">
             <Grid.Col span={{ base: 12, md: 6 }} pr={{ md: 'xl' }}>
               <Repositories
                 repos={data.repos}
@@ -1392,12 +1455,134 @@ function Results({
             </Grid.Col>
           </Grid>
 
-          <Box mt={44} id="radar-pulls" style={{ scrollMarginTop: 80 }}>
+          <Box mt={44} id="radar-pulls" className="people-anchor">
             <Pulls data={data} where={where} range={range} repo={repo} onClearRepo={() => setRepo(null)} />
           </Box>
         </>
       )}
     </>
+  );
+}
+
+/** The three choices over the results, in the order they're made. */
+const STEPS = [
+  {
+    title: 'Pick a person',
+    text: 'Type a GitHub username, paste a link to their profile, or choose someone from your organizations.',
+  },
+  {
+    title: 'Choose where',
+    text: 'Leave it on all of GitHub, or narrow it to one organization, account or repository.',
+  },
+  {
+    title: 'Set the period',
+    text: 'The last 30 days up to two years, or days of your own. The longer it is, the longer it takes.',
+  },
+];
+
+/** Everything a look shows, so the page says what it holds before anyone is picked. */
+const FINDS: { icon: Icon; title: string; text: string }[] = [
+  {
+    icon: IconGitPullRequest,
+    title: 'What they open and review',
+    text: 'How many pull requests they opened, merged and reviewed, and how fast.',
+  },
+  {
+    icon: IconTarget,
+    title: 'At a glance',
+    text: 'A few plain sentences about what stands out in the period.',
+  },
+  {
+    icon: IconCalendarTime,
+    title: 'When they work',
+    text: 'Their activity day by day, and the days and hours they are busiest.',
+  },
+  {
+    icon: IconUsers,
+    title: 'Where and with whom',
+    text: 'The repositories they work in, who reviews their work, and whose they review.',
+  },
+  {
+    icon: IconEye,
+    title: 'Their pull requests',
+    text: 'Each one they opened, reviewed or commented on, a click from its details.',
+  },
+  {
+    icon: IconFileText,
+    title: 'Report and monitor',
+    text: 'Save it all as a Markdown report, or be told in the bell when they open or review one.',
+  },
+];
+
+/** Before anyone is picked: how Radar works, what it shows, and the quickest way in. */
+function Welcome({ onStart }: { onStart?: () => void }) {
+  return (
+    <Box className="people-welcome">
+      <Text fw={600} size="lg">
+        Point the radar at someone
+      </Text>
+      <Text c="dimmed" size="sm" mt={4} maw={620}>
+        Radar shows what one person does with pull requests: what they open and review, where, when and with
+        whom. Make the three choices above, or start with yourself.
+      </Text>
+      {onStart && (
+        <Button
+          {...PRIMARY_ACTION}
+          mt="lg"
+          leftSection={<IconRadar size={16} stroke={1.7} />}
+          onClick={onStart}
+        >
+          Start with yourself
+        </Button>
+      )}
+
+      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={40} verticalSpacing="lg" mt={40}>
+        {STEPS.map((step, i) => (
+          <Group key={step.title} gap={12} wrap="nowrap" align="flex-start">
+            <span className="people-step" aria-hidden>
+              {i + 1}
+            </span>
+            <Box miw={0}>
+              <Text size="sm" fw={600}>
+                {step.title}
+              </Text>
+              <Text size="sm" c="dimmed" mt={2} lh={1.5}>
+                {step.text}
+              </Text>
+            </Box>
+          </Group>
+        ))}
+      </SimpleGrid>
+
+      <Box mt={44}>
+        <SectionTitle
+          title="What you'll see"
+          caption="Every look holds all of this, each part only when there's something to show"
+        />
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing={40} verticalSpacing={0}>
+          {FINDS.map(({ icon: FindIcon, title, text }) => (
+            <Group key={title} gap={12} wrap="nowrap" align="flex-start" py={10} className="people-find">
+              <span className="radar-insight-icon">
+                <FindIcon size={16} stroke={1.8} />
+              </span>
+              <Box miw={0}>
+                <Text size="sm" fw={500}>
+                  {title}
+                </Text>
+                <Text size="sm" c="dimmed" lh={1.5}>
+                  {text}
+                </Text>
+              </Box>
+            </Group>
+          ))}
+        </SimpleGrid>
+      </Box>
+
+      <Group gap={8} wrap="nowrap" c="dimmed" align="flex-start" mt={28}>
+        <IconInfoCircle size={16} stroke={1.7} style={{ flex: 'none', marginTop: 2 }} />
+        <Text size="sm">A private repository counts only when your account can read it.</Text>
+      </Group>
+    </Box>
   );
 }
 
@@ -1442,7 +1627,7 @@ export function Radar() {
   const days = PERIODS.some((p) => Number(p.value) === asked) ? asked : 90;
   const range = custom ? `from=${from}&to=${to}` : `days=${days}`;
   const spanDays = custom ? daysBetween(from, to) : days;
-  const { data: auth } = useAuth();
+  const viewer = useAuth().data?.viewer?.login;
   const query = useActivity(user, where, range);
   const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
@@ -1526,18 +1711,7 @@ export function Radar() {
       />
 
       {!user ? (
-        <EmptyState
-          icon={<IconRadar size={28} />}
-          title="Point the radar at someone"
-          description="Pick a person: you'll see the pull requests they open and review, where and when they work, and with whom, in all of GitHub or just one organization or repository."
-          action={
-            auth?.viewer ? (
-              <Button {...PRIMARY_ACTION} onClick={() => set({ user: auth.viewer!.login })}>
-                Start with yourself
-              </Button>
-            ) : undefined
-          }
-        />
+        <Welcome onStart={viewer ? () => set({ user: viewer }) : undefined} />
       ) : query.isLoading ? (
         <Loading days={spanDays} />
       ) : !query.data && query.error instanceof ApiError && query.error.status === 404 ? (

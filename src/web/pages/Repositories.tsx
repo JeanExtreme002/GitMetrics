@@ -8,6 +8,7 @@ import {
   Paper,
   SegmentedControl,
   Select,
+  Stack,
   Table,
   Text,
   TextInput,
@@ -18,20 +19,23 @@ import {
   IconBuilding,
   IconCode,
   IconEye,
+  IconGitFork,
   IconLock,
   IconSearch,
   IconSortAscending,
   IconSortDescending,
+  IconStar,
   IconWorld,
 } from '@tabler/icons-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { RepoSummary } from '../../shared/types';
 import { LanguageDot, PinButton, repoPath } from '../components/repo';
 import { ErrorState, PageHeader, PageSkeleton } from '../components/ui';
 import { cleanText, num, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { useAccountRepos, useOwners, useRepos } from '../lib/queries';
+import '../styles/people.css';
 
 type Kind = 'sources' | 'forks' | 'archived' | 'all';
 type Sort = 'stars' | 'pushed' | 'name';
@@ -39,6 +43,14 @@ type Sort = 'stars' | 'pushed' | 'name';
 type Visibility = RepoSummary['visibility'];
 
 const PAGE = 30;
+
+/** The kinds, each with what it holds in plain words. */
+const KINDS: { value: Kind; label: string; hint: string }[] = [
+  { value: 'all', label: 'All', hint: 'Every repository' },
+  { value: 'sources', label: 'Sources', hint: 'Original work: not forks, and not archived' },
+  { value: 'forks', label: 'Forks', hint: "Copies of other people's repositories" },
+  { value: 'archived', label: 'Archived', hint: 'Read-only, kept for reference' },
+];
 const NO_LANGUAGE = '__none__';
 
 /** How each sort reads in its default order and when reversed. */
@@ -88,21 +100,7 @@ function RepoTable({
                       <Text size="sm" fw={600} truncate>
                         {showOwner ? repo.fullName : repo.name}
                       </Text>
-                      {repo.visibility !== 'public' && (
-                        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
-                          {repo.visibility === 'internal' ? 'Internal' : 'Private'}
-                        </Badge>
-                      )}
-                      {repo.fork && (
-                        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
-                          Fork
-                        </Badge>
-                      )}
-                      {repo.archived && (
-                        <Badge size="xs" variant="outline" color="yellow" style={{ flex: 'none' }}>
-                          Archived
-                        </Badge>
-                      )}
+                      <Marks repo={repo} />
                     </Group>
                     {repo.description && (
                       <Text size="xs" c="dimmed" truncate maw={560}>
@@ -134,6 +132,82 @@ function RepoTable({
         </Table.Tbody>
       </Table>
     </Table.ScrollContainer>
+  );
+}
+
+/** The same list on a phone: a row each, its numbers under its name, rather than a table scrolled sideways. */
+function RepoRows({
+  repos,
+  showOwner,
+  showAvatar,
+}: {
+  repos: RepoSummary[];
+  showOwner: boolean;
+  showAvatar: boolean;
+}) {
+  return (
+    <div>
+      {repos.map((repo) => (
+        <Link key={repo.id} to={repoPath(repo)} className="people-repo-row">
+          {showAvatar ? <Avatar src={repo.ownerAvatarUrl} size={24} radius="sm" /> : <span />}
+          <Box miw={0}>
+            <Group gap={6} wrap="nowrap">
+              <Text size="sm" fw={600} truncate>
+                {showOwner ? repo.fullName : repo.name}
+              </Text>
+              <Marks repo={repo} />
+            </Group>
+            {repo.description && (
+              <Text size="xs" c="dimmed" lineClamp={2} mt={2}>
+                {cleanText(repo.description)}
+              </Text>
+            )}
+            <div className="people-repo-meta">
+              <LanguageDot language={repo.language} />
+              <Group gap={4} wrap="nowrap" c="dimmed">
+                <IconStar size={14} stroke={1.7} />
+                <Text size="sm" c="dimmed" className="tabular">
+                  {num(repo.stars)}
+                </Text>
+              </Group>
+              <Group gap={4} wrap="nowrap" c="dimmed">
+                <IconGitFork size={14} stroke={1.7} />
+                <Text size="sm" c="dimmed" className="tabular">
+                  {num(repo.forks)}
+                </Text>
+              </Group>
+              <Text size="sm" c="dimmed">
+                {relative(repo.pushedAt)}
+              </Text>
+            </div>
+          </Box>
+          <PinButton fullName={repo.fullName} />
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/** What sets a repository apart from the rest: private or internal, a fork, archived. */
+function Marks({ repo }: { repo: RepoSummary }) {
+  return (
+    <>
+      {repo.visibility !== 'public' && (
+        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
+          {repo.visibility === 'internal' ? 'Internal' : 'Private'}
+        </Badge>
+      )}
+      {repo.fork && (
+        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
+          Fork
+        </Badge>
+      )}
+      {repo.archived && (
+        <Badge size="xs" variant="outline" color="yellow" style={{ flex: 'none' }}>
+          Archived
+        </Badge>
+      )}
+    </>
   );
 }
 
@@ -229,20 +303,31 @@ export function Repositories({
       : (owners.find((o) => o.login === value)?.count ?? (value === owner ? source.length : 0));
 
   // Account and type narrow the list first, so the other options always match what is on screen.
+  const byOwner = useMemo(
+    () => source.filter((r) => external || owner === 'all' || r.owner === owner),
+    [source, external, owner],
+  );
+  const kindCounts: Record<Kind, number> = useMemo(
+    () => ({
+      all: byOwner.length,
+      sources: byOwner.filter((r) => !r.fork && !r.archived).length,
+      forks: byOwner.filter((r) => r.fork).length,
+      archived: byOwner.filter((r) => r.archived).length,
+    }),
+    [byOwner],
+  );
   const byKind = useMemo(
     () =>
-      source
-        .filter((r) => external || owner === 'all' || r.owner === owner)
-        .filter((r) =>
-          kind === 'all'
-            ? true
-            : kind === 'forks'
-              ? r.fork
-              : kind === 'archived'
-                ? r.archived
-                : !r.fork && !r.archived,
-        ),
-    [source, external, owner, kind],
+      byOwner.filter((r) =>
+        kind === 'all'
+          ? true
+          : kind === 'forks'
+            ? r.fork
+            : kind === 'archived'
+              ? r.archived
+              : !r.fork && !r.archived,
+      ),
+    [byOwner, kind],
   );
   const visibilities = useMemo(() => {
     const count = (v: Visibility) => byKind.filter((r) => r.visibility === v).length;
@@ -302,6 +387,22 @@ export function Repositories({
     return <ErrorState error={outside.error} onRetry={() => outside.refetch()} />;
   }
 
+  // Anything that narrows the list, the account aside when the page fixes it.
+  const filtering =
+    Boolean(search.trim()) ||
+    kind !== 'all' ||
+    Boolean(shownLanguage) ||
+    Boolean(shownVisibility) ||
+    (!fixed && owner !== 'all');
+  const clearFilters = () => {
+    setSearch('');
+    setKind('all');
+    setLanguage(null);
+    setVisibility(null);
+    setLimit(PAGE);
+    if (!fixed && owner !== 'all') setParams({});
+  };
+
   const setOwner = (value: string | null) => {
     setLimit(PAGE);
     // Another account may not have the language or visibility picked: an empty list with a blank
@@ -345,7 +446,7 @@ export function Repositories({
             value={owner}
             onChange={setOwner}
             allowDeselect={false}
-            w={210}
+            w={{ base: '100%', xs: 210 }}
             data={[
               { value: 'all', label: 'All accounts' },
               ...owners.map((o) => ({ value: o.login, label: o.login })),
@@ -395,7 +496,7 @@ export function Repositories({
           clearable
           searchable
           nothingFoundMessage="No language matches"
-          w={190}
+          w={{ base: 'calc(50% - 6px)', xs: 190 }}
           // As the accounts: the language's color in the field, and each one's count on its right.
           leftSection={
             shownLanguage ? <LanguageMark language={shownLanguage} /> : <IconCode size={15} stroke={1.7} />
@@ -419,7 +520,7 @@ export function Repositories({
           placeholder="All visibility"
           data={visibilities.map(({ value, label }) => ({ value, label }))}
           clearable
-          w={170}
+          w={{ base: 'calc(50% - 6px)', xs: 170 }}
           aria-label="Visibility"
           leftSection={(() => {
             const Mark = VISIBILITY_ICON[shownVisibility ?? 'all'];
@@ -437,26 +538,44 @@ export function Repositories({
           }}
           comboboxProps={{ width: 240, position: 'bottom-start' }}
         />
-        <SegmentedControl
-          value={kind}
-          onChange={(v) => {
-            setKind(v as Kind);
-            setLimit(PAGE);
-          }}
-          data={[
-            { label: 'All', value: 'all' },
-            { label: 'Sources', value: 'sources' },
-            { label: 'Forks', value: 'forks' },
-            { label: 'Archived', value: 'archived' },
-          ]}
-        />
       </Group>
 
-      {/* The result count and the order of the list sit together, right above the table. */}
+      {/* The kind, the result count and the order of the list sit together, right above the table. */}
       <Group justify="space-between" align="center" mb="xs" gap="sm">
-        <Text size="sm" c="dimmed">
-          {num(filtered.length)} {filtered.length === 1 ? 'repository' : 'repositories'}
-        </Text>
+        <Group gap="md" wrap="wrap" style={{ rowGap: 8 }}>
+          <Box className="filter-scroll">
+            <SegmentedControl
+              value={kind}
+              onChange={(v) => {
+                setKind(v as Kind);
+                setLimit(PAGE);
+              }}
+              data={KINDS.map((k) => ({
+                value: k.value,
+                label: (
+                  <Tooltip label={k.hint} openDelay={300}>
+                    <span>
+                      {k.label}{' '}
+                      <Text span size="xs" c="dimmed" className="tabular">
+                        {num(kindCounts[k.value])}
+                      </Text>
+                    </span>
+                  </Tooltip>
+                ),
+              }))}
+            />
+          </Box>
+          <Text size="sm" c="dimmed" className="tabular">
+            {filtered.length > limit
+              ? `Showing ${num(limit)} of ${num(filtered.length)} repositories`
+              : `${num(filtered.length)} ${filtered.length === 1 ? 'repository' : 'repositories'}`}
+          </Text>
+          {filtering && (
+            <Button variant="subtle" color="gray" size="compact-sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </Group>
         <Group gap={6} wrap="nowrap" aria-label="Order">
           <Select
             value={sort}
@@ -490,16 +609,30 @@ export function Repositories({
       </Group>
       <Paper p={0} style={{ overflow: 'hidden' }}>
         {filtered.length ? (
-          <RepoTable
-            repos={filtered.slice(0, limit)}
-            showOwner={owner === 'all'}
-            // The account's logo even when filtered by it; an organization's own page has it in its sidebar.
-            showAvatar={!fixed}
-          />
+          <>
+            <Box visibleFrom="sm">
+              <RepoTable
+                repos={filtered.slice(0, limit)}
+                showOwner={owner === 'all'}
+                // The account's logo even when filtered by it; an organization's own page has it in its sidebar.
+                showAvatar={!fixed}
+              />
+            </Box>
+            <Box hiddenFrom="sm" px="sm">
+              <RepoRows repos={filtered.slice(0, limit)} showOwner={owner === 'all'} showAvatar={!fixed} />
+            </Box>
+          </>
         ) : (
-          <Text c="dimmed" ta="center" p="xl" size="sm">
-            No repository matches these filters.
-          </Text>
+          <Stack align="center" gap="xs" p="xl">
+            <Text c="dimmed" ta="center" size="sm">
+              {source.length ? 'No repository matches these filters.' : 'No repositories to show yet.'}
+            </Text>
+            {filtering && (
+              <Button variant="default" size="xs" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
+          </Stack>
         )}
       </Paper>
       {filtered.length > limit && (

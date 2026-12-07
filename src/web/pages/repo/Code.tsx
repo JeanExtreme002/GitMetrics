@@ -9,6 +9,7 @@ import {
   IconPlusMinus,
 } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Explain } from '../../components/repo';
 import type { FileStat, FilesResponse, TreeNode } from '../../../shared/types';
 import { Counter, Counters, NoData, PageHeader, QueryView, SectionHeader } from '../../components/ui';
 import { compact, num, percent } from '../../lib/format';
@@ -196,7 +197,17 @@ function HotspotMap({ tree, scope }: { tree: FilesResponse['tree']; scope: strin
     <Box>
       <SectionHeader
         title="Where changes happen"
-        caption={`Folders and files sized by how many times they changed ${scope}. Click a folder to look inside.`}
+        caption={
+          <>
+            Folders and files sized by how many times they changed {scope}. Click a folder to look inside, or
+            a file to open it on GitHub
+            <Explain>
+              A hotspot is code that changes again and again. It&apos;s often the heart of the project, but
+              code that keeps changing can also be fragile or hard to get right: a good place for tests and
+              careful reviews.
+            </Explain>
+          </>
+        }
       />
       <Group gap={6} mb="sm" wrap="wrap">
         <IconFolder size={15} stroke={1.6} style={{ color: 'var(--mantine-color-dimmed)' }} />
@@ -347,7 +358,7 @@ function FileTypes({ types }: { types: FilesResponse['extensions'] }) {
   const color = (i: number) => PALETTE[i % PALETTE.length]!;
   const max = Math.max(1, ...types.map((t) => t.count));
   return (
-    <Group gap="xl" wrap="nowrap" align="center">
+    <Group gap="xl" wrap="nowrap" align="center" className="donut-split">
       <Box className="donut">
         <DonutChart
           data={types.map((t, i) => ({

@@ -70,7 +70,7 @@ export function LanguagesDonut({
   return (
     <Box>
       <SectionTitle title={title} caption={caption} />
-      <Group gap="xl" wrap="nowrap" align="center">
+      <Group gap="xl" wrap="nowrap" align="center" className="donut-split">
         <Box className="donut">
           <DonutChart
             data={items.map(([name, value]) => ({

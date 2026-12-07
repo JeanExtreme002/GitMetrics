@@ -17,6 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { MouseEvent, ReactNode } from 'react';
 import type { IssueHit, IssueSearchResponse, RepoSummary, SearchResponse } from '../../shared/types';
 import { api } from '../lib/api';
+import { cleanText } from '../lib/format';
 import { useOrgMembers, useRepos } from '../lib/queries';
 
 /*
@@ -46,11 +47,14 @@ export function ScopeChip({
   scope,
   onClear,
   maxWidth = 180,
+  short = false,
 }: {
   scope: SearchScope;
   onClear: () => void;
   /** How wide the name may get before it ends in an ellipsis: less in the narrow bar. */
   maxWidth?: number;
+  /** A repository by its name alone, its owner on hover: for the top bar, where room is short. */
+  short?: boolean;
 }) {
   const clear = (event: MouseEvent) => {
     // Inside the search button: clearing mustn't open the search too.
@@ -95,14 +99,25 @@ export function ScopeChip({
         </Tooltip>
       }
     >
-      <Text span size="sm" truncate maw={maxWidth} style={{ display: 'block' }}>
-        {scopeLabel(scope)}
+      <Text span size="sm" truncate maw={maxWidth} style={{ display: 'block' }} title={scopeLabel(scope)}>
+        {short && scope.kind === 'repo' ? scope.name : scopeLabel(scope)}
       </Text>
     </Badge>
   );
 }
 
 const icon = (Component: typeof IconBook2) => <Component size={20} stroke={1.5} />;
+
+/** What each of an account's pages shows, in a few plain words: in its sidebar, and in the search. */
+export const ACCOUNT_HINTS: Record<string, string> = {
+  '': 'The account at a glance',
+  repositories: 'Every repository it owns',
+  people: 'Who belongs to it, and the role of each',
+  teams: 'Its teams, with their members and repositories',
+  quality: 'How well kept and alive its repositories are',
+  security: 'What Dependabot found in its repositories',
+  sponsors: 'Who it supports, and who supports it',
+};
 
 /** An account's pages: an organization has more than a user. */
 const ACCOUNT_PAGES: { to: string; label: string; icon: ReactNode; organization?: boolean }[] = [
@@ -133,8 +148,8 @@ export function useScopedActions(
   query: string,
   navigate: (to: string) => void,
   stars: (count: number) => ReactNode,
-  /** A repository's pages, as its sidebar has them. */
-  repoPages: { to: string; label: string; icon: ReactNode }[],
+  /** A repository's pages, as its sidebar has them, with what each shows. */
+  repoPages: { to: string; label: string; icon: ReactNode; hint?: string }[],
 ): {
   actions: (SpotlightActionData | { group: string; actions: SpotlightActionData[] })[];
   searching: boolean;
@@ -178,7 +193,7 @@ export function useScopedActions(
       .map((p) => ({
         id: `page:${p.to}`,
         label: p.label,
-        description: `${scope.owner}/${scope.name}`,
+        description: p.hint ?? `${scope.owner}/${scope.name}`,
         leftSection: p.icon,
         onClick: () => navigate(p.to ? `${base}/${p.to}` : base),
       }));
@@ -223,7 +238,7 @@ export function useScopedActions(
   ).map((p) => ({
     id: `page:${p.to}`,
     label: p.label,
-    description: scope.login,
+    description: ACCOUNT_HINTS[p.to] ?? scope.login,
     leftSection: p.icon,
     onClick: () =>
       navigate(
@@ -237,7 +252,7 @@ export function useScopedActions(
   const repoAction = (r: RepoSummary): SpotlightActionData => ({
     id: `repo:${r.fullName}`,
     label: r.name,
-    description: r.description ?? undefined,
+    description: cleanText(r.description) || undefined,
     leftSection: <Avatar src={r.ownerAvatarUrl} size={26} radius="md" />,
     rightSection: stars(r.stars),
     onClick: () => navigate(`/r/${r.fullName}`),

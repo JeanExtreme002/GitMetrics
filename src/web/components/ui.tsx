@@ -15,12 +15,14 @@ import {
   ThemeIcon,
   Title,
   Tooltip,
+  VisuallyHidden,
   type AnchorProps,
 } from '@mantine/core';
 import {
   IconAlertTriangle,
   IconCloudOff,
   IconHourglassHigh,
+  IconInfoCircle,
   IconLinkOff,
   IconLock,
   IconLogin2,
@@ -79,7 +81,16 @@ export function Logo({ size = 32 }: { size?: number }) {
   );
 }
 
-/** A quiet number for page headers: icon and value, label underneath, explained in a tooltip. */
+/**
+ * How a number's explanation opens: on hover as usual, and also on keyboard focus and on a tap, so
+ * people without a mouse can read it too.
+ */
+const HINT_EVENTS = { hover: true, focus: true, touch: true } as const;
+
+/**
+ * A quiet number for page headers: icon and value, label underneath. With a hint, the label is
+ * underlined with dots, the usual sign that hovering it, focusing it or tapping it says more.
+ */
 export function Counter({
   icon: Icon,
   value,
@@ -92,18 +103,52 @@ export function Counter({
   hint?: string;
 }) {
   return (
-    <Tooltip label={hint ?? label} disabled={!hint}>
-      <Box className="repo-counter" ta="center" style={{ flex: 'none', whiteSpace: 'nowrap' }}>
+    <Tooltip label={hint ?? label} disabled={!hint} events={HINT_EVENTS}>
+      <Box
+        className="repo-counter"
+        data-hint={hint ? true : undefined}
+        tabIndex={hint ? 0 : undefined}
+        ta="center"
+        style={{ flex: 'none', whiteSpace: 'nowrap' }}
+      >
         <Group gap={6} wrap="nowrap" justify="center">
-          <Icon size={17} stroke={1.7} />
-          <Text fw={600} size="md" lh={1.1} c="var(--mantine-color-text)" className="tabular">
+          <Icon size={16} stroke={1.7} className="counter-icon" />
+          <Text fw={600} fz={18} lh={1.15} className="tabular counter-value">
             {value}
           </Text>
         </Group>
-        <Text size="xs" c="dimmed" mt={3}>
+        <Text size="xs" c="dimmed" mt={4} className="counter-label">
           {label}
         </Text>
+        {hint && <VisuallyHidden>{hint}</VisuallyHidden>}
       </Box>
+    </Tooltip>
+  );
+}
+
+/**
+ * A small info mark beside a title, explaining it in plain words. It opens on hover, focus and tap,
+ * and screen readers read the explanation as its name.
+ */
+export function InfoHint({
+  children,
+  size = 15,
+  className,
+}: {
+  children: string;
+  size?: number;
+  /** Extra classes, to place it (inline in a caption, say). */
+  className?: string;
+}) {
+  return (
+    <Tooltip label={children} events={HINT_EVENTS}>
+      <button
+        type="button"
+        className={className ? `info-hint ${className}` : 'info-hint'}
+        aria-label={children}
+      >
+        <IconInfoCircle size={size} stroke={1.7} />
+      </button>
     </Tooltip>
   );
 }
@@ -157,17 +202,25 @@ export function SectionHeader({
   title,
   caption,
   right,
+  hint,
 }: {
   title: string;
   caption?: ReactNode;
   right?: ReactNode;
+  /** What the block shows and why it matters, in plain words, behind an info mark beside the title. */
+  hint?: string;
 }) {
   return (
-    <Group justify="space-between" align="flex-start" mb="md" gap="sm">
-      <Box>
-        <Text fw={600}>{title}</Text>
+    <Group justify="space-between" align="flex-start" mb="md" gap="sm" className="section-header">
+      <Box miw={0}>
+        <Group gap={6} wrap="nowrap">
+          <Text component="h3" fw={600} fz="md" lh={1.4} m={0} className="section-title">
+            {title}
+          </Text>
+          {hint && <InfoHint size={14}>{hint}</InfoHint>}
+        </Group>
         {caption && (
-          <Text size="sm" c="dimmed" mt={2}>
+          <Text size="sm" c="dimmed" mt={2} className="section-caption">
             {caption}
           </Text>
         )}
@@ -183,11 +236,12 @@ export function SectionHeader({
 
 /**
  * The counters of a page header. Beside the title they sit on one line; under the description,
- * on narrow screens, they wrap onto more lines instead of running off the screen.
+ * on narrow screens, they wrap onto more lines instead of running off the screen. On a phone four
+ * or more line up two by two, as the home page's do, rather than leaving one alone on a line.
  */
 export function Counters({ children }: { children: ReactNode }) {
   return (
-    <Group gap="xl" wrap="wrap" style={{ rowGap: 'var(--mantine-spacing-md)' }}>
+    <Group gap="xl" wrap="wrap" className="counters">
       {children}
     </Group>
   );
@@ -215,12 +269,12 @@ export function PageHeader({
   statsFrom?: 'lg' | 'xl';
 }) {
   return (
-    <Box mb={36}>
+    <Box mb={36} className="page-header">
       {/* The title shares its row with the stats and actions; the description gets the full width below. */}
       <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
         <Group gap={10} wrap="nowrap" miw={0}>
           {icon && <span className="page-icon">{icon}</span>}
-          <Title order={2} fz={26}>
+          <Title order={2} fz={26} lh={1.2} className="page-title">
             {title}
           </Title>
         </Group>
@@ -235,7 +289,7 @@ export function PageHeader({
         </Group>
       </Group>
       {description && (
-        <Text c="dimmed" mt={6} maw={760} fz={14}>
+        <Text c="dimmed" mt={6} maw={760} fz={14} lh={1.55} className="page-description">
           {description}
         </Text>
       )}
@@ -305,19 +359,63 @@ export function ChartCard({
   );
 }
 
-export function PageSkeleton() {
+/** A few hairline rows in the shape of a list, for the skeleton. */
+function SkeletonRows({ rows }: { rows: number }) {
   return (
-    <Stack gap="md">
-      {/* Capped at the screen width, so the loading page never runs off a phone. */}
-      <Skeleton h={34} w={260} maw="100%" />
-      <Skeleton h={18} w={420} maw="100%" mb="md" />
-      <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }}>
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} h={110} radius="lg" />
-        ))}
+    <div className="skeleton-rows">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="skeleton-row">
+          <Skeleton h={12} w={`${[62, 48, 70, 54, 40, 58, 66][i % 7]}%`} />
+          <Skeleton h={12} w={48} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A section in the skeleton: its title and caption over a chart or a list. */
+function SkeletonSection({ chart = false }: { chart?: boolean }) {
+  return (
+    <Box>
+      <Skeleton h={16} w={170} maw="70%" />
+      <Skeleton h={12} w={260} maw="90%" mt={9} mb="lg" />
+      {chart ? <Skeleton h={220} radius="md" /> : <SkeletonRows rows={6} />}
+    </Box>
+  );
+}
+
+/**
+ * The page while it loads, in the shape of what comes: a header with its numbers, then sections
+ * straight on the page in two columns. Right under a page's real header, its own header hides (in
+ * styles.css), so the title isn't drawn twice; `header={false}` leaves it out anywhere.
+ */
+export function PageSkeleton({ header = true }: { header?: boolean }) {
+  return (
+    <Box aria-busy aria-label="Loading" className="page-skeleton">
+      {header && (
+        <Box mb={36} className="skeleton-header">
+          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+            {/* Capped at the screen width, so the loading page never runs off a phone. */}
+            <Skeleton h={30} w={240} maw="100%" />
+            <Group gap="xl" wrap="nowrap" visibleFrom="lg">
+              {[0, 1, 2, 3].map((i) => (
+                <Stack key={i} gap={6} align="center">
+                  <Skeleton h={18} w={44} />
+                  <Skeleton h={10} w={56} />
+                </Stack>
+              ))}
+            </Group>
+          </Group>
+          <Skeleton h={14} w={420} maw="100%" mt={12} />
+        </Box>
+      )}
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing={48} verticalSpacing={44}>
+        <SkeletonSection chart />
+        <SkeletonSection />
+        <SkeletonSection />
+        <SkeletonSection />
       </SimpleGrid>
-      <Skeleton h={340} radius="lg" />
-    </Stack>
+    </Box>
   );
 }
 
@@ -333,16 +431,16 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <Paper p={48}>
+    <Paper p={{ base: 32, sm: 48 }} className="empty-state">
       <Stack align="center" gap="xs" ta="center">
         <ThemeIcon variant="light" size={56} radius="xl" color="gray">
           {icon}
         </ThemeIcon>
-        <Text fw={600} mt="sm" size="lg">
+        <Text fw={600} mt="sm" size="lg" lh={1.35}>
           {title}
         </Text>
         {description && (
-          <Text c="dimmed" maw={460}>
+          <Text c="dimmed" maw={460} lh={1.55}>
             {description}
           </Text>
         )}
@@ -496,15 +594,15 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
     }
   };
   return (
-    <Paper p={48} role="alert">
+    <Paper p={{ base: 32, sm: 48 }} role="alert" className="empty-state">
       <Stack align="center" gap="xs" ta="center">
         <ThemeIcon variant="light" size={56} radius="xl" color="gray">
           <FailureIcon size={28} stroke={1.5} />
         </ThemeIcon>
-        <Text fw={600} mt="sm" size="lg">
+        <Text fw={600} mt="sm" size="lg" lh={1.35}>
           {title}
         </Text>
-        <Text c="dimmed" maw={480}>
+        <Text c="dimmed" maw={480} lh={1.55}>
           {description}
         </Text>
         {detail && (
@@ -570,6 +668,7 @@ export function FullPageLoader() {
 export function QueryView<T>({
   query,
   children,
+  skeleton,
 }: {
   query: {
     data?: T;
@@ -579,8 +678,10 @@ export function QueryView<T>({
     refetch: () => unknown;
   };
   children: (data: T) => ReactNode;
+  /** What shows while it loads, instead of the page's skeleton. */
+  skeleton?: ReactNode;
 }) {
-  if (query.isLoading) return <PageSkeleton />;
+  if (query.isLoading) return <>{skeleton ?? <PageSkeleton />}</>;
   // Another search's results, kept while this one loaded, aren't this one's: its error shows.
   if (!query.data || (query.error && query.isPlaceholderData))
     return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
@@ -598,7 +699,10 @@ export function NoData({ children = 'Nothing to show yet.' }: { children?: React
   );
 }
 
-/** A small headline number for the page header, with its context in a tooltip. */
+/**
+ * A small headline number for the page header, with its context in a tooltip that opens on hover,
+ * focus and tap; the dotted label says there is one.
+ */
 export function MiniStat({
   label,
   value,
@@ -611,17 +715,18 @@ export function MiniStat({
   icon: Icon;
 }) {
   return (
-    <Tooltip label={hint}>
-      <Box className="mini-stat" ta="center">
+    <Tooltip label={hint} events={HINT_EVENTS}>
+      <Box className="mini-stat" data-hint tabIndex={0} ta="center">
         <Group gap={6} wrap="nowrap" justify="center">
           <Icon size={17} stroke={1.7} className="mini-stat-icon" />
           <Text fz={20} fw={600} lh={1.1} className="tabular">
             {value}
           </Text>
         </Group>
-        <Text size="xs" c="dimmed" mt={3}>
+        <Text size="xs" c="dimmed" mt={4} className="counter-label">
           {label}
         </Text>
+        <VisuallyHidden>{hint}</VisuallyHidden>
       </Box>
     </Tooltip>
   );

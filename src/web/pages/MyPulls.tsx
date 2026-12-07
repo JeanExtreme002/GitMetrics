@@ -13,6 +13,7 @@ import {
   Text,
   TextInput,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { MarkGithubIcon } from '@primer/octicons-react';
@@ -45,15 +46,26 @@ import {
   type PullStatus,
 } from '../lib/pulls';
 import { myPullsPath, useAuth, useBaseline, useMyPulls, useOwners } from '../lib/queries';
+import '../styles/people.css';
 
 const FILTERS: { value: PullFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'authored', label: 'Authored' },
   { value: 'assigned', label: 'Assigned' },
   { value: 'involved', label: 'Involved' },
-  { value: 'review', label: 'Review requested' },
+  { value: 'review', label: 'Waiting for you' },
   { value: 'owned', label: 'In your repositories' },
 ];
+
+/** What each tab holds, said once over its list, so nobody has to guess what a tab means. */
+const NOTES: Record<PullFilter, string> = {
+  all: 'Yours, assigned to you, waiting for your review, or that you took part in',
+  authored: 'The ones you opened',
+  assigned: 'The ones assigned to you',
+  involved: 'The ones you opened, were assigned, mentioned in or commented on',
+  review: 'The ones waiting for your review, including requests to your teams',
+  owned: "Other people's, in repositories you own",
+};
 
 const EMPTY: Record<PullFilter, string> = {
   all: 'Nothing here.',
@@ -203,36 +215,55 @@ function StatusSelect({
   );
 }
 
-/** GitHub's totals of open pull requests, for the chosen account. */
-function Totals({ owner }: { owner: string }) {
+/** The header's totals, each a way into its open list. */
+const TOTALS: {
+  filter: Exclude<PullFilter, 'all' | 'owned'>;
+  icon: typeof IconEye;
+  label: string;
+  hint: string;
+}[] = [
+  { filter: 'authored', icon: IconGitPullRequest, label: 'Authored', hint: 'Open pull requests you opened' },
+  { filter: 'assigned', icon: IconUserCheck, label: 'Assigned', hint: 'Open pull requests assigned to you' },
+  {
+    filter: 'involved',
+    icon: IconUsers,
+    label: 'Involved',
+    hint: 'Open pull requests you opened, were assigned, mentioned in or commented on',
+  },
+  {
+    filter: 'review',
+    icon: IconEye,
+    label: 'Waiting for you',
+    hint: 'Open pull requests waiting for your review, including requests to your teams',
+  },
+];
+
+/** GitHub's totals of open pull requests, for the chosen account: a click opens that list. */
+function Totals({
+  owner,
+  active,
+  onPick,
+}: {
+  owner: string;
+  /** The list on screen, when it's one of these, open. */
+  active: PullFilter | null;
+  onPick: (filter: PullFilter) => void;
+}) {
   const { data } = useMyPulls('open', owner);
   if (!data) return null;
   return (
     <Counters>
-      <Counter
-        icon={IconGitPullRequest}
-        value={num(data.counts.authored)}
-        label="Authored"
-        hint="Open pull requests you opened"
-      />
-      <Counter
-        icon={IconUserCheck}
-        value={num(data.counts.assigned)}
-        label="Assigned"
-        hint="Open pull requests assigned to you"
-      />
-      <Counter
-        icon={IconUsers}
-        value={num(data.counts.involved)}
-        label="Involved"
-        hint="Open pull requests you opened, were assigned, mentioned in or commented on"
-      />
-      <Counter
-        icon={IconEye}
-        value={num(data.counts.review)}
-        label="Waiting for you"
-        hint="Open pull requests waiting for your review, including requests to your teams"
-      />
+      {TOTALS.map((t) => (
+        <UnstyledButton
+          key={t.filter}
+          className="people-counter"
+          aria-pressed={active === t.filter}
+          aria-label={`${t.label}: ${num(data.counts[t.filter])}. Show them`}
+          onClick={() => onPick(t.filter)}
+        >
+          <Counter icon={t.icon} value={num(data.counts[t.filter])} label={t.label} hint={t.hint} />
+        </UnstyledButton>
+      ))}
     </Counters>
   );
 }
@@ -290,7 +321,16 @@ export function MyPulls() {
         title="Pull requests"
         icon={<IconGitPullRequest size={26} stroke={1.6} />}
         description="Every pull request that involves you, and what each one needs."
-        stats={<Totals owner={owner} />}
+        stats={
+          <Totals
+            owner={owner}
+            active={state === 'open' ? filter : null}
+            onPick={(next) => {
+              setFilter(next);
+              setState('open');
+            }}
+          />
+        }
         statsFrom="xl"
         onRefresh={refresh}
         refreshing={refreshing}
@@ -339,7 +379,7 @@ export function MyPulls() {
           {state === 'open' && (
             <Switch
               size="xs"
-              label="Drafts"
+              label="Include drafts"
               checked={drafts}
               onChange={(e) => setDrafts(e.currentTarget.checked)}
             />
@@ -410,10 +450,17 @@ export function MyPulls() {
           }
           return (
             <>
-              <Text size="xs" c="dimmed" mb={8}>
-                Showing {num(pulls.length)} {pulls.length === 1 ? 'pull request' : 'pull requests'}
-                {matching}
-              </Text>
+              <div className="people-tab-note">
+                <Text size="xs" fw={600} className="tabular">
+                  {num(pulls.length)} {state === 'closed' ? 'closed ' : ''}
+                  {pulls.length === 1 ? 'pull request' : 'pull requests'}
+                  {matching}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {NOTES[filter]}
+                  {narrowed ? ', narrowed by the filters on the right' : ''}
+                </Text>
+              </div>
               <div className="rank-list">
                 {pulls.map((p) => (
                   <PullRow key={`${p.repo}#${p.number}`} pull={p} />

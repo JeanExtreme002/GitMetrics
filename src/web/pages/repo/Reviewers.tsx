@@ -26,6 +26,7 @@ import { usePull, useRepoParams, useSection } from '../../lib/queries';
 import { api } from '../../lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSuggestions } from '../../components/suggest';
+import { Explain } from '../../components/repo';
 
 /*
  * Who reviews this repository's pull requests, and how, to know whom to ask for a review: ranked by
@@ -152,7 +153,7 @@ function ReviewerStatsRow({ data }: { data: ReviewersResponse }) {
         icon={IconClockHour4}
         value={hours(middle)}
         label="Typical first review"
-        hint="The middle of the reviewers' median times to a first review"
+        hint="How long a pull request usually waits for its first review: the middle of the reviewers' median times"
       />
       <Counter
         icon={IconGitPullRequest}
@@ -217,7 +218,9 @@ function Ranking({
       <NoData>
         {data.reviewers.length
           ? `Nobody here has reviewed ${ENOUGH} pull requests yet, enough to rank by this.`
-          : 'No reviews yet.'}
+          : data.pulls
+            ? `None of the ${num(data.pulls)} pull requests read had a review from a person: they were merged without one, or reviewed only by bots.`
+            : 'No reviews yet.'}
       </NoData>
     );
   }
@@ -450,7 +453,7 @@ export function Reviewers() {
         <PageHeader
           title="Reviewers"
           icon={<IconUserCheck size={26} stroke={1.6} />}
-          description="Who reviews pull requests here, and how: to know whom to ask for a review."
+          description="Who reviews pull requests here, and how: to know whom to ask for a review. From an open pull request, Find reviewers suggests who fits it best."
           stats={query.data ? <ReviewerStatsRow data={query.data} /> : undefined}
           onRefresh={query.refresh}
           refreshing={query.refreshing}
@@ -463,7 +466,16 @@ export function Reviewers() {
             <Scope data={data} months={months} />
             <SectionHeader
               title={measure.label}
-              caption={`${measure.caption}${measure.value === 'most' ? '' : `. People with ${ENOUGH} reviews or more`}`}
+              caption={
+                <>
+                  {`${measure.caption}${measure.value === 'most' ? '' : `. People with ${ENOUGH} reviews or more`}`}
+                  <Explain>
+                    A review is a teammate reading a pull request before it&apos;s merged, to approve it, ask
+                    for changes or comment. Fast, regular reviewers keep work moving; thorough ones catch more
+                    problems.
+                  </Explain>
+                </>
+              }
               right={<SegmentedControl size="xs" value={months} onChange={setMonths} data={PERIODS} />}
             />
             {/* Every measure at a glance where there's room; a menu where five wouldn't fit. */}

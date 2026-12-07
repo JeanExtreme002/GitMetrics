@@ -24,10 +24,13 @@ import {
   IconBook2,
   IconCalendar,
   IconCheck,
+  IconChevronRight,
+  IconCircleDot,
   IconDatabase,
   IconEye,
   IconGitCommit,
   IconGitFork,
+  IconGitPullRequest,
   IconHistory,
   IconLink,
   IconLock,
@@ -41,6 +44,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { CommitsResponse, OverviewResponse, StarsResponse } from '../../../shared/types';
+import { REPO_SECTIONS } from '../../components/Layout';
 import { Counter, NoData, QueryView, RefreshButton } from '../../components/ui';
 import {
   cleanText,
@@ -226,7 +230,13 @@ function GrowthChart() {
         <Box>
           <Text fw={600}>{view === 'stars' ? 'Star growth' : 'Commit activity'}</Text>
           <Text size="sm" c="dimmed" mt={2}>
-            {view === 'stars' ? 'Total stars over time' : 'Commits per week over the last year'}
+            {view === 'stars'
+              ? stars.data && !stars.data.historyHidden && stars.data.total > 0
+                ? `Total stars over time, +${num(stars.data.stats.last30Days)} in the last 30 days`
+                : 'Total stars over time'
+              : commits.data && !commits.data.pending && commits.data.weekly.length
+                ? `Commits per week over the last year, ${num(commits.data.totals.lastYear)} in all`
+                : 'Commits per week over the last year'}
           </Text>
         </Box>
         <Group gap="xs">
@@ -291,7 +301,7 @@ function LatestCommits() {
             <Text size="sm" truncate>
               {c.message}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed" truncate className="commit-author">
               {c.author}
             </Text>
             <Text size="xs" c="dimmed" ta="right" style={{ whiteSpace: 'nowrap' }}>
@@ -358,6 +368,137 @@ function Health({ health }: { health: NonNullable<OverviewResponse['health']> })
           <Text size="sm">{f.name}</Text>
         </Group>
       ))}
+    </Box>
+  );
+}
+
+/** One fact worth checking first, leading to the page that tells more about it. */
+function GlanceRow({
+  icon: Icon,
+  label,
+  value,
+  to,
+  hint,
+}: {
+  icon: Icon;
+  label: string;
+  value: string;
+  to: string;
+  hint: string;
+}) {
+  const { owner, repo } = useRepoParams();
+  return (
+    <Tooltip label={hint} multiline w={260} openDelay={400}>
+      <Link to={`/r/${owner}/${repo}/${to}`} className="glance-row">
+        <Icon size={16} stroke={1.7} />
+        <Text size="sm" truncate>
+          {label}
+        </Text>
+        <Text size="sm" fw={600} className="tabular">
+          {value}
+        </Text>
+        <IconChevronRight size={14} stroke={1.8} className="glance-arrow" />
+      </Link>
+    </Tooltip>
+  );
+}
+
+/**
+ * The repository's health in a few lines: what's waiting (pull requests, issues) and what's moving
+ * (stars, commits). Only numbers already read for this page, so it costs GitHub nothing more.
+ */
+function AtAGlance({ totals }: { totals: OverviewResponse['totals'] }) {
+  const stars = useSection<StarsResponse>('stars');
+  const commits = useSection<CommitsResponse>('commits');
+  const recentStars = stars.data && !stars.data.historyHidden ? stars.data.stats.last30Days : null;
+  const weekly = commits.data && !commits.data.pending ? commits.data.weekly : [];
+  const recentCommits = weekly.length ? weekly.slice(-4).reduce((sum, w) => sum + w.commits, 0) : null;
+  return (
+    <Side title="At a glance">
+      {totals.openPullRequests !== null && (
+        <GlanceRow
+          icon={IconGitPullRequest}
+          label="Open pull requests"
+          value={num(totals.openPullRequests)}
+          to="pulls"
+          hint="Changes proposed and not yet merged or closed: work waiting for a review or a decision"
+        />
+      )}
+      {totals.openIssues !== null && (
+        <GlanceRow
+          icon={IconCircleDot}
+          label="Open issues"
+          value={num(totals.openIssues)}
+          to="issues"
+          hint="Bug reports and requests not yet resolved"
+        />
+      )}
+      {recentStars !== null && (
+        <GlanceRow
+          icon={IconStar}
+          label="New stars, last 30 days"
+          value={`+${num(recentStars)}`}
+          to="stars"
+          hint="People who bookmarked the repository lately: a sign of how much it's being discovered"
+        />
+      )}
+      {recentCommits !== null && (
+        <GlanceRow
+          icon={IconGitCommit}
+          label="Commits, last 4 weeks"
+          value={num(recentCommits)}
+          to="commits"
+          hint="Changes saved to the default branch lately: a sign of how active the work is"
+        />
+      )}
+    </Side>
+  );
+}
+
+/** What each page of a repository answers, in plain words, for whoever doesn't know where to look. */
+const QUESTIONS: Record<string, string> = {
+  stars: 'How fast people discover and bookmark it',
+  traffic: 'Who visits and clones it, and where they come from',
+  commits: 'When work happens, and how much changes',
+  pulls: 'How quickly proposed changes are reviewed and merged',
+  reviewers: 'Who reviews, and whom to ask for a review',
+  issues: "What people report, and how fast it's resolved",
+  contributors: 'Who writes the code, and who joined lately',
+  code: 'The files and folders that change the most',
+  actions: 'Whether automated checks pass, and how long they take',
+  releases: 'How often it ships, and how much gets downloaded',
+  deployments: 'Where it goes live, how often, and whether it worked',
+};
+
+/** Every page of the repository with the question it answers, as two columns of hairline rows. */
+function Explore() {
+  const { owner, repo } = useRepoParams();
+  const pages = REPO_SECTIONS.flatMap((g) => g.items).filter((item) => item.to);
+  return (
+    <Box mt={44}>
+      <Text fw={600} size="sm">
+        Explore this repository
+      </Text>
+      <Text size="sm" c="dimmed" mt={2} mb="sm">
+        Each page answers one question about it, with charts and lists to dig into.
+      </Text>
+      <div className="explore-grid">
+        {pages.map((item) => (
+          <Link key={item.to} to={`/r/${owner}/${repo}/${item.to}`} className="explore-row">
+            {item.icon}
+            <Box miw={0}>
+              <Text size="sm" fw={500}>
+                {item.label}
+              </Text>
+              {QUESTIONS[item.to] && (
+                <Text size="xs" c="dimmed" mt={1}>
+                  {QUESTIONS[item.to]}
+                </Text>
+              )}
+            </Box>
+          </Link>
+        ))}
+      </div>
     </Box>
   );
 }
@@ -459,6 +600,7 @@ export function Overview() {
               <Box visibleFrom="lg" className="side-section">
                 <Counters repo={repo} contributors={totals.contributors} spread />
               </Box>
+              <AtAGlance totals={totals} />
               <Side
                 title="Latest release"
                 right={latestRelease ? <DetailsLink to="releases" label="All" /> : undefined}
@@ -497,6 +639,7 @@ export function Overview() {
               )}
             </Grid.Col>
           </Grid>
+          <Explore />
         </>
       )}
     </QueryView>

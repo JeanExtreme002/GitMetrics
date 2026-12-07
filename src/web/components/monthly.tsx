@@ -1,7 +1,7 @@
 import { BarChart, type BarChartSeries } from '@mantine/charts';
 import { Box, SegmentedControl, Skeleton } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { monthLabel } from '../lib/format';
 import { useRepoParams, useRepos } from '../lib/queries';
@@ -24,7 +24,7 @@ export function MonthlyChart({
 }: {
   kind: 'pr' | 'issue';
   title: string;
-  caption: string;
+  caption: ReactNode;
   initial: Month[];
   series: BarChartSeries[];
 }) {

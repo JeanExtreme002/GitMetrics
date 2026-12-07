@@ -162,7 +162,9 @@ export function Login() {
           <Title order={1} fz={28} mt="sm">
             Welcome to GitMetrics
           </Title>
-          <Text c="dimmed">Everything about your repositories, in one calm place.</Text>
+          <Text c="dimmed" style={{ textWrap: 'balance' }}>
+            Stars, visitors, pull requests and more for your GitHub repositories, kept on your own computer.
+          </Text>
         </Stack>
 
         <Paper p="xl" shadow="sm" className="login-card">

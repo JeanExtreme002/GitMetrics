@@ -1,0 +1,170 @@
+/* Home's guide to where things are, and Settings' groups: only what these two pages use. */
+
+/* The guide, open: the common jobs in hairline rows, three across on a wide screen. */
+.home-guide {
+  margin-bottom: 44px;
+}
+
+.home-paths {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 32px;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.home-path {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 10px 16px 4px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  border-radius: 0;
+  transition: background 120ms ease;
+}
+
+.home-path:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.home-path:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.home-path-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+}
+
+.home-path:hover .home-path-icon {
+  background: var(--mantine-color-default-border);
+}
+
+.home-path-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* The arrow says "this goes somewhere" only when pointed at, so the rows stay quiet. */
+.home-path-arrow {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.home-path:hover .home-path-arrow,
+.home-path:focus-visible .home-path-arrow {
+  opacity: 1;
+  transform: none;
+}
+
+@media (max-width: 62em) {
+  .home-paths {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 36em) {
+  .home-paths {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-path {
+    padding: 14px 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-path-arrow {
+    transition: none;
+  }
+}
+
+/* The guide, folded: the same paths as one quiet row of links. */
+.home-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  align-items: center;
+  margin: -8px 0 32px;
+}
+
+.home-jump-label {
+  margin-right: 6px;
+}
+
+.home-jump-link {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.3;
+  text-decoration: none;
+  transition: background 120ms ease;
+}
+
+.home-jump-link svg {
+  color: var(--mantine-color-dimmed);
+}
+
+.home-jump-link:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.home-jump-more {
+  color: var(--mantine-color-dimmed);
+  margin-left: auto;
+}
+
+@media (max-width: 36em) {
+  /* The links' own padding lines their text up with the label above them. */
+  .home-jump {
+    margin-left: -9px;
+  }
+
+  .home-jump-label {
+    flex-basis: 100%;
+    margin-bottom: 2px;
+    padding-left: 9px;
+  }
+
+  .home-jump-more {
+    margin-left: 0;
+  }
+}
+
+/* Settings: each group sits straight on the page under its own title, as sections do elsewhere. */
+.settings-group + .settings-group {
+  margin-top: 48px;
+}
+
+.settings-group .settings-list {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+/* Under a group's line, the first setting needs its room back. */
+.settings-group .setting-row:first-child {
+  padding-top: 22px;
+}
+
+.settings-group .setting-row {
+  padding-block: 22px;
+}
+
+.settings-group .setting-row:last-child {
+  padding-bottom: 0;
+}

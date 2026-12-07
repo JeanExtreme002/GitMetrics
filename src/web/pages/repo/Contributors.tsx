@@ -11,6 +11,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { Contributor, ContributorsResponse } from '../../../shared/types';
+import { Explain } from '../../components/repo';
 import {
   Counter,
   Counters,
@@ -43,7 +44,12 @@ function ContributorStats({ data }: { data: ContributorsResponse }) {
     <Counters>
       <Counter
         icon={IconUsers}
-        value={num(data.total)}
+        // GitHub's own count can lag behind its statistics: never fewer than the people listed below.
+        value={num(
+          data.total == null && !data.contributors.length
+            ? null
+            : Math.max(data.total ?? 0, data.contributors.length),
+        )}
         label="Contributors"
         hint="Everyone with a commit, including people without a GitHub account"
       />
@@ -57,7 +63,7 @@ function ContributorStats({ data }: { data: ContributorsResponse }) {
         icon={IconLifebuoy}
         value={num(busFactor(data.contributors))}
         label="Bus factor"
-        hint="The fewest people who together wrote half of all commits"
+        hint="The fewest people who together wrote half of all commits. The lower it is, the more the project depends on a few people"
       />
       <Counter
         icon={IconCrown}
@@ -79,7 +85,7 @@ function History({ history }: { history: ContributorsResponse['history'] }) {
     <Box>
       <SectionHeader
         title="Contributors per month"
-        caption="People who committed in each month, and how many of them were new"
+        caption="People who committed in each month, and how many of them made their first commit then"
         right={
           <SegmentedControl
             size="xs"
@@ -147,7 +153,7 @@ function Share({ contributors }: { contributors: Contributor[] }) {
   ];
   const bus = busFactor(contributors);
   return (
-    <Group gap="xl" wrap="nowrap" align="center">
+    <Group gap="xl" wrap="nowrap" align="center" className="donut-split">
       <Box className="donut">
         <DonutChart
           data={slices.map((s) => ({
@@ -352,7 +358,7 @@ export function Contributors() {
       <PageHeader
         title="Contributors"
         icon={<IconUsers size={26} stroke={1.6} />}
-        description="The people behind the code and how the community grows."
+        description="The people behind the code: who writes most of it, who's active now and who joined lately."
         stats={query.data && !query.data.pending ? <ContributorStats data={query.data} /> : undefined}
         onRefresh={query.refresh}
         refreshing={query.refreshing}
@@ -389,7 +395,16 @@ export function Contributors() {
                 <Grid.Col span={{ base: 12, lg: 6 }}>
                   <SectionHeader
                     title="Who writes the code"
-                    caption="Share of all commits on the default branch"
+                    caption={
+                      <>
+                        Share of all commits on the default branch
+                        <Explain>
+                          The number in the middle is the bus factor: the fewest people who together wrote
+                          half of the commits. When it&apos;s 1 or 2, much of what the project knows rests
+                          with very few people.
+                        </Explain>
+                      </>
+                    }
                   />
                   <Share contributors={data.contributors} />
                   {hasHistory && (

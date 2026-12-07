@@ -281,7 +281,7 @@ export function MonitorBell() {
     >
       <Popover.Target>
         <Indicator label={unread > 9 ? '9+' : unread} size={16} disabled={!unread} color="red.7" offset={4}>
-          <Tooltip label="Notifications" disabled={open}>
+          <Tooltip label="Notifications from people you monitor" disabled={open}>
             <ActionIcon
               variant="subtle"
               color="gray"
