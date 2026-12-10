@@ -245,6 +245,89 @@ function setUpLean() {
 /** Where the horizon runs, in pixels below the top of the app's picture: its glow rises behind it. */
 const HORIZON_IN_THE_PICTURE = 36;
 
+/** How long each of Radar's tabs stays before the next one comes. */
+const RADAR_STEP = 4500;
+
+/**
+ * Radar's four tabs, one picture at a time: they go round on their own while the section is on the
+ * screen, hold while the pointer or the keyboard is on them, and stop once one is picked. Never on
+ * their own for those who prefer less motion.
+ */
+function setUpRadarTour() {
+  const tour = document.querySelector<HTMLElement>('[data-radar-tour]');
+  const section = tour?.closest<HTMLElement>('section');
+  if (!tour || !section) return;
+  const frames = [...tour.querySelectorAll<HTMLElement>('[data-radar-frame]')];
+  const tabs = [...section.querySelectorAll<HTMLButtonElement>('[data-radar-tab]')];
+  if (!frames.length || frames.length !== tabs.length) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  section.style.setProperty('--radar-step', `${RADAR_STEP}ms`);
+
+  let at = 0;
+  let timer = 0;
+  let visible = false;
+  let held = false;
+  let picked = false;
+
+  const show = (index: number) => {
+    at = index;
+    frames.forEach((frame, i) => {
+      frame.classList.toggle('is-active', i === index);
+      frame.toggleAttribute('aria-hidden', i !== index);
+    });
+    tabs.forEach((tab, i) => {
+      tab.setAttribute('aria-selected', String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+    });
+  };
+  const schedule = () => {
+    window.clearTimeout(timer);
+    const playing = !still && !picked && !held && visible && !document.hidden;
+    section.classList.toggle('radar-tour-playing', playing);
+    section.classList.toggle('radar-tour-still', !playing);
+    if (playing) {
+      timer = window.setTimeout(() => {
+        show((at + 1) % frames.length);
+        schedule();
+      }, RADAR_STEP);
+    }
+  };
+
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => {
+      picked = true;
+      show(i);
+      schedule();
+    });
+    tab.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) return;
+      const next = (i + step + tabs.length) % tabs.length;
+      picked = true;
+      show(next);
+      schedule();
+      tabs[next]?.focus();
+    });
+  });
+  for (const part of [tour, tabs[0]?.parentElement]) {
+    part?.addEventListener('pointerenter', () => {
+      held = true;
+      schedule();
+    });
+    part?.addEventListener('pointerleave', () => {
+      held = false;
+      schedule();
+    });
+  }
+  new IntersectionObserver(([entry]) => {
+    visible = Boolean(entry?.isIntersecting);
+    schedule();
+  }).observe(tour);
+  document.addEventListener('visibilitychange', schedule);
+  show(0);
+  schedule();
+}
+
 /** The planet at the end of the page, its days drawn over it. */
 function setUpPlanet() {
   const canvas = document.querySelector<HTMLCanvasElement>('[data-planet]');
@@ -255,6 +338,7 @@ function setUpPlanet() {
 setUpFloor();
 setUpLean();
 setUpPlanet();
+setUpRadarTour();
 setUpStarDepth();
 setUpReveal();
 setUpCopy();

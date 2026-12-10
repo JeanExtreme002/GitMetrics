@@ -1111,6 +1111,95 @@ section h2 {
   height: auto;
 }
 
+/* Radar's four tabs, one at a time, fading into each other in place. */
+.radar-frames {
+  display: grid;
+}
+
+.radar-frame {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transition: opacity 600ms ease;
+}
+
+.radar-frame.is-active {
+  opacity: 1;
+}
+
+/* The tabs' names under the picture: the one on screen bright, with a thin line filling under it
+   until the next one comes. */
+.radar-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  justify-content: center;
+  margin-top: 22px;
+}
+
+.radar-tab {
+  position: relative;
+  padding: 6px 0 10px;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color 200ms ease;
+}
+
+.radar-tab:hover,
+.radar-tab[aria-selected='true'] {
+  color: var(--text);
+}
+
+.radar-tab:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.radar-tab-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border);
+  overflow: hidden;
+  opacity: 0;
+}
+
+.radar-tab[aria-selected='true'] .radar-tab-progress {
+  opacity: 1;
+}
+
+.radar-tab-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--red);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* Going on its own: the line fills for as long as the tab stays. Stopped, it stays full. */
+.radar-tour-playing .radar-tab[aria-selected='true'] .radar-tab-progress::after {
+  animation: radar-progress var(--radar-step, 4500ms) linear forwards;
+}
+
+.radar-tour-still .radar-tab[aria-selected='true'] .radar-tab-progress::after {
+  transform: scaleX(1);
+}
+
+@keyframes radar-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
 .radar-points {
   grid-template-columns: repeat(4, 1fr);
 }
@@ -1124,6 +1213,14 @@ section h2 {
 @media (max-width: 640px) {
   .radar {
     padding-top: 80px;
+  }
+
+  .radar-tabs {
+    gap: 2px 18px;
+  }
+
+  .radar-tab {
+    font-size: 13px;
   }
 
   .radar-points {

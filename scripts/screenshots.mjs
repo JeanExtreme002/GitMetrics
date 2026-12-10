@@ -28,6 +28,8 @@ const OVERVIEW = '/r/microsoft/vscode';
 const PULL = '/r/microsoft/vscode/pull/345729';
 /** Radar on one public repository, so its numbers come from public pull requests only. */
 const RADAR = '/radar?user=roblourens&in=microsoft%2Fvscode&days=90';
+/** Radar's tabs, one picture each, as the landing page shows them in turn. */
+const RADAR_VIEWS = ['overview', 'when', 'where', 'pulls'];
 
 /** The pages in the grid, each with its caption and the range its chart shows. */
 const GRID = [
@@ -256,10 +258,15 @@ async function main() {
     const pullShot = await pull.screenshot();
     await pull.close();
 
-    // A busy person's few months are many searches: Radar gets longer to read them.
-    const radar = await open(browser, base, RADAR, { width: 1440, height: 1010 }, {}, 'dark', 300_000);
-    const radarShot = await radar.screenshot();
-    await radar.close();
+    // Each of Radar's four tabs, for the landing page to go through. A busy person's few months are
+    // many searches: the first gets longer to read them, the rest come from what it read.
+    const radarShots = [];
+    for (const view of RADAR_VIEWS) {
+      const url = view === 'overview' ? RADAR : `${RADAR}&view=${view}`;
+      const radar = await open(browser, base, url, { width: 1440, height: 1010 }, {}, 'dark', 300_000);
+      radarShots.push({ view, shot: await radar.screenshot() });
+      await radar.close();
+    }
 
     const tiles = [];
     for (const tile of GRID) {
@@ -297,19 +304,21 @@ async function main() {
       }),
       'pull-request.png',
     );
-    await render(
-      browser,
-      windowFrame({
-        image: dataUrl(radarShot),
-        width: 1442,
-        content: 1010,
-        bar: 40,
-        title: 'GitMetrics',
-        pad: '12px 12px 20px',
-        shadow: '0 4px 10px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.12)',
-      }),
-      'radar.png',
-    );
+    for (const { view, shot } of radarShots) {
+      await render(
+        browser,
+        windowFrame({
+          image: dataUrl(shot),
+          width: 1442,
+          content: 1010,
+          bar: 40,
+          title: 'GitMetrics',
+          pad: '12px 12px 20px',
+          shadow: '0 4px 10px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.12)',
+        }),
+        `radar-${view}.png`,
+      );
+    }
     // Both kept; the README and the landing page show the light one.
     for (const [scheme, file] of [
       ['dark', 'sign-in.png'],
