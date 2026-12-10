@@ -167,8 +167,10 @@ export interface PullSearch {
   tab: PullFilter;
 }
 
-export const myPullsPath = (state: 'open' | 'closed', owner = '', search?: PullSearch) => {
+/** `person`, when given, is someone else whose pull requests are asked for, not yours. */
+export const myPullsPath = (state: 'open' | 'closed', owner = '', search?: PullSearch, person = '') => {
   const params = new URLSearchParams({ state });
+  if (person) params.set('user', person);
   if (owner) params.set('owner', owner);
   if (search) {
     params.set('q', search.text);
@@ -177,10 +179,22 @@ export const myPullsPath = (state: 'open' | 'closed', owner = '', search?: PullS
   return `/pulls?${params.toString()}`;
 };
 
-export const useMyPulls = (state: 'open' | 'closed', owner = '', search?: PullSearch) =>
+export const myPullsKey = (state: 'open' | 'closed', owner = '', search?: PullSearch, person = '') =>
+  person
+    ? [
+        'person-pulls',
+        person.toLowerCase(),
+        state,
+        owner.toLowerCase(),
+        search?.tab ?? '',
+        search?.text.toLowerCase() ?? '',
+      ]
+    : ['my-pulls', state, owner.toLowerCase(), search?.tab ?? '', search?.text.toLowerCase() ?? ''];
+
+export const useMyPulls = (state: 'open' | 'closed', owner = '', search?: PullSearch, person = '') =>
   useQuery({
-    queryKey: ['my-pulls', state, owner.toLowerCase(), search?.tab ?? '', search?.text.toLowerCase() ?? ''],
-    queryFn: () => api<MyPullsResponse>(myPullsPath(state, owner, search)),
+    queryKey: myPullsKey(state, owner, search, person),
+    queryFn: () => api<MyPullsResponse>(myPullsPath(state, owner, search, person)),
     staleTime: 2 * 60_000,
     // While a search runs, keep the results on screen instead of flashing a skeleton.
     placeholderData: search ? keepPreviousData : undefined,

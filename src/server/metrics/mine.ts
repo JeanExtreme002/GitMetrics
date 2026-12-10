@@ -283,24 +283,30 @@ export const SEARCH_TEXT = /^[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*$/u;
  * (a user or an organization) and must already match {@link ACCOUNT}; `text` must already match
  * {@link SEARCH_TEXT}. `owned` (pull requests others opened in your own repositories) is null
  * when another account is chosen, since your repositories can't belong to it.
+ *
+ * `person`, when given, asks the same of someone else: their pull requests, the ones waiting for
+ * their review, and so on, as far as your access lets you see. It must already match {@link ACCOUNT}.
  */
 export function searchQueries(
   state: 'open' | 'closed',
   owner?: string,
   text?: string,
   login?: string,
+  person?: string,
 ): Record<Role, string | null> {
+  const who = person ?? '@me';
   const words = text ? ` ${text}` : '';
   const base = `is:pr is:${state} archived:false sort:updated-desc${owner ? ` user:${owner}` : ''}${words}`;
-  const yours = login && ACCOUNT.test(login) && (!owner || owner.toLowerCase() === login.toLowerCase());
+  const whose = person ?? login;
+  const yours = whose && ACCOUNT.test(whose) && (!owner || owner.toLowerCase() === whose.toLowerCase());
   return {
-    authored: `${base} author:@me`,
-    assigned: `${base} assignee:@me`,
-    involved: `${base} involves:@me`,
-    // Review requests go away once you review, so closed ones are the ones you reviewed.
-    review: state === 'open' ? `${base} review-requested:@me` : `${base} reviewed-by:@me`,
+    authored: `${base} author:${who}`,
+    assigned: `${base} assignee:${who}`,
+    involved: `${base} involves:${who}`,
+    // Review requests go away once they review, so closed ones are the ones they reviewed.
+    review: state === 'open' ? `${base} review-requested:${who}` : `${base} reviewed-by:${who}`,
     owned: yours
-      ? `is:pr is:${state} archived:false sort:updated-desc user:${login}${words} -author:@me`
+      ? `is:pr is:${state} archived:false sort:updated-desc user:${whose}${words} -author:${who}`
       : null,
   };
 }
@@ -324,10 +330,11 @@ export async function getMyPulls(
   state: 'open' | 'closed',
   owner?: string,
   search?: { text: string; tab: PullFilter },
+  person?: string,
 ): Promise<MyPullsResponse> {
   // One request per filter, side by side: a single request with all four takes their sum. A text
   // search only runs what the open tab needs, since GitHub limits how many searches run a minute.
-  const queries = searchQueries(state, owner, search?.text, login);
+  const queries = searchQueries(state, owner, search?.text, login, person);
   const filters: Role[] = search
     ? TAB_SEARCHES[search.tab]
     : ['authored', 'assigned', 'involved', 'review', 'owned'];
@@ -351,7 +358,8 @@ export async function getMyPulls(
     }
   });
   const pulls = [...byKey.values()]
-    .map(({ raw, roles }) => toMyPull(raw, login, [...roles]))
+    // Whose review was asked for, and so on: theirs, when it's someone else's list.
+    .map(({ raw, roles }) => toMyPull(raw, person ?? login, [...roles]))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   const count = (filter: Role) => results[filters.indexOf(filter)]?.search.issueCount ?? 0;
