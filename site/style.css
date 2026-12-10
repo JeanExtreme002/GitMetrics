@@ -1072,7 +1072,8 @@ section h2 {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding: 112px 0 24px;
+  /* Room under its points before the privacy section's line. */
+  padding: 112px 0 80px;
 }
 
 /* The scope: faint rings centered behind the picture, fading out toward the page, and a slow
