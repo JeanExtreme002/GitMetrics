@@ -351,4 +351,27 @@ describe("someone else's pull requests", () => {
   it('leaves their repositories out when another account is chosen', () => {
     expect(searchQueries('open', 'octo-org', undefined, 'me', 'octocat').owned).toBeNull();
   });
+
+  it('times the wait from when their review was asked for, not yours', async () => {
+    // Both were asked on it: you first, them later.
+    const asked = pull({
+      timelineItems: {
+        nodes: [
+          { createdAt: at(2), requestedReviewer: { __typename: 'User', login: 'me' } },
+          { createdAt: at(6), requestedReviewer: { __typename: 'User', login: 'octocat' } },
+        ],
+      },
+    });
+    const searched: string[] = [];
+    const gh = {
+      graphql: async (_query: string, { q }: { q: string }) => {
+        searched.push(q);
+        const nodes = q.includes('review-requested:octocat') ? [asked] : [];
+        return { search: { issueCount: nodes.length, nodes } };
+      },
+    } as unknown as GitHubClient;
+    const result = await getMyPulls(gh, 'me', 'open', undefined, undefined, 'octocat');
+    expect(result.pulls.map((p) => [p.roles, p.reviewRequestedAt])).toEqual([[['review'], at(6)]]);
+    expect(searched.join(' ')).not.toContain('@me');
+  });
 });

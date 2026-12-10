@@ -487,11 +487,20 @@
   margin-left: auto;
 }
 
+/* Its actions keep to the right, as the numbers over them do, and wrap toward it. */
+.account-actions {
+  justify-content: flex-end;
+}
+
 @container (max-width: 760px) {
   .account-head > .account-side {
     flex-basis: 100%;
     align-items: flex-start;
     margin: 4px 0 6px 84px;
+  }
+
+  .account-head .account-actions {
+    justify-content: flex-start;
   }
 }
 
