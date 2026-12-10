@@ -1204,18 +1204,18 @@ section h2 {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  /* The ones not on screen step back, so the eye stays with the picture's. */
-  opacity: 0.5;
-  transition: opacity 250ms ease;
+  transition: color 200ms ease;
 }
 
+/* The one on screen has its title in full white; the others keep readable greys, and their bars
+   say where they stand. */
 .radar-tab:hover,
 .radar-tab[aria-selected='true'] {
-  opacity: 1;
+  color: var(--text);
 }
 
 .radar-tab-title {
@@ -1311,11 +1311,6 @@ section h2 {
   .radar-tab:not([aria-selected='true']) .radar-tab-title,
   .radar-tab:not([aria-selected='true']) .radar-tab-text {
     visibility: hidden;
-  }
-
-  /* All four bars stay clear to see, so each reads as something to tap. */
-  .radar-tab {
-    opacity: 1;
   }
 }
 
