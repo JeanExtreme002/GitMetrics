@@ -25,6 +25,7 @@ import {
   IconCalendar,
   IconGitFork,
   IconLink,
+  IconGitPullRequest,
   IconRadar,
   IconRobot,
   IconMapPin,
@@ -477,6 +478,17 @@ export function Account() {
         <Stack gap="md" align="flex-end" className="account-side">
           <Stats account={account} totals={sums} />
           <Group gap="xs" wrap="nowrap">
+            {/* Their pull requests now, as on your own page: quick, one search a list. Yours is your page. */}
+            {user && (
+              <Button
+                component={Link}
+                to={own ? '/pulls' : `/a/${account.login}/pulls`}
+                variant="default"
+                leftSection={<IconGitPullRequest size={16} stroke={1.7} />}
+              >
+                Pull requests
+              </Button>
+            )}
             {/* A person's pull requests, opened and reviewed, where, when and with whom: Radar, on them. */}
             {user && (
               <Button

@@ -337,14 +337,17 @@ export function createApp(options: AppOptions = {}) {
     owner = '',
     refresh = false,
     search?: { text: string; tab: PullFilter },
+    person = '',
   ) => {
     const gh = github()!;
     const login = config.auth!.login;
     const searched = search ? `:${search.tab}:${search.text.toLowerCase()}` : '';
+    // Someone else's, or yours: your own name asked for is the same as yours.
+    const other = person && person.toLowerCase() !== login.toLowerCase() ? person : '';
     return memory.wrap(
-      `${login}:my-pulls:${state}:${owner.toLowerCase()}${searched}`,
+      `${login}:my-pulls:${other ? `user=${other.toLowerCase()}:` : ''}${state}:${owner.toLowerCase()}${searched}`,
       2 * MINUTE,
-      () => getMyPulls(gh, login, state, owner || undefined, search),
+      () => getMyPulls(gh, login, state, owner || undefined, search, other || undefined),
       refresh,
     );
   };
@@ -354,6 +357,9 @@ export function createApp(options: AppOptions = {}) {
     // Only an account name reaches the search, so nothing else can be slipped into it.
     const owner = c.req.query('owner') ?? '';
     if (owner && !ACCOUNT.test(owner)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
+    // Someone else's pull requests, as far as your access lets you see.
+    const person = c.req.query('user') ?? '';
+    if (person && !ACCOUNT.test(person)) return c.json({ error: 'Invalid user.', status: 400 }, 400);
     // A text search: plain words only, looked up on GitHub for the open tab.
     const text = (c.req.query('q') ?? '').trim();
     const tab = (c.req.query('tab') ?? 'all') as PullFilter;
@@ -361,7 +367,7 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: 'Invalid search.', status: 400 }, 400);
     }
     const search = text ? { text, tab } : undefined;
-    return c.json(await myPulls(state, owner, c.req.query('refresh') === '1', search));
+    return c.json(await myPulls(state, owner, c.req.query('refresh') === '1', search, person));
   });
 
   // A repository's usual review and merge times, to put its pull requests in context.

@@ -220,3 +220,20 @@ describe('folders that share a path', () => {
     expect(sharedFolder(['src/a'])).toBe('');
   });
 });
+
+describe("someone else's list", () => {
+  it('says their review, not yours', () => {
+    const [signal] = pullSignals(pull({ reviewRequestedAt: hoursAgo(6) }), undefined, NOW, 'theirs');
+    expect(signal?.label).toMatch(/^Their review/);
+    expect(signal?.hint).toMatch(/^Their review/);
+  });
+
+  it('links to their search on GitHub', () => {
+    expect(
+      decodeURIComponent(githubPullsUrl('open', 'review', '', '', 'me', 'octocat').split('?q=')[1]!),
+    ).toBe('is:pr is:open review-requested:octocat sort:updated-desc');
+    expect(
+      decodeURIComponent(githubPullsUrl('closed', 'owned', '', '', 'me', 'octocat').split('?q=')[1]!),
+    ).toBe('is:pr is:closed user:octocat -author:octocat sort:updated-desc');
+  });
+});

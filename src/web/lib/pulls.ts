@@ -62,7 +62,14 @@ export function hasStatus(p: MyPull, status: PullStatus): boolean {
  * What matters about a pull request at a glance, most pressing first, at most two: whether it
  * waits on you, how its wait compares with the repository's usual pace, and what blocks it.
  */
-export function pullSignals(p: MyPull, baseline?: RepoBaseline, now = Date.now()): Signal[] {
+export function pullSignals(
+  p: MyPull,
+  baseline?: RepoBaseline,
+  now = Date.now(),
+  /** Whose list it is: someone else's says "their review", not "your review". */
+  whose: 'yours' | 'theirs' = 'yours',
+): Signal[] {
+  const Your = whose === 'yours' ? 'Your' : 'Their';
   const since = (iso: string) => (now - new Date(iso).getTime()) / HOUR;
   const signals: Signal[] = [];
 
@@ -82,9 +89,9 @@ export function pullSignals(p: MyPull, baseline?: RepoBaseline, now = Date.now()
   if (p.reviewRequestedAt) {
     const waited = since(p.reviewRequestedAt);
     signals.push({
-      label: `Your review · ${span(waited)}`,
+      label: `${Your} review · ${span(waited)}`,
       color: slower(waited, baseline?.firstReviewHours) ? 'red' : 'yellow',
-      hint: `Your review was asked for ${span(waited)} ago.${usually('a first review', baseline?.firstReviewHours)}`,
+      hint: `${Your} review was asked for ${span(waited)} ago.${usually('a first review', baseline?.firstReviewHours)}`,
     });
   } else if ((p.roles.includes('authored') || p.roles.includes('owned')) && !p.firstReviewAt && !p.isDraft) {
     const waited = since(p.createdAt);
@@ -129,18 +136,21 @@ export function githubPullsUrl(
   owner = '',
   text = '',
   login = '',
+  /** Someone else whose list it is, rather than yours. */
+  person = '',
 ): string {
+  const me = person || '@me';
   // Your repositories are your account's, so that tab names it and leaves out any other account.
   if (filter === 'owned') {
-    const q = `is:pr is:${state} user:${login} -author:@me${text ? ` ${text}` : ''} sort:updated-desc`;
+    const q = `is:pr is:${state} user:${person || login} -author:${me}${text ? ` ${text}` : ''} sort:updated-desc`;
     return `https://github.com/pulls?q=${encodeURIComponent(q)}`;
   }
   const who: Record<Exclude<PullFilter, 'owned'>, string> = {
-    all: 'involves:@me',
-    authored: 'author:@me',
-    assigned: 'assignee:@me',
-    involved: 'involves:@me',
-    review: state === 'open' ? 'review-requested:@me' : 'reviewed-by:@me',
+    all: `involves:${me}`,
+    authored: `author:${me}`,
+    assigned: `assignee:${me}`,
+    involved: `involves:${me}`,
+    review: state === 'open' ? `review-requested:${me}` : `reviewed-by:${me}`,
   };
   const q = `is:pr is:${state} ${who[filter]}${owner ? ` user:${owner}` : ''}${text ? ` ${text}` : ''} sort:updated-desc`;
   return `https://github.com/pulls?q=${encodeURIComponent(q)}`;

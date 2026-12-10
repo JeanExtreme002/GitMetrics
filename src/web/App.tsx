@@ -8,7 +8,7 @@ import { useAuth } from './lib/queries';
 import { useStopped } from './lib/stopped';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
-import { MyPulls } from './pages/MyPulls';
+import { MyPulls, PersonPulls } from './pages/MyPulls';
 import { Account } from './pages/Account';
 import { Radar } from './pages/Radar';
 import { AccountRepositories, People, Quality, Security, Sponsors, Teams } from './pages/Organization';
@@ -63,6 +63,7 @@ const router = createBrowserRouter([
           { path: 'a/:login/quality', element: <Quality /> },
           { path: 'a/:login/security', element: <Security /> },
           { path: 'a/:login/sponsors', element: <Sponsors /> },
+          { path: 'a/:login/pulls', element: <PersonPulls /> },
           { path: 'pulls', element: <MyPulls /> },
           { path: 'radar', element: <Radar /> },
           { path: 'settings', element: <Settings /> },

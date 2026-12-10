@@ -329,3 +329,26 @@ describe('your pull requests', () => {
     expect(asked.some((q) => q.includes('-author:@me'))).toBe(false);
   });
 });
+
+describe("someone else's pull requests", () => {
+  it('asks the same of them as of you, with their name for @me', () => {
+    const q = searchQueries('open', undefined, undefined, 'me', 'octocat');
+    expect(q.authored).toContain('author:octocat');
+    expect(q.assigned).toContain('assignee:octocat');
+    expect(q.involved).toContain('involves:octocat');
+    expect(q.review).toContain('review-requested:octocat');
+    expect(q.owned).toContain('user:octocat');
+    expect(q.owned).toContain('-author:octocat');
+    expect(Object.values(q).join(' ')).not.toContain('@me');
+  });
+
+  it('closed, holds the ones they reviewed', () => {
+    expect(searchQueries('closed', undefined, undefined, 'me', 'octocat').review).toContain(
+      'reviewed-by:octocat',
+    );
+  });
+
+  it('leaves their repositories out when another account is chosen', () => {
+    expect(searchQueries('open', 'octo-org', undefined, 'me', 'octocat').owned).toBeNull();
+  });
+});
