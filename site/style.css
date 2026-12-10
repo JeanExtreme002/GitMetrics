@@ -1119,11 +1119,25 @@ section h2 {
 .radar-frame {
   grid-area: 1 / 1;
   opacity: 0;
-  transition: opacity 600ms ease;
 }
 
+/* The next one comes in over the last, which stays whole under it until covered: a slow, even
+   dissolve, with no dip to the page in between. */
 .radar-frame.is-active {
+  z-index: 2;
   opacity: 1;
+  transition: opacity 1200ms cubic-bezier(0.45, 0, 0.25, 1);
+}
+
+.radar-frame.is-leaving {
+  z-index: 1;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radar-frame.is-active {
+    transition: none;
+  }
 }
 
 /* Under the picture, one bar per tab, as wide as the picture: the ones shown are full, the one on

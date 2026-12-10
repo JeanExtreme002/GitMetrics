@@ -247,6 +247,8 @@ const HORIZON_IN_THE_PICTURE = 36;
 
 /** How long each of Radar's tabs stays before the next one comes. */
 const RADAR_STEP = 4500;
+/** How long one picture takes to come in over the last, as in style.css. */
+const FADE_MS = 1200;
 
 /**
  * Radar's four tabs, one picture at a time, going round on their own with a bar filling under each
@@ -268,12 +270,20 @@ function setUpRadarTour() {
   let timer = 0;
   let visible = false;
 
+  let leaving = 0;
   const show = (index: number) => {
+    const last = frames.find((frame) => frame.classList.contains('is-active'));
     at = index;
     frames.forEach((frame, i) => {
       frame.classList.toggle('is-active', i === index);
+      frame.classList.toggle('is-leaving', frame === last && i !== index);
       frame.toggleAttribute('aria-hidden', i !== index);
     });
+    // Once the new one covers it, the last one goes, out of sight.
+    window.clearTimeout(leaving);
+    leaving = window.setTimeout(() => {
+      for (const frame of frames) frame.classList.remove('is-leaving');
+    }, FADE_MS);
     tabs.forEach((tab, i) => {
       // Drawn again from empty, so its bar starts filling from the start.
       tab.setAttribute('aria-selected', 'false');
