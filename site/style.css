@@ -1131,29 +1131,41 @@ section h2 {
 .radar-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-top: 24px;
+  gap: 32px;
+  margin-top: 28px;
 }
 
 .radar-tab {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--faint);
+  color: var(--text);
   font: inherit;
-  font-size: 14px;
-  font-weight: 550;
   text-align: left;
   cursor: pointer;
-  transition: color 200ms ease;
+  /* The ones not on screen step back, so the eye stays with the picture's. */
+  opacity: 0.5;
+  transition: opacity 250ms ease;
 }
 
 .radar-tab:hover,
 .radar-tab[aria-selected='true'] {
-  color: var(--text);
+  opacity: 1;
+}
+
+.radar-tab-title {
+  margin-top: 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.radar-tab-text {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .radar-tab:focus-visible {
@@ -1201,32 +1213,15 @@ section h2 {
   }
 }
 
-.radar-points {
-  grid-template-columns: repeat(4, 1fr);
-}
-
-@media (max-width: 900px) {
-  .radar-points {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
 @media (max-width: 640px) {
   .radar {
     padding-top: 80px;
   }
 
+  /* On a phone, one under another: the bar, then its title and words. */
   .radar-tabs {
-    gap: 10px;
-  }
-
-  .radar-tab {
-    font-size: 12px;
-    line-height: 1.35;
-  }
-
-  .radar-points {
     grid-template-columns: 1fr;
+    gap: 18px;
   }
 }
 
