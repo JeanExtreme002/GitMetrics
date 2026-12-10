@@ -1218,10 +1218,19 @@ section h2 {
     padding-top: 80px;
   }
 
-  /* On a phone, one under another: the bar, then its title and words. */
+  /* On a phone, only the tab on screen: its bar, title and words, in one place that keeps the
+     tallest one's height, so nothing under it moves as they change. */
   .radar-tabs {
     grid-template-columns: 1fr;
-    gap: 18px;
+  }
+
+  .radar-tab {
+    grid-area: 1 / 1;
+  }
+
+  .radar-tab:not([aria-selected='true']) {
+    visibility: hidden;
+    opacity: 0;
   }
 }
 
