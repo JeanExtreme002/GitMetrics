@@ -1067,61 +1067,13 @@ section h2 {
   font-size: 14px;
 }
 
-/* Radar: the feature with the most to show, set on a radar's scope. */
+/* Radar: the feature with the most to show. */
 .radar {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   /* Room under its points before the privacy section's line. */
   padding: 112px 0 80px;
-}
-
-/* The scope: faint rings centered behind the picture, fading out toward the page, and a slow
-   sweep in the logo's red going round them. Decoration only, under everything. */
-.radar-scope {
-  position: absolute;
-  top: 120px;
-  left: 50%;
-  z-index: -1;
-  width: min(1500px, 170vw);
-  aspect-ratio: 1;
-  translate: -50% 0;
-  border-radius: 50%;
-  background:
-    radial-gradient(
-      circle,
-      transparent 0 calc(50% - 1px),
-      rgba(240, 246, 252, 0.07) 50%,
-      transparent calc(50% + 1px)
-    ),
-    repeating-radial-gradient(
-      circle,
-      transparent 0 calc(12.5% - 1px),
-      rgba(240, 246, 252, 0.05) calc(12.5% - 1px) 12.5%
-    );
-  mask-image: radial-gradient(circle, #000 30%, transparent 70%);
-  pointer-events: none;
-}
-
-.radar-sweep {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  /* Brightest on its leading edge, fading behind it, as a radar's trace does. */
-  background: conic-gradient(
-    from 0deg,
-    rgba(229, 56, 59, 0.09),
-    rgba(229, 56, 59, 0.03) 40deg,
-    transparent 80deg,
-    transparent
-  );
-  animation: radar-sweep 9s linear infinite;
-}
-
-@keyframes radar-sweep {
-  to {
-    rotate: 1turn;
-  }
 }
 
 .radar .radar-title {
@@ -1174,18 +1126,8 @@ section h2 {
     padding-top: 80px;
   }
 
-  .radar-scope {
-    top: 160px;
-  }
-
   .radar-points {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .radar-sweep {
-    animation: none;
   }
 }
 
