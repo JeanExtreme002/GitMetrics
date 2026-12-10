@@ -24,35 +24,36 @@ import { PageHeader, Toast } from '../components/ui';
 import { post } from '../lib/api';
 import { date, num, relative } from '../lib/format';
 import { useAuth, useRateLimit } from '../lib/queries';
-import { isTimeZone, systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
+import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
 const REPO_URL = 'https://github.com/JeanExtreme002/GitMetrics';
 
-/** The choice that follows the computer's own time zone, whatever it is. */
-const SYSTEM = 'system';
-
-/** The time zone to tell days and hours in: the computer's own, or any other, picked by name. */
+/**
+ * The time zone to tell days and hours in, picked by name: the computer's own until another is.
+ * Picking the computer's own again goes back to following it.
+ */
 function TimeZoneSetting() {
-  const { picked, setPicked } = useTimeZone();
+  const { setPicked, zone } = useTimeZone();
   const system = systemTimeZone();
-  const options = useMemo(
-    () => [
-      { value: SYSTEM, label: `Your computer's (${zoneLabel(system)})` },
-      ...timeZones().map((zone) => ({ value: zone, label: zoneLabel(zone) })),
-    ],
-    [system],
-  );
+  const options = useMemo(() => {
+    const zones = timeZones();
+    // The computer's own may go by another name than the list's (an older alias): there all the same.
+    return (zones.includes(system) ? zones : [system, ...zones]).map((z) => ({
+      value: z,
+      label: zoneLabel(z),
+    }));
+  }, [system]);
   return (
     <Select
       aria-label="Time zone"
       searchable
       allowDeselect={false}
       nothingFoundMessage="No time zone by that name"
-      value={picked && isTimeZone(picked) ? picked : SYSTEM}
-      onChange={(value) => setPicked(!value || value === SYSTEM ? '' : value)}
+      value={zone}
+      onChange={(value) => setPicked(!value || value === system ? '' : value)}
       data={options}
       maxDropdownHeight={280}
       // About as wide as a long zone's name, not the whole column; the full width on a phone.
