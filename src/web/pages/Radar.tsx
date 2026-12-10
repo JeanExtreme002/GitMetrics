@@ -57,6 +57,7 @@ import { EmptyState, ErrorState, PRIMARY_ACTION, PageHeader, ShowMore, useShowMo
 import { LOGIN, parseAccountQuery } from '../lib/accounts';
 import { ApiError, api } from '../lib/api';
 import { dayLabel, hourLabel, hours, num, percent, relative } from '../lib/format';
+import { dayAndHour, useTimeZone, zoneLabel } from '../lib/timezone';
 import {
   activityKey,
   activityPath,
@@ -621,13 +622,14 @@ function Stat({
   );
 }
 
-/** When things happened, by day of the week and hour, in the viewer's own time. */
+/** When things happened, by day of the week and hour, in the time zone set in Settings. */
 function useWhen(data: ActivityResponse) {
+  const { zone } = useTimeZone();
   return useMemo(() => {
     const counts = new Map<string, number>();
     const add = (iso: string) => {
-      const d = new Date(iso);
-      const key = `${d.getDay()}-${d.getHours()}`;
+      const { day, hour } = dayAndHour(iso, zone);
+      const key = `${day}-${hour}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     };
     for (const p of data.pulls.opened) add(p.createdAt);
@@ -650,8 +652,9 @@ function useWhen(data: ActivityResponse) {
       ),
     );
     const total = byDay.reduce((s, n) => s + n, 0);
-    return { cells, total, busiestDay, busiestHour };
-  }, [data]);
+    // The zone they're told in, named wherever hours are: it may not be the computer's.
+    return { cells, total, busiestDay, busiestHour, zone: zoneLabel(zone) };
+  }, [data, zone]);
 }
 
 /** A line of what stands out, with the number that says it. */
@@ -689,8 +692,8 @@ function insights(data: ActivityResponse, when: ReturnType<typeof useWhen>): Ins
       icon: IconCalendarTime,
       text: (
         <>
-          Busiest on {strong(FULL_DAYS[when.busiestDay])}, around {strong(hourLabel(when.busiestHour))} your
-          time.
+          Busiest on {strong(FULL_DAYS[when.busiestDay])}, around {strong(hourLabel(when.busiestHour))} (
+          {when.zone}).
         </>
       ),
     });
@@ -1225,7 +1228,6 @@ function Results({
   const when = useWhen(data);
   const [repo, setRepo] = useState<string | null>(null);
   const nothing = o.total === 0 && r.total === 0;
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ');
   const glance = insights(data, when);
   // The part on screen lives in the address, so going back returns to it. Another look, whose
   // address the fields write anew, starts from the overview.
@@ -1335,8 +1337,8 @@ function Results({
             {view === 'when' && (
               <Grid gap="md">
                 <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
-                  <SectionTitle title="Day and hour" caption={`In your time (${zone})`} />
-                  <PunchCard data={when.cells} unit={['thing done', 'things done']} zone="your time" />
+                  <SectionTitle title="Day and hour" caption={`Times in ${when.zone}`} />
+                  <PunchCard data={when.cells} unit={['thing done', 'things done']} zone={`(${when.zone})`} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col">
                   {o.total > 0 ? (

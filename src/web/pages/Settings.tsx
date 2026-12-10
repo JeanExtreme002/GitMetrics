@@ -9,6 +9,7 @@ import {
   Paper,
   Progress,
   SegmentedControl,
+  Select,
   Skeleton,
   Text,
   useMantineColorScheme,
@@ -17,17 +18,50 @@ import {
 import { IconCheck, IconLogout, IconSettings, IconTrash } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { PageHeader, Toast } from '../components/ui';
 import { post } from '../lib/api';
 import { date, num, relative } from '../lib/format';
 import { useAuth, useRateLimit } from '../lib/queries';
+import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
 const REPO_URL = 'https://github.com/JeanExtreme002/GitMetrics';
+
+/**
+ * The time zone to tell days and hours in, picked by name: the computer's own until another is.
+ * Picking the computer's own again goes back to following it.
+ */
+function TimeZoneSetting() {
+  const { setPicked, zone } = useTimeZone();
+  const system = systemTimeZone();
+  const options = useMemo(() => {
+    const zones = timeZones();
+    // The computer's own may go by another name than the list's (an older alias): there all the same.
+    return (zones.includes(system) ? zones : [system, ...zones]).map((z) => ({
+      value: z,
+      label: zoneLabel(z),
+    }));
+  }, [system]);
+  return (
+    <Select
+      aria-label="Time zone"
+      searchable
+      allowDeselect={false}
+      nothingFoundMessage="No time zone by that name"
+      value={zone}
+      onChange={(value) => setPicked(!value || value === system ? '' : value)}
+      data={options}
+      maxDropdownHeight={280}
+      // About as wide as a long zone's name, not the whole column; the full width on a phone.
+      w={{ base: '100%', sm: 300 }}
+      comboboxProps={{ withinPortal: true }}
+    />
+  );
+}
 
 /** One setting: what it is on the left, the control on the right, separated by hairlines. */
 function Row({
@@ -155,6 +189,13 @@ export function Settings() {
               { label: 'Dark', value: 'dark' },
             ]}
           />
+        </Row>
+
+        <Row
+          title="Time zone"
+          description="The one days and hours are told in, as on Radar. Your computer's own, or another."
+        >
+          <TimeZoneSetting />
         </Row>
 
         <Row
