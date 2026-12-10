@@ -1124,51 +1124,9 @@ section h2 {
   }
 }
 
-/* The name, as a small label over the headline, with a blip that breathes like the app's own. */
-.radar-eyebrow {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  color: var(--red-strong);
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.radar-blip {
-  position: relative;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--red);
-  box-shadow: 0 0 10px rgba(229, 56, 59, 0.7);
-}
-
-.radar-blip::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border: 1px solid rgba(229, 56, 59, 0.6);
-  border-radius: 50%;
-  animation: radar-blip 2.4s ease-out infinite;
-}
-
-@keyframes radar-blip {
-  from {
-    opacity: 1;
-    scale: 0.6;
-  }
-  to {
-    opacity: 0;
-    scale: 2.2;
-  }
-}
-
 .radar .radar-title {
   max-width: 760px;
-  margin: 16px auto 0;
+  margin: 0 auto;
   font-size: clamp(30px, 4.2vw, 46px);
   font-weight: 750;
   line-height: 1.1;
@@ -1226,8 +1184,7 @@ section h2 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .radar-sweep,
-  .radar-blip::after {
+  .radar-sweep {
     animation: none;
   }
 }
