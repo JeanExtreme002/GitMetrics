@@ -87,6 +87,8 @@ async function open(browser, base, url, viewport, storage = {}, scheme = 'dark',
   await page.addInitScript(
     ({ saved, scheme }) => {
       localStorage.setItem('mantine-color-scheme-value', scheme);
+      // The sidebar's accounts hidden, as its eye does: the organizations you belong to stay yours.
+      localStorage.setItem('gitmetrics:accounts-hidden', 'true');
       for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
     },
     { saved: storage, scheme },
