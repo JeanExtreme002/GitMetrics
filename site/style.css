@@ -1270,7 +1270,7 @@ section h2 {
 }
 
 .radar-tab[aria-selected='true'] .radar-tab-progress::after {
-  animation: radar-progress var(--radar-step, 4500ms) linear forwards;
+  animation: radar-progress var(--radar-step, 6500ms) linear forwards;
 }
 
 /* Kept on one tab (less motion asked for): its bar stays full. */

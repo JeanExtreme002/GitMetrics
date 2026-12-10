@@ -246,7 +246,7 @@ function setUpLean() {
 const HORIZON_IN_THE_PICTURE = 36;
 
 /** How long each of Radar's tabs stays before the next one comes. */
-const RADAR_STEP = 4500;
+const RADAR_STEP = 6500;
 /** How long one picture takes to come in over the last, as in style.css. */
 const FADE_MS = 1200;
 
