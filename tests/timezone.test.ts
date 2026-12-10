@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayAndHour, isTimeZone, zoneLabel } from '../src/web/lib/timezone';
+import { dayAndHour, isTimeZone, timeZones, zoneLabel } from '../src/web/lib/timezone';
 
 describe('a time zone', () => {
   it('tells the day and hour of a moment where it is', () => {
@@ -14,5 +14,7 @@ describe('a time zone', () => {
     expect(isTimeZone('America/Los_Angeles')).toBe(true);
     expect(isTimeZone('Mars/Olympus_Mons')).toBe(false);
     expect(zoneLabel('America/Los_Angeles')).toBe('America/Los Angeles');
+    // UTC too, which the browser's own list leaves out, and only once.
+    expect(timeZones().filter((zone) => zone === 'UTC')).toHaveLength(1);
   });
 });
