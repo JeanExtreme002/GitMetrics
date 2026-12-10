@@ -6,6 +6,7 @@ import {
   Avatar,
   Badge,
   Box,
+  Collapse,
   Button,
   CloseButton,
   Grid,
@@ -1488,6 +1489,7 @@ const FINDS: { icon: Icon; title: string; text: string }[] = [
 
 /** Before anyone is picked: how Radar works, what it shows, and the quickest way in. */
 function Welcome({ onStart }: { onStart?: () => void }) {
+  const [showFinds, setShowFinds] = useState(false);
   return (
     <Box className="people-welcome">
       <Text fw={600} size="lg">
@@ -1526,28 +1528,48 @@ function Welcome({ onStart }: { onStart?: () => void }) {
         ))}
       </SimpleGrid>
 
-      <Box mt={44}>
-        <SectionTitle
-          title="What you'll see"
-          caption="Every look holds all of this, each part only when there's something to show"
-        />
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing={40} verticalSpacing={0}>
-          {FINDS.map(({ icon: FindIcon, title, text }) => (
-            <Group key={title} gap={12} wrap="nowrap" align="flex-start" py={10} className="people-find">
-              <span className="radar-insight-icon">
-                <FindIcon size={16} stroke={1.8} />
-              </span>
-              <Box miw={0}>
-                <Text size="sm" fw={500}>
-                  {title}
-                </Text>
-                <Text size="sm" c="dimmed" lh={1.5}>
-                  {text}
-                </Text>
-              </Box>
-            </Group>
-          ))}
-        </SimpleGrid>
+      {/* Folded, as the section it is: the page fits the screen, and what a look holds is a click away. */}
+      <Box mt={40}>
+        <UnstyledButton
+          onClick={() => setShowFinds((open) => !open)}
+          aria-expanded={showFinds}
+          aria-controls="radar-finds"
+          className="people-finds-toggle"
+        >
+          <Group gap={8} wrap="nowrap" align="center">
+            <Text fw={600} size="lg">
+              What you'll see
+            </Text>
+            <IconChevronDown
+              size={18}
+              stroke={1.8}
+              className="people-finds-chevron"
+              data-open={showFinds || undefined}
+            />
+          </Group>
+          <Text size="xs" c="dimmed" mt={2}>
+            Once you pick someone, their page shows all of this
+          </Text>
+        </UnstyledButton>
+        <Collapse expanded={showFinds} id="radar-finds">
+          <SimpleGrid cols={{ base: 1, md: 2 }} spacing={40} verticalSpacing={0} mt="sm">
+            {FINDS.map(({ icon: FindIcon, title, text }) => (
+              <Group key={title} gap={12} wrap="nowrap" align="flex-start" py={10} className="people-find">
+                <span className="radar-insight-icon">
+                  <FindIcon size={16} stroke={1.8} />
+                </span>
+                <Box miw={0}>
+                  <Text size="sm" fw={500}>
+                    {title}
+                  </Text>
+                  <Text size="sm" c="dimmed" lh={1.5}>
+                    {text}
+                  </Text>
+                </Box>
+              </Group>
+            ))}
+          </SimpleGrid>
+        </Collapse>
       </Box>
 
       <Group gap={8} wrap="nowrap" c="dimmed" align="flex-start" mt={28}>
