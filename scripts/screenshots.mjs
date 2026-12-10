@@ -91,6 +91,8 @@ async function open(browser, base, url, viewport, storage = {}, scheme = 'dark',
       localStorage.setItem('mantine-color-scheme-value', scheme);
       // The sidebar's accounts hidden, as its eye does: the organizations you belong to stay yours.
       localStorage.setItem('gitmetrics:accounts-hidden', 'true');
+      // Days and hours told in Seattle's time, wherever the pictures are taken.
+      localStorage.setItem('gitmetrics:time-zone', JSON.stringify('America/Los_Angeles'));
       for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
     },
     { saved: storage, scheme },
