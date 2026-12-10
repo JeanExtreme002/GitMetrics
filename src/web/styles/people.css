@@ -203,6 +203,7 @@
 
 .people-finds-chevron[data-open] {
   transform: rotate(180deg);
+}
 
 /* The person's picture beside the title of their pull requests: a way back to their profile. */
 .person-pulls-avatar {
