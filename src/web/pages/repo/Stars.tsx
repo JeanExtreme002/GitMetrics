@@ -214,8 +214,6 @@ export function Stars() {
         icon={<IconStar size={26} stroke={1.6} />}
         description="How fast people are discovering this repository. A star is a bookmark on GitHub, and a common sign of interest."
         stats={query.data && query.data.total > 0 ? <StarStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

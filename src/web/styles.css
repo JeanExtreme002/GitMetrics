@@ -854,16 +854,6 @@ a.bar-link:hover {
   color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1));
 }
 
-.spin {
-  animation: spin 0.9s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .side-section {
   padding: 4px 0 22px;
   margin-bottom: 22px;

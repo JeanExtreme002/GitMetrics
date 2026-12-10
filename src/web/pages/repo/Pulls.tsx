@@ -262,8 +262,6 @@ export function Pulls() {
         icon={<IconGitPullRequest size={26} stroke={1.6} />}
         description="How proposed changes flow into the project and how quickly they land. Open one to see its whole story."
         stats={query.data && hasData ? <PullStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

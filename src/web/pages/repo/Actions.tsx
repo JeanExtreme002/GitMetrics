@@ -356,8 +356,6 @@ export function Actions() {
         description="Whether the automated jobs that build and test this repository pass, and how long they take, over the last 30 days."
         stats={query.data && hasData ? <ActionStats data={query.data} /> : undefined}
         statsFrom="xl"
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

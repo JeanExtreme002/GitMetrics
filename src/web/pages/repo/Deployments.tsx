@@ -330,8 +330,6 @@ export function Deployments() {
         icon={<IconRocket size={26} stroke={1.6} />}
         description="Where this project's code goes live, how often, and whether it worked."
         stats={query.data?.total ? <DeploymentStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

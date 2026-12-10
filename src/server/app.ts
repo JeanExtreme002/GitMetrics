@@ -113,7 +113,10 @@ export function createApp(options: AppOptions = {}) {
   const config = new ConfigStore(options.dataDir);
   const commitCache = new DiskCache(path.join(config.dir, 'cache'));
   const traffic = new TrafficStore(path.join(config.dir, 'traffic'));
-  const memory = new MemoryCache();
+  // GitHub refusing the token behind an old answer signs out, as it does in front of one.
+  const memory = new MemoryCache((error) => {
+    if (error instanceof GitHubError) refused(error);
+  });
   const collection = new CollectionStore(config.dir);
   const fetchImpl = options.fetchImpl ?? fetch;
   const ghToken = options.ghToken ?? readGhToken;
@@ -181,11 +184,19 @@ export function createApp(options: AppOptions = {}) {
     await next();
   });
 
+  /**
+   * Signed out when GitHub refuses the token, unless the refusal was for a token already replaced: a
+   * slow request made with the last one, answered after signing in again, mustn't sign out the new one.
+   */
+  function refused(error: GitHubError) {
+    if (error.status === 401 && (!error.from || error.from === client?.gh)) config.clearAuth();
+  }
+
   app.onError((error, c) => {
     if (error instanceof GitHubError) {
       // Signed out, unless the refusal was for a token already replaced: a slow request made with the
       // last one, answered after signing in again, mustn't sign out the new one.
-      if (error.status === 401 && (!error.from || error.from === client?.gh)) config.clearAuth();
+      refused(error);
       const status = error.status === 403 && /rate limit/i.test(error.message) ? 429 : error.status;
       return c.json({ error: error.message, status }, status as 400);
     }
@@ -211,8 +222,14 @@ export function createApp(options: AppOptions = {}) {
     const checked = config.auth!.token;
     let user: Awaited<ReturnType<typeof validateToken>>;
     try {
-      user = await memory.wrap(`viewer:${config.auth!.login}`, 5 * MINUTE, () =>
-        validateToken(checked, fetchImpl),
+      // Never an old answer: a token refused since must sign out now, not minutes later.
+      user = await memory.wrap(
+        `viewer:${config.auth!.login}`,
+        5 * MINUTE,
+        () => validateToken(checked, fetchImpl),
+        {
+          stale: false,
+        },
       );
     } catch (error) {
       if (!(error instanceof GitHubError && error.status === 401)) throw error;
@@ -315,12 +332,7 @@ export function createApp(options: AppOptions = {}) {
 
   app.get('/api/repos', async (c) => {
     const gh = github()!;
-    const repos = await memory.wrap(
-      `${config.auth!.login}:repos`,
-      10 * MINUTE,
-      () => listRepos(gh),
-      c.req.query('refresh') === '1',
-    );
+    const repos = await memory.wrap(`${config.auth!.login}:repos`, 10 * MINUTE, () => listRepos(gh));
     return c.json({ repos, favorites: config.favorites } satisfies ReposResponse);
   });
 
@@ -335,7 +347,6 @@ export function createApp(options: AppOptions = {}) {
   const myPulls = (
     state: 'open' | 'closed',
     owner = '',
-    refresh = false,
     search?: { text: string; tab: PullFilter },
     person = '',
   ) => {
@@ -348,7 +359,6 @@ export function createApp(options: AppOptions = {}) {
       `${login}:my-pulls:${other ? `user=${other.toLowerCase()}:` : ''}${state}:${owner.toLowerCase()}${searched}`,
       2 * MINUTE,
       () => getMyPulls(gh, login, state, owner || undefined, search, other || undefined),
-      refresh,
     );
   };
 
@@ -367,7 +377,7 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: 'Invalid search.', status: 400 }, 400);
     }
     const search = text ? { text, tab } : undefined;
-    return c.json(await myPulls(state, owner, c.req.query('refresh') === '1', search, person));
+    return c.json(await myPulls(state, owner, search, person));
   });
 
   // A repository's usual review and merge times, to put its pull requests in context.
@@ -392,7 +402,6 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:pull-churn:${owner}/${repo}#${number}`.toLowerCase(),
       10 * MINUTE,
       () => getPullChurn(gh, commitCache, owner, repo, Number(number)),
-      c.req.query('refresh') === '1',
     );
     return c.json({ churn });
   });
@@ -409,7 +418,6 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:pull-reviewers:${owner}/${repo}#${number}`.toLowerCase(),
       10 * MINUTE,
       () => getSuggestions(gh, owner, repo, Number(number)),
-      c.req.query('refresh') === '1',
     );
     if (!result) return c.json({ error: 'Pull request not found.', status: 404 }, 404);
     return c.json(result);
@@ -425,7 +433,6 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:pull:${owner}/${repo}#${number}`.toLowerCase(),
       2 * MINUTE,
       () => getPull(gh, owner, repo, Number(number)),
-      c.req.query('refresh') === '1',
     );
     if (!pull) return c.json({ error: 'Pull request not found.', status: 404 }, 404);
     return c.json(pull);
@@ -479,7 +486,6 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:account:${login.toLowerCase()}`,
       10 * MINUTE,
       () => getAccount(github()!, login),
-      c.req.query('refresh') === '1',
     );
     if (!account) {
       // An app has no account, but a page on GitHub: say so, rather than that nothing has the name.
@@ -501,7 +507,6 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:account-totals:${login.toLowerCase()}`,
       10 * MINUTE,
       () => getAccountTotals(github()!, login),
-      c.req.query('refresh') === '1',
     );
     return c.json({ totals });
   });
@@ -517,7 +522,6 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:member-teams:${login.toLowerCase()}:${member.toLowerCase()}`,
       10 * MINUTE,
       () => getMemberTeams(github()!, login, member),
-      c.req.query('refresh') === '1',
     );
     if (!result) return c.json({ error: 'No organization has this name.', status: 404 }, 404);
     return c.json(result);
@@ -530,18 +534,15 @@ export function createApp(options: AppOptions = {}) {
   };
   // One exact route each: a pattern like {people|teams|sponsors} isn't anchored, and would answer
   // for any page with one of those words in it.
-  const orgPage = (page: string, login: string, refresh = false) =>
-    memory.wrap(
-      `${config.auth!.login}:account-${page}:${login.toLowerCase()}`,
-      10 * MINUTE,
-      () => ORG_PAGES[page]!(github()!, login),
-      refresh,
+  const orgPage = (page: string, login: string) =>
+    memory.wrap(`${config.auth!.login}:account-${page}:${login.toLowerCase()}`, 10 * MINUTE, () =>
+      ORG_PAGES[page]!(github()!, login),
     );
   for (const page of Object.keys(ORG_PAGES)) {
     app.get(`/api/accounts/:login/${page}`, async (c) => {
       const login = c.req.param('login');
       if (!ACCOUNT.test(login)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
-      const result = await orgPage(page, login, c.req.query('refresh') === '1');
+      const result = await orgPage(page, login);
       if (result === null) return c.json({ error: 'No organization has this name.', status: 404 }, 404);
       return c.json(result);
     });
@@ -580,36 +581,28 @@ export function createApp(options: AppOptions = {}) {
   });
 
   // An organization's quality and security pages measure the same repositories: read once for both.
-  const orgRepos = (login: string, refresh: boolean) =>
-    memory.wrap(
-      `${config.auth!.login}:org-repos:${login.toLowerCase()}`,
-      10 * MINUTE,
-      () => readOrgRepos(github()!, login),
-      refresh,
+  const orgRepos = (login: string) =>
+    memory.wrap(`${config.auth!.login}:org-repos:${login.toLowerCase()}`, 10 * MINUTE, () =>
+      readOrgRepos(github()!, login),
     );
-  const orgSecurity = (login: string, refresh: boolean) =>
-    memory.wrap(
-      `${config.auth!.login}:org-security:${login.toLowerCase()}`,
-      10 * MINUTE,
-      async () => {
-        const repos = await orgRepos(login, refresh);
-        return repos ? getSecurity(github()!, repos) : null;
-      },
-      refresh,
-    );
+  const orgSecurity = (login: string) =>
+    memory.wrap(`${config.auth!.login}:org-security:${login.toLowerCase()}`, 10 * MINUTE, async () => {
+      const repos = await orgRepos(login);
+      return repos ? getSecurity(github()!, repos) : null;
+    });
 
   // Null for an account with too many repositories to read: an answer, not a miss.
   app.get('/api/accounts/:login/quality', async (c) => {
     const login = c.req.param('login');
     if (!ACCOUNT.test(login)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
-    const repos = await orgRepos(login, c.req.query('refresh') === '1');
+    const repos = await orgRepos(login);
     return c.json({ quality: repos ? buildQuality(repos) : null });
   });
 
   app.get('/api/accounts/:login/security', async (c) => {
     const login = c.req.param('login');
     if (!ACCOUNT.test(login)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
-    return c.json({ security: await orgSecurity(login, c.req.query('refresh') === '1') });
+    return c.json({ security: await orgSecurity(login) });
   });
 
   // Open Dependabot alerts in detail, read after the security page's counts as they take longer:
@@ -617,15 +610,17 @@ export function createApp(options: AppOptions = {}) {
   app.get('/api/accounts/:login/alerts', async (c) => {
     const login = c.req.param('login');
     if (!ACCOUNT.test(login)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
-    const refresh = c.req.query('refresh') === '1';
-    const security = await orgSecurity(login, false);
-    const repositories = security?.alerts?.repositories ?? [];
     return c.json(
       await memory.wrap(
         `${config.auth!.login}:account-alerts:${login.toLowerCase()}`,
         10 * MINUTE,
-        () => getAlertDetails(github()!, repositories),
-        refresh,
+        // The counts read with it, so the alerts are checked against new ones, not old ones.
+        async () => {
+          const security = await orgSecurity(login);
+          return getAlertDetails(github()!, security?.alerts?.repositories ?? []);
+        },
+        // Alerts that changed while read are shown as such, but not kept, nor put in place of a full read.
+        { worth: (details) => details.details !== null },
       ),
     );
   });
@@ -640,7 +635,6 @@ export function createApp(options: AppOptions = {}) {
         `${config.auth!.login}:account-repos:${organization ? 'org' : 'user'}:${login.toLowerCase()}`,
         10 * MINUTE,
         () => getAccountRepos(github()!, login, organization),
-        c.req.query('refresh') === '1',
       ),
     );
   });
@@ -689,7 +683,6 @@ export function createApp(options: AppOptions = {}) {
           `${config.auth!.login}:activity-${kind}:${login.toLowerCase()}:${where}:${range.from}..${range.to}`,
           10 * MINUTE,
           () => load(github()!, login, scope, range),
-          c.req.query('refresh') === '1',
         );
         if (result === null) return c.json({ error: 'No user has this name.', status: 404 }, 404);
         return c.json(result);
@@ -733,22 +726,19 @@ export function createApp(options: AppOptions = {}) {
     const gh = github()!;
     const login = config.auth!.login;
     const mode = c.req.param('mode');
-    const refresh = c.req.query('refresh') === '1';
     if (mode === 'activity') {
       return c.json(
-        await memory.wrap(`${login}:ranking:activity`, 30 * MINUTE, () => getActivityRanking(gh), refresh),
+        await memory.wrap(`${login}:ranking:activity`, 30 * MINUTE, () => getActivityRanking(gh)),
       );
     }
     if (mode === 'traffic') {
-      const repos = await ownRepos(gh);
-      const owned = repos.filter((r) => r.owner.toLowerCase() === login.toLowerCase() && !r.fork);
       return c.json(
-        await memory.wrap(
-          `${login}:ranking:traffic`,
-          30 * MINUTE,
-          () => getTrafficRanking(gh, traffic, owned),
-          refresh,
-        ),
+        // Your repositories read with it, so it's never built on an old list.
+        await memory.wrap(`${login}:ranking:traffic`, 30 * MINUTE, async () => {
+          const repos = await ownRepos(gh);
+          const owned = repos.filter((r) => r.owner.toLowerCase() === login.toLowerCase() && !r.fork);
+          return getTrafficRanking(gh, traffic, owned);
+        }),
       );
     }
     return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
@@ -775,13 +765,18 @@ export function createApp(options: AppOptions = {}) {
     (await memory.wrap(`${owner}/${repo}:meta`, 10 * MINUTE, () => getRepo(gh, owner, repo)))
       .stargazers_count;
 
-  const sections: Record<string, { ttl: number; load: Section }> = {
-    overview: { ttl: 10 * MINUTE, load: (gh, o, r) => getOverview(gh, o, r) },
-    stars: { ttl: 60 * MINUTE, load: async (gh, o, r) => getStars(gh, o, r, await repoTotal(gh, o, r)) },
+  // How long each answer counts as new. Past that it's still shown at once while a newer one is read
+  // behind it, so these only say how far behind a page may be: short for what moves fast (pull
+  // requests, issues, runs), longer for what moves slowly or costs many requests (stars, contributors).
+  // `worth` says whether an answer is whole enough to keep: one that isn't is shown, then read again
+  // the next time it's asked for.
+  const sections: Record<string, { ttl: number; load: Section; worth?: (answer: unknown) => boolean }> = {
+    overview: { ttl: 5 * MINUTE, load: (gh, o, r) => getOverview(gh, o, r) },
+    stars: { ttl: 30 * MINUTE, load: async (gh, o, r) => getStars(gh, o, r, await repoTotal(gh, o, r)) },
     traffic: { ttl: 30 * MINUTE, load: (gh, o, r) => getTraffic(gh, traffic, o, r) },
-    commits: { ttl: 30 * MINUTE, load: (gh, o, r) => getCommits(gh, o, r) },
-    pulls: { ttl: 15 * MINUTE, load: (gh, o, r) => getPulls(gh, o, r) },
-    issues: { ttl: 15 * MINUTE, load: (gh, o, r) => getIssues(gh, o, r) },
+    commits: { ttl: 15 * MINUTE, load: (gh, o, r) => getCommits(gh, o, r) },
+    pulls: { ttl: 5 * MINUTE, load: (gh, o, r) => getPulls(gh, o, r) },
+    issues: { ttl: 5 * MINUTE, load: (gh, o, r) => getIssues(gh, o, r) },
     contributors: { ttl: 60 * MINUTE, load: (gh, o, r) => getContributors(gh, o, r) },
     files: {
       ttl: 60 * MINUTE,
@@ -790,14 +785,16 @@ export function createApp(options: AppOptions = {}) {
         return getFiles(gh, commitCache, o, r, limit);
       },
     },
-    actions: { ttl: 10 * MINUTE, load: (gh, o, r) => getActions(gh, o, r) },
-    releases: { ttl: 30 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
-    deployments: { ttl: 15 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
+    actions: { ttl: 5 * MINUTE, load: (gh, o, r) => getActions(gh, o, r) },
+    releases: { ttl: 15 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
+    deployments: { ttl: 10 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
     // About 650 pull requests with their reviews: read once an hour, or on Refresh. The period is
     // checked before this, so only the three valid ones are ever read and kept.
     reviewers: {
       ttl: 60 * MINUTE,
       load: (gh, o, r, c) => getReviewers(gh, o, r, Number(c.req.query('months') ?? 6) as ReviewerPeriod),
+      // Stretches GitHub didn't answer for in time: read again the next time, not kept for an hour.
+      worth: (answer) => !(answer as { missed?: number }).missed,
     },
   };
 
@@ -822,7 +819,6 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:${owner}/${repo}:monthly:${kind}:${range}`,
       30 * MINUTE,
       () => getMonthlyCounts(gh, `${owner}/${repo}`, kind, months),
-      c.req.query('refresh') === '1',
     );
     return c.json({ months: counts });
   });
@@ -843,15 +839,13 @@ export function createApp(options: AppOptions = {}) {
 
     const gh = github()!;
     const key = `${config.auth!.login}:${owner}/${repo}:${section}:${c.req.query('commits') ?? ''}:${section === 'reviewers' ? (months ?? '6') : ''}`;
-    const result = await memory.wrap(
-      key,
-      entry.ttl,
-      () => entry.load(gh, owner, repo, c),
-      c.req.query('refresh') === '1',
-    );
-    // GitHub is still computing statistics: don't keep the empty or partial answer around.
-    const state = result as { pending?: boolean; historyPending?: boolean };
-    if (state.pending || state.historyPending) memory.delete(key);
+    // GitHub still working out its statistics: shown, but not kept, nor put in place of a full one.
+    const result = await memory.wrap(key, entry.ttl, () => entry.load(gh, owner, repo, c), {
+      worth: (answer) => {
+        const state = answer as { pending?: boolean; historyPending?: boolean };
+        return !state.pending && !state.historyPending && (entry.worth?.(answer) ?? true);
+      },
+    });
     return c.json(result);
   });
 

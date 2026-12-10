@@ -45,7 +45,6 @@ import {
   IconWorld,
   type Icon,
 } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import '../styles/people.css';
 import { Link, useSearchParams } from 'react-router';
@@ -56,12 +55,10 @@ import { PunchCard } from '../components/punch';
 import { ReportModal } from '../components/report';
 import { EmptyState, ErrorState, PRIMARY_ACTION, PageHeader, ShowMore, useShowMore } from '../components/ui';
 import { LOGIN, parseAccountQuery } from '../lib/accounts';
-import { ApiError, api } from '../lib/api';
+import { ApiError } from '../lib/api';
 import { dayLabel, hourLabel, hours, num, percent, relative } from '../lib/format';
 import { dayAndHour, useTimeZone, zoneLabel } from '../lib/timezone';
 import {
-  activityKey,
-  activityPath,
   useAccountSearch,
   useActivity,
   useActivityCommented,
@@ -1623,8 +1620,6 @@ export function Radar() {
   const spanDays = custom ? daysBetween(from, to) : days;
   const viewer = useAuth().data?.viewer?.login;
   const query = useActivity(user, where, range);
-  const client = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [recent, setRecent] = useLocalStorage<Recent[]>({
     key: 'gitmetrics:radar-recent',
@@ -1658,17 +1653,6 @@ export function Radar() {
     };
     setParams(Object.fromEntries(Object.entries(value).filter(([, v]) => v !== '')));
   };
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      client.setQueryData(
-        activityKey(user, where, range),
-        await api(`${activityPath(user, where, range)}&refresh=1`),
-      );
-    } finally {
-      setRefreshing(false);
-    }
-  };
 
   return (
     <>
@@ -1676,8 +1660,6 @@ export function Radar() {
         title="Radar"
         icon={<IconRadar size={26} stroke={1.6} />}
         description="What anyone on GitHub opens and reviews: where, when and with whom. Only what your access lets you see."
-        onRefresh={user && query.data ? refresh : undefined}
-        refreshing={refreshing}
       />
       {query.data && (
         <ReportModal

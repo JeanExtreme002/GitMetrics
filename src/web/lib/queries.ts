@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useParams } from 'react-router';
 import type {
   ActivityCommentedResponse,
@@ -98,9 +98,6 @@ export const sectionQuery = <T>(
  */
 export function useSection<T>(section: Section, params: Record<string, string> = {}) {
   const { owner, repo } = useRepoParams();
-  const client = useQueryClient();
-  const queryKey = ['section', owner, repo, section, params];
-  const [refreshing, setRefreshing] = useState(false);
 
   const query = useQuery({
     ...sectionQuery<T>(owner, repo, section, params),
@@ -112,19 +109,7 @@ export function useSection<T>(section: Section, params: Record<string, string> =
     },
   });
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const fresh = await api<T>(sectionUrl(owner, repo, section, { ...params, refresh: '1' }));
-      client.setQueryData(queryKey, fresh);
-      void client.invalidateQueries({ queryKey: ['rate-limit'] });
-    } finally {
-      setRefreshing(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [owner, repo, section, JSON.stringify(params)]);
-
-  return { ...query, refresh, refreshing };
+  return query;
 }
 
 /** Whether a repository is pinned, however its name was typed when it was: names are the same in any case. */

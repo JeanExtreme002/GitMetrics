@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app';
 import { GitHubClient, GitHubError, optional, parseLastPage } from '../src/server/github';
-import { ConfigStore, MemoryCache } from '../src/server/store';
+import { ConfigStore, MemoryCache, STALE_FOR } from '../src/server/store';
 
 type Handler = (url: URL, init?: RequestInit) => Response | undefined;
 
@@ -133,25 +133,150 @@ describe('MemoryCache', () => {
     expect(calls).toBe(2);
   });
 
-  it('reuses values until forced', async () => {
+  it('reuses an answer while it is new enough', async () => {
     const cache = new MemoryCache();
     let n = 0;
     const load = async () => ++n;
     expect(await cache.wrap('k', 1000, load)).toBe(1);
     expect(await cache.wrap('k', 1000, load)).toBe(1);
-    expect(await cache.wrap('k', 1000, load, true)).toBe(2);
+    expect(n).toBe(1);
   });
 
-  it("an older load failing after a refresh doesn't drop the refreshed value", async () => {
+  describe('past its time', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('shows the old answer at once and reads a newer one behind it, for the next time', async () => {
+      const cache = new MemoryCache();
+      let n = 0;
+      // GitHub takes a moment to answer.
+      const load = () => new Promise<number>((resolve) => setTimeout(() => resolve(++n), 100));
+      const first = cache.wrap('k', 1000, load);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await first).toBe(1);
+      vi.advanceTimersByTime(1500);
+      // Old, but shown at once: the newer one is read behind it.
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      // Asked again while it's read: still the old one, and read only once.
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(n).toBe(2);
+      expect(await cache.wrap('k', 1000, load)).toBe(2);
+      expect(n).toBe(2);
+    });
+
+    it('keeps the old answer when the newer one fails, and tries again the next time', async () => {
+      const cache = new MemoryCache();
+      let fail = false;
+      let n = 0;
+      const load = async () => {
+        n++;
+        if (fail) throw new Error('GitHub is down');
+        return n;
+      };
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      vi.advanceTimersByTime(1500);
+      fail = true;
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      await vi.runAllTimersAsync();
+      fail = false;
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      await vi.runAllTimersAsync();
+      expect(await cache.wrap('k', 1000, load)).toBe(3);
+    });
+
+    it("waits for a new one when old answers aren't wanted", async () => {
+      const cache = new MemoryCache();
+      let n = 0;
+      const load = async () => ++n;
+      expect(await cache.wrap('k', 1000, load, { stale: false })).toBe(1);
+      vi.advanceTimersByTime(1500);
+      expect(await cache.wrap('k', 1000, load, { stale: false })).toBe(2);
+    });
+
+    it('tells of a newer answer that failed behind the old one', async () => {
+      const failed: unknown[] = [];
+      const cache = new MemoryCache((error) => failed.push(error));
+      let n = 0;
+      const load = async () => {
+        if (n++) throw new Error('Bad credentials');
+        return n;
+      };
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      vi.advanceTimersByTime(1500);
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      await vi.runAllTimersAsync();
+      expect(failed).toHaveLength(1);
+    });
+
+    it("never builds an answer on an old one: what it's made of is read anew", async () => {
+      const cache = new MemoryCache();
+      let stars = 0;
+      const inner = () => cache.wrap('meta', 2000, async () => stars);
+      const outer = () => cache.wrap('page', 5000, async () => `stars: ${await inner()}`);
+      expect(await outer()).toBe('stars: 0');
+      stars = 1;
+      // Both past their time, the meta still young enough to be shown on its own.
+      vi.advanceTimersByTime(5500);
+      expect(await outer()).toBe('stars: 0');
+      await vi.runAllTimersAsync();
+      // The page was read again on a new meta, not on the old one.
+      expect(await outer()).toBe('stars: 1');
+    });
+
+    it('waits on the newer one already on its way when the old one is too old to show', async () => {
+      const cache = new MemoryCache();
+      let n = 0;
+      const load = () => new Promise<number>((resolve) => setTimeout(() => resolve(++n), 100));
+      const first = cache.wrap('k', 1000, load);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await first).toBe(1);
+      vi.advanceTimersByTime(1500);
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      // A newer one is on its way: past the time an old one may be shown, or with none wanted, that one.
+      vi.advanceTimersByTime(1000 * STALE_FOR);
+      const late = cache.wrap('k', 1000, load);
+      const strict = cache.wrap('k', 1000, load, { stale: false });
+      await vi.advanceTimersByTimeAsync(100);
+      expect([await late, await strict]).toEqual([2, 2]);
+      expect(n).toBe(2);
+    });
+
+    it(`waits for a new one once it's ${STALE_FOR} times past its time`, async () => {
+      const cache = new MemoryCache();
+      let n = 0;
+      const load = async () => ++n;
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      vi.advanceTimersByTime(1000 * STALE_FOR + 1);
+      expect(await cache.wrap('k', 1000, load)).toBe(2);
+    });
+
+    it("never puts an answer that isn't worth keeping in place of a full one", async () => {
+      const cache = new MemoryCache();
+      const answers = [
+        { pending: false, v: 1 },
+        { pending: true, v: 2 },
+      ];
+      let n = 0;
+      const load = async () => answers[Math.min(n++, 1)]!;
+      const worth = (a: { pending: boolean }) => !a.pending;
+      expect((await cache.wrap('k', 1000, load, { worth })).v).toBe(1);
+      vi.advanceTimersByTime(1500);
+      expect((await cache.wrap('k', 1000, load, { worth })).v).toBe(1);
+      await vi.runAllTimersAsync();
+      // The half-done one was read, and left out: the full one is still shown.
+      expect((await cache.wrap('k', 1000, load, { worth })).v).toBe(1);
+    });
+  });
+
+  it("doesn't keep an answer that isn't worth keeping", async () => {
     const cache = new MemoryCache();
-    let fail!: (error: Error) => void;
-    const old = cache.wrap('k', 60_000, () => new Promise<number>((_, reject) => (fail = reject)));
-    await cache.wrap('k', 60_000, async () => 2, true);
-    fail(new Error('timed out'));
-    await expect(old).rejects.toThrow('timed out');
-    let calls = 0;
-    expect(await cache.wrap('k', 60_000, async () => ++calls)).toBe(2);
-    expect(calls).toBe(0);
+    let n = 0;
+    const load = async () => ({ pending: true, n: ++n });
+    const worth = (a: { pending: boolean }) => !a.pending;
+    expect((await cache.wrap('k', 60_000, load, { worth })).n).toBe(1);
+    await Promise.resolve();
+    expect((await cache.wrap('k', 60_000, load, { worth })).n).toBe(2);
   });
 });
 
@@ -374,6 +499,32 @@ describe('local server', () => {
     expect(new ConfigStore(dir).auth).toBeUndefined();
   });
 
+  it('signs out when GitHub rejects the token behind an old answer', async () => {
+    const headers = { 'x-gitmetrics': '1' };
+    let revoked = false;
+    const app = createApp({
+      dataDir: dir,
+      ghToken: async () => 'gho_cli',
+      fetchImpl: fakeFetch((url, init) =>
+        revoked && url.pathname !== '/user'
+          ? json({ message: 'Bad credentials' }, { status: 401 })
+          : github(url, init),
+      ),
+    });
+    await request(app, '/api/auth/gh', { method: 'POST', headers });
+    expect((await request(app, '/api/repos')).status).toBe(200);
+    revoked = true;
+    const now = Date.now();
+    const later = vi.spyOn(Date, 'now').mockReturnValue(now + 15 * 60_000);
+    try {
+      // Past its time: the old list is still shown, and a newer one is read behind it.
+      expect((await request(app, '/api/repos')).status).toBe(200);
+      await vi.waitFor(() => expect(new ConfigStore(dir).auth).toBeUndefined());
+    } finally {
+      later.mockRestore();
+    }
+  });
+
   it('signs out when GitHub rejects the stored token', async () => {
     const headers = { 'x-gitmetrics': '1' };
     let revoked = false;
@@ -388,7 +539,8 @@ describe('local server', () => {
     });
     await request(app, '/api/auth/gh', { method: 'POST', headers });
     revoked = true;
-    expect((await request(app, '/api/repos?refresh=1')).status).toBe(401);
+    // Asked of GitHub afresh: nothing cached has an answer for it.
+    expect((await request(app, '/api/pulls?state=closed')).status).toBe(401);
     expect(new ConfigStore(dir).auth).toBeUndefined();
   });
 

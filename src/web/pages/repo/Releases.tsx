@@ -249,8 +249,6 @@ export function Releases() {
         icon={<IconTag size={26} stroke={1.6} />}
         description="How often this project ships a new version, and how many people download what it ships."
         stats={query.data?.total ? <ReleaseStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

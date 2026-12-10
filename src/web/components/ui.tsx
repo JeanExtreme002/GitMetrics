@@ -188,50 +188,6 @@ export function InfoHint({
 }
 
 /**
- * "Refresh" keeps its label while it works; only the icon spins. On phones it is the icon alone,
- * so the page title beside it keeps its line. If it fails, a toast says why; what was on the
- * screen stays.
- */
-export function RefreshButton({ onRefresh, refreshing }: { onRefresh: () => unknown; refreshing?: boolean }) {
-  const icon = <IconRefresh size={16} stroke={1.8} className={refreshing ? 'spin' : undefined} />;
-  const [failed, setFailed] = useState<{ id: number; why: string } | null>(null);
-  const refresh = () => {
-    if (refreshing) return;
-    Promise.resolve(onRefresh()).catch((error: unknown) =>
-      setFailed({ id: Date.now(), why: failure(error).title }),
-    );
-  };
-  return (
-    <>
-      {failed && (
-        <Toast
-          id={failed.id}
-          failed
-          icon={<IconAlertTriangle size={15} stroke={2.2} className="toast-icon" />}
-        >
-          Couldn&apos;t refresh. {failed.why}.
-        </Toast>
-      )}
-      <Button variant="default" leftSection={icon} onClick={refresh} aria-busy={refreshing} visibleFrom="sm">
-        Refresh
-      </Button>
-      <Tooltip label="Refresh">
-        <ActionIcon
-          variant="default"
-          size={36}
-          onClick={refresh}
-          aria-busy={refreshing}
-          aria-label="Refresh"
-          hiddenFrom="sm"
-        >
-          {icon}
-        </ActionIcon>
-      </Tooltip>
-    </>
-  );
-}
-
-/**
  * Title, caption and optional controls for a block that sits directly on the page, without a card.
  * The caption is optional and stays a step back: leave it out when it would only repeat the title.
  */
@@ -500,8 +456,6 @@ export function PageHeader({
   description,
   actions,
   stats,
-  onRefresh,
-  refreshing,
   statsFrom = 'lg',
 }: {
   title: ReactNode;
@@ -510,8 +464,6 @@ export function PageHeader({
   actions?: ReactNode;
   /** Small numbers shown beside the title on wide screens and under the description otherwise. */
   stats?: ReactNode;
-  onRefresh?: () => unknown;
-  refreshing?: boolean;
   /** From which breakpoint the stats sit beside the title; pages with many stats need more room. */
   statsFrom?: 'lg' | 'xl';
 }) {
@@ -527,12 +479,12 @@ export function PageHeader({
         </Group>
         <Group gap="xs" wrap="nowrap" style={{ flex: 'none' }}>
           {stats && (
-            <Box visibleFrom={statsFrom} mr="xl">
+            // Apart from the actions beside them; flush with the page's edge when there are none.
+            <Box visibleFrom={statsFrom} mr={actions ? 'xl' : 0}>
               {stats}
             </Box>
           )}
           {actions}
-          {onRefresh && <RefreshButton onRefresh={onRefresh} refreshing={refreshing} />}
         </Group>
       </Group>
       {description && (

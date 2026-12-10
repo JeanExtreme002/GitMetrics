@@ -23,8 +23,6 @@ import {
 } from '../../components/ui';
 import { date, hours, num, percent, relative } from '../../lib/format';
 import { usePull, useRepoParams, useSection } from '../../lib/queries';
-import { api } from '../../lib/api';
-import { useQueryClient } from '@tanstack/react-query';
 import { useSuggestions } from '../../components/suggest';
 import { Explain } from '../../components/repo';
 
@@ -186,7 +184,7 @@ function Scope({ data, months }: { data: ReviewersResponse; months: string }) {
   }
   if (data.missed) {
     lines.push(
-      `GitHub couldn't answer for ${data.missed} of the period's 13 stretches in time: they're left out. Refresh to try again.`,
+      `GitHub couldn't answer for ${data.missed} of the period's 13 stretches in time: they're left out. Reload the page to try again.`,
     );
   }
   if (data.lastReviewAt && Date.now() - Date.parse(data.lastReviewAt) > HALF_YEAR) {
@@ -398,22 +396,6 @@ export function Reviewers() {
 
   const pull = usePull(owner, repo, pr);
   // Refresh reads both again: the ranking, and for a pull request its code owners and who was asked.
-  const client = useQueryClient();
-  const [refreshingOwners, setRefreshingOwners] = useState(false);
-  const refresh = async () => {
-    if (!pr) return query.refresh();
-    setRefreshingOwners(true);
-    try {
-      await Promise.all([
-        query.refresh(),
-        api<SuggestionsResponse>(`/repos/${owner}/${repo}/pull/${pr}/reviewers?refresh=1`).then((fresh) =>
-          client.setQueryData(['pull-reviewers', owner.toLowerCase(), repo.toLowerCase(), pr], fresh),
-        ),
-      ]);
-    } finally {
-      setRefreshingOwners(false);
-    }
-  };
 
   return (
     <>
@@ -446,8 +428,6 @@ export function Reviewers() {
               </Button>
             </Box>
           }
-          onRefresh={refresh}
-          refreshing={query.refreshing || refreshingOwners}
         />
       ) : (
         <PageHeader
@@ -455,8 +435,6 @@ export function Reviewers() {
           icon={<IconUserCheck size={26} stroke={1.6} />}
           description="Who reviews pull requests here, and how: to know whom to ask for a review. From an open pull request, Find reviewers suggests who fits it best."
           stats={query.data ? <ReviewerStatsRow data={query.data} /> : undefined}
-          onRefresh={query.refresh}
-          refreshing={query.refreshing}
         />
       )}
       <QueryView query={query}>
@@ -500,7 +478,7 @@ export function Reviewers() {
               // Not the whole repository's list in the meantime: it would pass for the pull request's.
               <NoData>
                 {suggestions.error
-                  ? "Couldn't find its code owners. Refresh to try again."
+                  ? "Couldn't find its code owners. Reload the page to try again."
                   : 'Finding its code owners…'}
               </NoData>
             ) : (

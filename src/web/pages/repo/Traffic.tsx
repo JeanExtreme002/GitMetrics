@@ -141,8 +141,6 @@ export function Traffic() {
         icon={<IconChartArea size={26} stroke={1.6} />}
         description="Who is visiting and cloning this repository, and where they come from. Only people who can push to it can see this."
         stats={query.data?.available ? <TrafficStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

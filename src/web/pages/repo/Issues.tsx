@@ -217,8 +217,6 @@ export function Issues() {
         icon={<IconCircleDot size={26} stroke={1.6} />}
         description="What people report and ask for, and how fast it gets resolved."
         stats={query.data && hasData ? <IssueStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

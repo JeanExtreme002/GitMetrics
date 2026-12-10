@@ -43,7 +43,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { CommitsResponse, OverviewResponse, StarsResponse } from '../../../shared/types';
 import { REPO_SECTIONS } from '../../components/Layout';
-import { Counter, NoData, QueryView, RefreshButton } from '../../components/ui';
+import { Counter, NoData, QueryView } from '../../components/ui';
 import {
   cleanText,
   compact,
@@ -498,7 +498,6 @@ export function Overview() {
                   <MarkGithubIcon size={18} />
                 </ActionIcon>
               </Tooltip>
-              <RefreshButton onRefresh={query.refresh} refreshing={query.refreshing} />
             </Group>
           </Group>
 

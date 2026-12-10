@@ -673,6 +673,9 @@ describe('repository pages, end to end', () => {
     const res = await send('/api/repos/octo/app/reviewers?months=6');
     expect(res.status).toBe(200);
     expect((await res.json()) as { missed: number; pulls: number }).toMatchObject({ missed: 1, pulls: 12 });
+    // Not kept with a gap: asked again, it's read again, and whole this time.
+    const again = await send('/api/repos/octo/app/reviewers?months=6');
+    expect((await again.json()) as { missed: number; pulls: number }).toMatchObject({ missed: 0, pulls: 13 });
   });
 
   it("the search scoped to an account searches only that account's repositories", async () => {
@@ -1076,8 +1079,18 @@ describe('repository pages, end to end', () => {
     expect(files.files.some((f) => f.path === 'README.md')).toBe(false);
 
     const details = () => calls.filter((c) => /\/commits\/\w+$/.test(c)).length;
+    const lists = () => calls.filter((c) => /\/commits(\?|$)/.test(c)).length;
     const before = details();
-    expect((await send('/api/repos/octo/app/files?refresh=1')).status).toBe(200);
+    const listed = lists();
+    // Long past its time, so it's read again from GitHub: the details come from the disk.
+    const now = Date.now();
+    const later = vi.spyOn(Date, 'now').mockReturnValue(now + 24 * 60 * 60_000);
+    try {
+      expect((await send('/api/repos/octo/app/files')).status).toBe(200);
+    } finally {
+      later.mockRestore();
+    }
+    expect(lists()).toBeGreaterThan(listed);
     expect(details()).toBe(before);
   });
 

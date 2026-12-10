@@ -422,8 +422,6 @@ export function Code() {
         icon={<IconFlame size={26} stroke={1.6} />}
         description="The files and folders that change the most: often the heart of a project, or code that needs care."
         stats={query.data ? <HotspotStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
         actions={
           <Select
             value={commits}

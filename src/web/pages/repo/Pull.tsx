@@ -41,7 +41,6 @@ import {
   IconUsers,
   type Icon,
 } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import type { PullCheck, PullDetail, PullPhase, PullReviewMark, PullStage } from '../../../shared/types';
@@ -51,12 +50,10 @@ import {
   NoData,
   PersonAnchor,
   QueryView,
-  RefreshButton,
   SectionHeader,
   ShowMore,
   useShowMore,
 } from '../../components/ui';
-import { api } from '../../lib/api';
 import { date, dateTime, dayLabel, hours, num, percent, relative } from '../../lib/format';
 import { reviewerActivity, sharedFolder, span, type ReviewerPoint } from '../../lib/pulls';
 import { usePull, usePullChurn } from '../../lib/queries';
@@ -840,20 +837,8 @@ function Checks({ pull }: { pull: PullDetail }) {
 export function Pull() {
   const { owner = '', repo = '', number = '' } = useParams();
   const query = usePull(owner, repo, number);
-  const client = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
   const pull = query.data;
   const state = pull ? STATE[pull.isDraft && pull.state === 'OPEN' ? 'DRAFT' : pull.state]! : null;
-
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      const fresh = await api<PullDetail>(`/repos/${owner}/${repo}/pull/${number}?refresh=1`);
-      client.setQueryData(['pull', owner.toLowerCase(), repo.toLowerCase(), number], fresh);
-    } finally {
-      setRefreshing(false);
-    }
-  };
 
   return (
     <>
@@ -887,7 +872,6 @@ export function Pull() {
                 </ActionIcon>
               </Tooltip>
             )}
-            <RefreshButton onRefresh={refresh} refreshing={refreshing} />
           </Group>
         </Group>
         {pull?.state === 'OPEN' && (
