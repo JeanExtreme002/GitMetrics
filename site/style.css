@@ -1140,13 +1140,13 @@ section h2 {
   }
 }
 
-/* Arrows on either side of the picture, from a laptop's width up: back and forth through the tabs.
-   Beside it where the page has room, over its edges where it doesn't. */
+/* Arrows on either side of the picture, back and forth through the tabs: only where the page has
+   room for them beside it, never over the picture. */
 .radar-arrow {
   display: none;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
   .radar-arrow {
     position: absolute;
     top: 50%;
@@ -1179,16 +1179,6 @@ section h2 {
     outline-offset: 2px;
   }
 
-  .radar-arrow-prev {
-    left: 14px;
-  }
-
-  .radar-arrow-next {
-    right: 14px;
-  }
-}
-
-@media (min-width: 1200px) {
   .radar-arrow-prev {
     left: -68px;
   }
