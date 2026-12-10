@@ -1199,6 +1199,52 @@ describe('repository pages, end to end', () => {
     expect(searches()).toBe(before);
   });
 
+  it("someone else's pull requests: their own searches, their own list, and only a real name", async () => {
+    const searched: string[] = [];
+    const theirs = (login: string, number: number) => ({
+      ...MY_PULL,
+      number,
+      author: { login, avatarUrl: '', __typename: 'User' },
+    });
+    const { send } = await signedIn({
+      '/graphql': (init) => {
+        const { variables } = JSON.parse(String(init?.body)) as { variables: { q?: string } };
+        const q = variables.q ?? '';
+        searched.push(q);
+        // Each person's own: Ana opened 1, Bo opened 2 (author:, not -author:, their repositories' search).
+        const nodes = q.includes(' author:ana')
+          ? [theirs('ana', 1)]
+          : q.includes(' author:bo')
+            ? [theirs('bo', 2)]
+            : [];
+        return json({ data: { search: { issueCount: nodes.length, nodes } } });
+      },
+    });
+    const list = async (user: string) =>
+      (
+        (await (await send(`/api/pulls?user=${user}`)).json()) as {
+          pulls: { number: number; roles: string[] }[];
+        }
+      ).pulls;
+
+    expect(await list('ana')).toEqual([expect.objectContaining({ number: 1, roles: ['authored'] })]);
+    expect(searched.length).toBeGreaterThan(0);
+    expect(searched.every((q) => !q.includes('@me'))).toBe(true);
+    // Another person: their own searches, not Ana's list from the cache.
+    const forAna = searched.length;
+    expect(await list('bo')).toEqual([expect.objectContaining({ number: 2, roles: ['authored'] })]);
+    expect(searched.slice(forAna).every((q) => q.includes(':bo'))).toBe(true);
+    // Asked again: from the cache, no search.
+    const both = searched.length;
+    expect(await list('ana')).toEqual([expect.objectContaining({ number: 1 })]);
+    expect(searched.length).toBe(both);
+    // Nothing but an account name reaches the search.
+    for (const bad of ['a%20b', 'user%3Ax', '-ana', 'ana%2Fapp', 'x'.repeat(40)]) {
+      expect((await send(`/api/pulls?user=${bad}`)).status, bad).toBe(400);
+    }
+    expect(searched.length).toBe(both);
+  });
+
   it('searches your pull requests on GitHub, and only with plain words', async () => {
     const { send, urls } = await signedIn();
     const res = await send('/api/pulls?state=closed&q=cache%20bug&tab=authored');
