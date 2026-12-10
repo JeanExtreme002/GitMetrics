@@ -319,7 +319,8 @@ function setUpRadarTour() {
     tab.addEventListener('keydown', (event) => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
-      pick(i + step);
+      // From the one on screen: the tour may have gone on since this tab took focus.
+      pick(at + step);
       tabs[at]?.focus();
     });
   });
