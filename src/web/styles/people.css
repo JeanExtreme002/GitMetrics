@@ -179,6 +179,31 @@
   border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
+/* "What you'll see" on Radar's start: a section title like any other, its chevron saying it opens. */
+.people-finds-toggle {
+  display: block;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.people-finds-toggle:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 4px;
+}
+
+.people-finds-chevron {
+  color: var(--mantine-color-dimmed);
+  transition:
+    transform 150ms ease,
+    color 150ms ease;
+}
+
+.people-finds-toggle:hover .people-finds-chevron {
+  color: var(--mantine-color-text);
+}
+
+.people-finds-chevron[data-open] {
+  transform: rotate(180deg);
+
 /* The person's picture beside the title of their pull requests: a way back to their profile. */
 .person-pulls-avatar {
   display: flex;
