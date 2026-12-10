@@ -319,6 +319,15 @@ function setUpRadarTour() {
       tabs[at]?.focus();
     });
   });
+  // The arrows beside the picture: one tab back or forth, and on from there.
+  for (const arrow of tour.querySelectorAll<HTMLButtonElement>('[data-radar-step]')) {
+    arrow.addEventListener('click', () => {
+      const step = Number(arrow.dataset.radarStep) || 1;
+      at = (at + step + frames.length) % frames.length;
+      if (still) show(at);
+      else run();
+    });
+  }
   new IntersectionObserver(([entry]) => {
     visible = Boolean(entry?.isIntersecting);
     run();

@@ -1140,6 +1140,64 @@ section h2 {
   }
 }
 
+/* Arrows on either side of the picture, from a laptop's width up: back and forth through the tabs.
+   Beside it where the page has room, over its edges where it doesn't. */
+.radar-arrow {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .radar-arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    background: rgba(17, 22, 29, 0.82);
+    color: var(--muted);
+    cursor: pointer;
+    translate: 0 -50%;
+    backdrop-filter: blur(6px);
+    transition:
+      color 150ms ease,
+      border-color 150ms ease,
+      background 150ms ease;
+  }
+
+  .radar-arrow:hover {
+    border-color: rgba(240, 246, 252, 0.4);
+    background: rgba(28, 34, 43, 0.92);
+    color: var(--text);
+  }
+
+  .radar-arrow:focus-visible {
+    outline: 2px solid var(--red);
+    outline-offset: 2px;
+  }
+
+  .radar-arrow-prev {
+    left: 14px;
+  }
+
+  .radar-arrow-next {
+    right: 14px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .radar-arrow-prev {
+    left: -68px;
+  }
+
+  .radar-arrow-next {
+    right: -68px;
+  }
+}
+
 /* Under the picture, one bar per tab, as wide as the picture: the ones shown are full, the one on
    screen fills while it stays, the ones to come are empty. Its name under each bar. */
 .radar-tabs {
