@@ -279,6 +279,13 @@ function setUpRadarTour() {
       tab.setAttribute('aria-selected', String(i === index));
       tab.tabIndex = i === index ? 0 : -1;
     });
+    // On a phone the names slide sideways: the one on screen is brought into view, sideways only,
+    // so the page itself never moves.
+    const row = tabs[index]?.parentElement;
+    const tab = tabs[index];
+    if (row && tab && row.scrollWidth > row.clientWidth) {
+      row.scrollTo({ left: tab.offsetLeft - row.offsetLeft - 20, behavior: still ? 'auto' : 'smooth' });
+    }
   };
   const schedule = () => {
     window.clearTimeout(timer);

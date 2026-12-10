@@ -1215,8 +1215,19 @@ section h2 {
     padding-top: 80px;
   }
 
+  /* One line on a phone, sliding sideways, rather than wrapping under itself. */
   .radar-tabs {
-    gap: 2px 18px;
+    flex-wrap: nowrap;
+    gap: 18px;
+    justify-content: flex-start;
+    overflow-x: auto;
+    margin-inline: -20px;
+    padding-inline: 20px;
+    scrollbar-width: none;
+  }
+
+  .radar-tab {
+    flex: none;
   }
 
   .radar-tab {
