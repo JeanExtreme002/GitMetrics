@@ -266,6 +266,8 @@ function setUpRadarTour() {
   section.style.setProperty('--radar-step', `${RADAR_STEP}ms`);
   section.classList.toggle('radar-tour-still', still);
 
+  // As the page's own phone layout, in style.css.
+  const phone = matchMedia('(max-width: 640px)');
   let at = 0;
   let timer = 0;
   let visible = false;
@@ -315,7 +317,10 @@ function setUpRadarTour() {
   };
 
   tabs.forEach((tab, i) => {
-    tab.addEventListener('click', () => pick(i));
+    tab.addEventListener('click', () => {
+      // On a phone, a tap anywhere goes on to the next one (below); elsewhere, to the tab tapped.
+      if (!phone.matches) pick(i);
+    });
     tab.addEventListener('keydown', (event) => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
@@ -324,6 +329,12 @@ function setUpRadarTour() {
       tabs[at]?.focus();
     });
   });
+  // On a phone, the picture, the bars and the words are one thing to tap: each tap, the next one.
+  for (const part of [tour, tabs[0]?.parentElement]) {
+    part?.addEventListener('click', () => {
+      if (phone.matches) pick(at + 1);
+    });
+  }
   // The arrows beside the picture: one tab back or forth, and on from there.
   for (const arrow of tour.querySelectorAll<HTMLButtonElement>('[data-radar-step]')) {
     arrow.addEventListener('click', () => pick(at + (Number(arrow.dataset.radarStep) || 1)));

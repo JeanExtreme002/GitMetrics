@@ -1282,6 +1282,13 @@ section h2 {
 
   /* On a phone: the four bars in a row, each one a way to its tab, and only the words of the one on
      screen under them, in room as tall as the longest one's (set from main.ts), so nothing moves. */
+  /* Tapped anywhere, it goes on to the next one. */
+  .radar-frames,
+  .radar-tabs {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   .radar-tabs {
     position: relative;
     gap: 8px;
