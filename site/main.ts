@@ -249,9 +249,9 @@ const HORIZON_IN_THE_PICTURE = 36;
 const RADAR_STEP = 4500;
 
 /**
- * Radar's four tabs, one picture at a time: they go round on their own while the section is on the
- * screen, hold while the pointer or the keyboard is on them, and stop once one is picked. Never on
- * their own for those who prefer less motion.
+ * Radar's four tabs, one picture at a time, going round on their own with a bar filling under each
+ * while it stays. A tab picked jumps there, and it goes on from it. It waits while the section is off
+ * the screen, and stays on the first for those who prefer less motion.
  */
 function setUpRadarTour() {
   const tour = document.querySelector<HTMLElement>('[data-radar-tour]');
@@ -262,12 +262,11 @@ function setUpRadarTour() {
   if (!frames.length || frames.length !== tabs.length) return;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   section.style.setProperty('--radar-step', `${RADAR_STEP}ms`);
+  section.classList.toggle('radar-tour-still', still);
 
   let at = 0;
   let timer = 0;
   let visible = false;
-  let held = false;
-  let picked = false;
 
   const show = (index: number) => {
     at = index;
@@ -276,63 +275,46 @@ function setUpRadarTour() {
       frame.toggleAttribute('aria-hidden', i !== index);
     });
     tabs.forEach((tab, i) => {
-      tab.setAttribute('aria-selected', String(i === index));
+      // Drawn again from empty, so its bar starts filling from the start.
+      tab.setAttribute('aria-selected', 'false');
+      tab.classList.toggle('is-done', i < index);
       tab.tabIndex = i === index ? 0 : -1;
     });
-    // On a phone the names slide sideways: the one on screen is brought into view, sideways only,
-    // so the page itself never moves.
-    const row = tabs[index]?.parentElement;
-    const tab = tabs[index];
-    if (row && tab && row.scrollWidth > row.clientWidth) {
-      row.scrollTo({ left: tab.offsetLeft - row.offsetLeft - 20, behavior: still ? 'auto' : 'smooth' });
-    }
+    void tabs[index]?.offsetWidth;
+    tabs[index]?.setAttribute('aria-selected', 'true');
   };
-  const schedule = () => {
+  // Each tab's time starts when it shows: going back on screen starts the one there again.
+  const run = () => {
     window.clearTimeout(timer);
-    const playing = !still && !picked && !held && visible && !document.hidden;
-    section.classList.toggle('radar-tour-playing', playing);
-    section.classList.toggle('radar-tour-still', !playing);
-    if (playing) {
-      timer = window.setTimeout(() => {
-        show((at + 1) % frames.length);
-        schedule();
-      }, RADAR_STEP);
-    }
+    if (still || !visible || document.hidden) return;
+    show(at);
+    timer = window.setTimeout(() => {
+      at = (at + 1) % frames.length;
+      run();
+    }, RADAR_STEP);
   };
 
   tabs.forEach((tab, i) => {
     tab.addEventListener('click', () => {
-      picked = true;
-      show(i);
-      schedule();
+      at = i;
+      if (still) show(i);
+      else run();
     });
     tab.addEventListener('keydown', (event) => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
-      const next = (i + step + tabs.length) % tabs.length;
-      picked = true;
-      show(next);
-      schedule();
-      tabs[next]?.focus();
+      at = (i + step + tabs.length) % tabs.length;
+      if (still) show(at);
+      else run();
+      tabs[at]?.focus();
     });
   });
-  for (const part of [tour, tabs[0]?.parentElement]) {
-    part?.addEventListener('pointerenter', () => {
-      held = true;
-      schedule();
-    });
-    part?.addEventListener('pointerleave', () => {
-      held = false;
-      schedule();
-    });
-  }
   new IntersectionObserver(([entry]) => {
     visible = Boolean(entry?.isIntersecting);
-    schedule();
+    run();
   }).observe(tour);
-  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('visibilitychange', run);
   show(0);
-  schedule();
 }
 
 /** The planet at the end of the page, its days drawn over it. */
