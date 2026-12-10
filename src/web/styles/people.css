@@ -204,3 +204,19 @@
 .people-finds-chevron[data-open] {
   transform: rotate(180deg);
 }
+
+/* The person's picture beside the title of their pull requests: a way back to their profile. */
+.person-pulls-avatar {
+  display: flex;
+  border-radius: 50%;
+  transition: opacity 150ms ease;
+}
+
+.person-pulls-avatar:hover {
+  opacity: 0.8;
+}
+
+.person-pulls-avatar:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
