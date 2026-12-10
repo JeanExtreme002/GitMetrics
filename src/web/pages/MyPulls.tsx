@@ -28,12 +28,10 @@ import {
   IconUserCheck,
   IconUsers,
 } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { MyPull, MyPullsResponse, PullFilter } from '../../shared/types';
 import { Counter, Counters, EmptyState, PageHeader, QueryView } from '../components/ui';
-import { api } from '../lib/api';
 import { num, relative } from '../lib/format';
 import {
   cutShort,
@@ -45,7 +43,7 @@ import {
   STATUSES,
   type PullStatus,
 } from '../lib/pulls';
-import { myPullsPath, useAuth, useBaseline, useMyPulls, useOwners } from '../lib/queries';
+import { useAuth, useBaseline, useMyPulls, useOwners } from '../lib/queries';
 import '../styles/people.css';
 
 const FILTERS: { value: PullFilter; label: string }[] = [
@@ -385,23 +383,6 @@ export function MyPulls() {
       ? (p: MyPull) => (drafts || !p.isDraft) && (!status || hasStatus(p, status))
       : null;
   const accounts = useAccounts(state, owner, query.data);
-  const client = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
-
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      const fresh = await api<MyPullsResponse>(`${myPullsPath(state, owner, search)}&refresh=1`);
-      client.setQueryData(
-        ['my-pulls', state, owner.toLowerCase(), search?.tab ?? '', search?.text.toLowerCase() ?? ''],
-        fresh,
-      );
-      // The totals on top always come from the open ones.
-      if (state === 'closed') await client.invalidateQueries({ queryKey: ['my-pulls', 'open'] });
-    } finally {
-      setRefreshing(false);
-    }
-  };
 
   return (
     <>
@@ -420,8 +401,6 @@ export function MyPulls() {
           />
         }
         statsFrom="xl"
-        onRefresh={refresh}
-        refreshing={refreshing}
       />
 
       <TextInput

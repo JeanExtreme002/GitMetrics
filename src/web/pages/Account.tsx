@@ -32,19 +32,18 @@ import {
   IconStar,
   IconUsers,
 } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import type { AccountResponse, AccountTotals } from '../../shared/types';
 import { MonitorButton } from '../components/monitor';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { RepoCard, repoPath } from '../components/repo';
-import { EmptyState, ErrorState, MiniStat, PageSkeleton, RefreshButton } from '../components/ui';
-import { ApiError, api } from '../lib/api';
+import { EmptyState, ErrorState, MiniStat, PageSkeleton } from '../components/ui';
+import { ApiError } from '../lib/api';
 import { cleanText, compact, date, num, percent, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { orgPagesAhead, usePrefetchWhenReady } from '../lib/prefetch';
-import { accountKey, useAccount, useAccountTotals, useAuth } from '../lib/queries';
+import { useAccount, useAccountTotals, useAuth } from '../lib/queries';
 
 /** A theme color (like blue.5) as a CSS value. */
 const cssColor = (color: string) => `var(--mantine-color-${color.replace('.', '-')})`;
@@ -334,8 +333,6 @@ export function Account() {
   const query = useAccount(login);
   const totals = useAccountTotals(login);
   const { data: auth } = useAuth();
-  const client = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
 
   // An organization's other pages, once its overview is here, so they open at once.
   const organization = query.data?.kind === 'organization' ? query.data : null;
@@ -388,20 +385,6 @@ export function Account() {
   // Undefined while adding up, null when there are too many repositories (or it failed).
   const sums = totals.isError ? null : totals.data === undefined ? undefined : totals.data.totals;
   const own = account.login.toLowerCase() === auth?.viewer?.login.toLowerCase();
-
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      const [fresh, freshTotals] = await Promise.all([
-        api<AccountResponse>(`/accounts/${login}?refresh=1`),
-        api<{ totals: AccountTotals | null }>(`/accounts/${login}/totals?refresh=1`),
-      ]);
-      client.setQueryData(accountKey(login), fresh);
-      client.setQueryData(['account-totals', login.toLowerCase()], freshTotals);
-    } finally {
-      setRefreshing(false);
-    }
-  };
 
   const facts: ReactNode[] = [
     account.company && (
@@ -496,7 +479,6 @@ export function Account() {
                 person={{ login: account.login, avatarUrl: account.avatarUrl, scope: { kind: 'all' } }}
               />
             )}
-            <RefreshButton onRefresh={refresh} refreshing={refreshing} />
           </Group>
         </Stack>
       </Group>

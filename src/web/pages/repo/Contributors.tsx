@@ -350,8 +350,6 @@ export function Contributors() {
         icon={<IconUsers size={26} stroke={1.6} />}
         description="The people behind the code: who writes most of it, who's active now and who joined lately."
         stats={query.data && !query.data.pending ? <ContributorStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

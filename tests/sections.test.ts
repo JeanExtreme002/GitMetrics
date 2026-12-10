@@ -1076,8 +1076,18 @@ describe('repository pages, end to end', () => {
     expect(files.files.some((f) => f.path === 'README.md')).toBe(false);
 
     const details = () => calls.filter((c) => /\/commits\/\w+$/.test(c)).length;
+    const lists = () => calls.filter((c) => /\/commits(\?|$)/.test(c)).length;
     const before = details();
-    expect((await send('/api/repos/octo/app/files?refresh=1')).status).toBe(200);
+    const listed = lists();
+    // Long past its time, so it's read again from GitHub: the details come from the disk.
+    const now = Date.now();
+    const later = vi.spyOn(Date, 'now').mockReturnValue(now + 24 * 60 * 60_000);
+    try {
+      expect((await send('/api/repos/octo/app/files')).status).toBe(200);
+    } finally {
+      later.mockRestore();
+    }
+    expect(lists()).toBeGreaterThan(listed);
     expect(details()).toBe(before);
   });
 

@@ -19,7 +19,6 @@ import {
   IconBuilding,
   IconChecklist,
   IconCircleDot,
-  IconExternalLink,
   IconFileDescription,
   IconFolders,
   IconHeart,
@@ -31,8 +30,7 @@ import {
   IconUsers,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { MarkGithubIcon } from '@primer/octicons-react';
-import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { type UseQueryResult } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
@@ -48,10 +46,8 @@ import {
 } from '../../shared/types';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { Counter, Counters, EmptyState, ErrorState, PageHeader, PageSkeleton } from '../components/ui';
-import { api } from '../lib/api';
 import { compact, num, percent, relative } from '../lib/format';
 import {
-  accountPageKey,
   useAccount,
   useAlertDetails,
   useMemberTeams,
@@ -73,21 +69,6 @@ import '../styles/people.css';
 
 const cssColor = (color: string) => `var(--mantine-color-${color.replace('.', '-')})`;
 const PAGE = 60;
-
-/** Reads a page's data again, past the cache. */
-function useRefresh(login: string, page: string) {
-  const client = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      client.setQueryData(accountPageKey(login, page), await api(`/accounts/${login}/${page}?refresh=1`));
-    } finally {
-      setRefreshing(false);
-    }
-  };
-  return { refresh, refreshing };
-}
 
 /** Loading, failing, or showing a page's data. */
 function Loaded<T>({ query, children }: { query: UseQueryResult<T>; children: (data: T) => ReactNode }) {
@@ -229,7 +210,6 @@ export function AccountRepositories() {
 export function People() {
   const { login = '' } = useParams();
   const query = usePeople(login);
-  const { refresh, refreshing } = useRefresh(login, 'people');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const shown = useMemo(() => {
@@ -296,8 +276,6 @@ export function People() {
             </Counters>
           )
         }
-        onRefresh={refresh}
-        refreshing={refreshing}
       />
       <Loaded query={query}>
         {(data) => (
@@ -361,7 +339,6 @@ export function People() {
 export function Teams() {
   const { login = '' } = useParams();
   const query = useTeams(login);
-  const { refresh, refreshing } = useRefresh(login, 'teams');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
   // A member picked to see only their teams, kept in the address so it can be shared or linked to.
@@ -414,8 +391,6 @@ export function Teams() {
             </Counters>
           )
         }
-        onRefresh={refresh}
-        refreshing={refreshing}
       />
       <Loaded query={query}>
         {(data) =>
@@ -692,7 +667,7 @@ function Severities({ query, open }: { query: UseQueryResult<AlertDetailsRespons
       <Text size="xs" c="dimmed" mt={36}>
         {query.error
           ? "Couldn't read the alerts' severities."
-          : 'The alerts changed while their severities were read, so they are left out. Refresh to read them again.'}
+          : "The alerts changed while their severities were read, so they are left out. They're read again in a few minutes."}
       </Text>
     );
   }
@@ -1132,24 +1107,6 @@ function AlertsLoading() {
   );
 }
 
-/** Opens the organization's own Dependabot alerts on GitHub. */
-function GitHubButton({ href }: { href: string }) {
-  return (
-    <Button
-      variant="default"
-      size="xs"
-      component="a"
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      leftSection={<MarkGithubIcon size={14} />}
-      rightSection={<IconExternalLink size={13} stroke={1.8} />}
-    >
-      View on GitHub
-    </Button>
-  );
-}
-
 /** One figure of the alerts summary: a large number and what it counts. */
 function AlertStat({
   value,
@@ -1187,7 +1144,6 @@ function Alerts({ login, alerts }: { login: string; alerts: SecurityResponse['al
     () => new Map((severities.data?.repositories ?? []).map((r) => [r.fullName, r.severity])),
     [severities.data],
   );
-  const action = <GitHubButton href={`https://github.com/orgs/${login}/security/alerts/dependabot`} />;
   if (!alerts) {
     return (
       <Box>
@@ -1215,7 +1171,6 @@ function Alerts({ login, alerts }: { login: string; alerts: SecurityResponse['al
       <SectionTitle
         title="Dependabot alerts"
         caption={`On the ${num(alerts.readable)} active repositories you can write to, the only ones GitHub shows alerts for`}
-        action={action}
       />
       <SimpleGrid cols={3} spacing={0} verticalSpacing="lg" className="quality-strip alert-strip">
         <AlertStat value={alerts.open} label="Open alerts" color={alerts.open ? 'red.5' : 'teal.5'} />
@@ -1267,7 +1222,6 @@ const tooMany = (
 export function Quality() {
   const { login = '' } = useParams();
   const query = useQuality(login);
-  const { refresh, refreshing } = useRefresh(login, 'quality');
   const quality = query.data?.quality;
 
   return (
@@ -1294,8 +1248,6 @@ export function Quality() {
             </Counters>
           )
         }
-        onRefresh={refresh}
-        refreshing={refreshing}
       />
       <Loaded query={query}>
         {({ quality: h }) =>
@@ -1345,14 +1297,6 @@ export function Quality() {
 export function Security() {
   const { login = '' } = useParams();
   const query = useSecurity(login);
-  const securityRefresh = useRefresh(login, 'security');
-  const alertsRefresh = useRefresh(login, 'alerts');
-  // The details are read from the repositories the counts found alerts on: after them, then.
-  const refresh = async () => {
-    await securityRefresh.refresh();
-    await alertsRefresh.refresh();
-  };
-  const refreshing = securityRefresh.refreshing || alertsRefresh.refreshing;
 
   return (
     <>
@@ -1360,8 +1304,6 @@ export function Security() {
         title="Security"
         icon={<IconShieldCheck size={26} stroke={1.6} />}
         description="What Dependabot found in its repositories: how many alerts, how severe, how old, and in which packages."
-        onRefresh={refresh}
-        refreshing={refreshing}
       />
       <Loaded query={query}>
         {({ security }) =>
@@ -1383,7 +1325,6 @@ export function Security() {
 export function Sponsors() {
   const { login = '' } = useParams();
   const query = useSponsors(login);
-  const { refresh, refreshing } = useRefresh(login, 'sponsors');
 
   const list = (people: AccountPerson[], total: number, empty: string) => (
     <>
@@ -1423,8 +1364,6 @@ export function Sponsors() {
             </Counters>
           )
         }
-        onRefresh={refresh}
-        refreshing={refreshing}
       />
       <Loaded query={query}>
         {(data) => (

@@ -158,8 +158,6 @@ export function Commits() {
         icon={<IconGitCommit size={26} stroke={1.6} />}
         description="The rhythm of work on the default branch: when changes land, how often and how big they are."
         stats={query.data && !query.data.pending ? <CommitStats data={query.data} /> : undefined}
-        onRefresh={query.refresh}
-        refreshing={query.refreshing}
       />
       <QueryView query={query}>
         {(data) => {

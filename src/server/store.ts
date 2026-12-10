@@ -149,21 +149,107 @@ export class DiskCache {
   }
 }
 
-/** In-memory TTL cache that also de-duplicates concurrent requests for the same key. */
+/** How long past its time an answer may still be shown while a newer one is read, in times its time. */
+export const STALE_FOR = 3;
+
+interface Entry {
+  /** Until when it's new enough to show as it is. */
+  fresh: number;
+  /** Until when it may still be shown while a newer one is read behind it. */
+  usable: number;
+  value: Promise<unknown>;
+  /** Whether it came back, rather than still loading: only an answer can be shown while renewed. */
+  settled: boolean;
+  /** A newer one being read, so only one is at a time. */
+  renewing: boolean;
+}
+
+/**
+ * An in-memory cache of GitHub's answers that never makes anyone wait for one it has: past its time,
+ * an answer is still shown at once, and a newer one is read behind it, for the next time it's asked
+ * for. Only past {@link STALE_FOR} times its time, or for one it doesn't have, is the wait for GitHub.
+ * Asked twice at once, it reads once.
+ */
 export class MemoryCache {
-  private readonly entries = new Map<string, { expires: number; value: Promise<unknown> }>();
+  private readonly entries = new Map<string, Entry>();
 
-  async wrap<T>(key: string, ttlMs: number, load: () => Promise<T>, force = false): Promise<T> {
+  /** `onRenewFailed` hears of a newer answer that couldn't be read behind an old one, which stays shown. */
+  constructor(private readonly onRenewFailed: (error: unknown) => void = () => {}) {}
+
+  /**
+   * The answer for `key`, read with `load` when there's none to show. `worth` says whether an answer
+   * is worth keeping: one GitHub is still working out isn't, and never takes the place of a full one.
+   * `stale: false` never shows an old one: past its time, it waits for a new one, as for whether
+   * you're still signed in.
+   */
+  async wrap<T>(
+    key: string,
+    ttlMs: number,
+    load: () => Promise<T>,
+    { worth = () => true, stale = true }: { worth?: (value: T) => boolean; stale?: boolean } = {},
+  ): Promise<T> {
+    const now = Date.now();
     const hit = this.entries.get(key);
-    if (!force && hit && hit.expires > Date.now()) return hit.value as Promise<T>;
+    if (hit && hit.fresh > now) return hit.value as Promise<T>;
+    if (stale && hit && hit.settled && hit.usable > now) {
+      this.renew(key, ttlMs, load, worth, hit);
+      return hit.value as Promise<T>;
+    }
+    return this.read(key, ttlMs, load, worth);
+  }
 
+  /** Read it now, everyone asking meanwhile waiting on the same read. */
+  private read<T>(key: string, ttlMs: number, load: () => Promise<T>, worth: (value: T) => boolean) {
     const value = load();
-    this.entries.set(key, { expires: Date.now() + ttlMs, value });
-    // A failure isn't kept, unless a refresh has put another load in its place meanwhile.
-    value.catch(() => {
-      if (this.entries.get(key)?.value === value) this.entries.delete(key);
-    });
+    const entry: Entry = {
+      fresh: Date.now() + ttlMs,
+      usable: Date.now() + ttlMs * STALE_FOR,
+      value,
+      settled: false,
+      renewing: false,
+    };
+    this.entries.set(key, entry);
+    value.then(
+      (answer) => {
+        if (this.entries.get(key) !== entry) return;
+        if (worth(answer)) entry.settled = true;
+        else this.entries.delete(key);
+      },
+      // A failure isn't kept.
+      () => {
+        if (this.entries.get(key) === entry) this.entries.delete(key);
+      },
+    );
     return value;
+  }
+
+  /** A newer answer behind the one shown, put in its place once it's back; a failure keeps the old. */
+  private renew<T>(
+    key: string,
+    ttlMs: number,
+    load: () => Promise<T>,
+    worth: (value: T) => boolean,
+    hit: Entry,
+  ) {
+    if (hit.renewing) return;
+    hit.renewing = true;
+    load().then(
+      (answer) => {
+        hit.renewing = false;
+        if (this.entries.get(key) !== hit || !worth(answer)) return;
+        this.entries.set(key, {
+          fresh: Date.now() + ttlMs,
+          usable: Date.now() + ttlMs * STALE_FOR,
+          value: Promise.resolve(answer),
+          settled: true,
+          renewing: false,
+        });
+      },
+      (error: unknown) => {
+        hit.renewing = false;
+        this.onRenewFailed(error);
+      },
+    );
   }
 
   delete(key: string) {
