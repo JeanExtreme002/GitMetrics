@@ -1280,19 +1280,42 @@ section h2 {
     padding-top: 80px;
   }
 
-  /* On a phone, only the tab on screen: its bar, title and words, in one place that keeps the
-     tallest one's height, so nothing under it moves as they change. */
+  /* On a phone: the four bars in a row, each one a way to its tab, and only the words of the one on
+     screen under them, in room as tall as the longest one's (set from main.ts), so nothing moves. */
   .radar-tabs {
-    grid-template-columns: 1fr;
+    position: relative;
+    gap: 8px;
+    padding-bottom: var(--radar-words, 96px);
   }
 
   .radar-tab {
-    grid-area: 1 / 1;
+    padding: 10px 0;
   }
 
-  .radar-tab:not([aria-selected='true']) {
+  .radar-tab-title,
+  .radar-tab-text {
+    position: absolute;
+    right: 0;
+    left: 0;
+  }
+
+  .radar-tab-title {
+    top: 30px;
+    margin-top: 0;
+  }
+
+  .radar-tab-text {
+    top: 58px;
+  }
+
+  .radar-tab:not([aria-selected='true']) .radar-tab-title,
+  .radar-tab:not([aria-selected='true']) .radar-tab-text {
     visibility: hidden;
-    opacity: 0;
+  }
+
+  /* All four bars stay clear to see, so each reads as something to tap. */
+  .radar-tab {
+    opacity: 1;
   }
 }
 

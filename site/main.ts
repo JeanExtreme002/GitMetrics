@@ -269,6 +269,8 @@ function setUpRadarTour() {
   let at = 0;
   let timer = 0;
   let visible = false;
+  // Keyboard focus on the tabs or the arrows: it holds, so it never changes under someone reading.
+  let focused = false;
 
   let leaving = 0;
   const show = (index: number) => {
@@ -277,7 +279,9 @@ function setUpRadarTour() {
     frames.forEach((frame, i) => {
       frame.classList.toggle('is-active', i === index);
       frame.classList.toggle('is-leaving', frame === last && i !== index);
-      frame.toggleAttribute('aria-hidden', i !== index);
+      // Only the picture on screen is read out; aria-hidden needs its value said.
+      if (i === index) frame.removeAttribute('aria-hidden');
+      else frame.setAttribute('aria-hidden', 'true');
     });
     // Once the new one covers it, the last one goes, out of sight.
     window.clearTimeout(leaving);
@@ -293,47 +297,83 @@ function setUpRadarTour() {
     void tabs[index]?.offsetWidth;
     tabs[index]?.setAttribute('aria-selected', 'true');
   };
-  // Each tab's time starts when it shows: going back on screen starts the one there again.
-  const run = () => {
+  const playing = () => !still && visible && !focused && !document.hidden;
+  // The next one after the time this one gets; nothing while it isn't going on its own.
+  const schedule = () => {
     window.clearTimeout(timer);
-    if (still || !visible || document.hidden) return;
-    show(at);
+    section.classList.toggle('radar-tour-still', !playing());
+    if (!playing()) return;
     timer = window.setTimeout(() => {
-      at = (at + 1) % frames.length;
-      run();
+      show((at + 1) % frames.length);
+      schedule();
     }, RADAR_STEP);
+  };
+  // Picked by hand: always shown, whether or not it goes on its own from there.
+  const pick = (index: number) => {
+    show((index + frames.length) % frames.length);
+    schedule();
   };
 
   tabs.forEach((tab, i) => {
-    tab.addEventListener('click', () => {
-      at = i;
-      if (still) show(i);
-      else run();
-    });
+    tab.addEventListener('click', () => pick(i));
     tab.addEventListener('keydown', (event) => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
-      at = (i + step + tabs.length) % tabs.length;
-      if (still) show(at);
-      else run();
+      pick(i + step);
       tabs[at]?.focus();
     });
   });
   // The arrows beside the picture: one tab back or forth, and on from there.
   for (const arrow of tour.querySelectorAll<HTMLButtonElement>('[data-radar-step]')) {
-    arrow.addEventListener('click', () => {
-      const step = Number(arrow.dataset.radarStep) || 1;
-      at = (at + step + frames.length) % frames.length;
-      if (still) show(at);
-      else run();
+    arrow.addEventListener('click', () => pick(at + (Number(arrow.dataset.radarStep) || 1)));
+  }
+  const controls = [tour, tabs[0]?.parentElement].filter((part): part is HTMLElement => Boolean(part));
+  for (const part of controls) {
+    part.addEventListener('focusin', (event) => {
+      if (!(event.target instanceof HTMLElement) || !event.target.matches(':focus-visible')) return;
+      focused = true;
+      schedule();
+    });
+    part.addEventListener('focusout', (event) => {
+      if (controls.some((c) => event.relatedTarget instanceof Node && c.contains(event.relatedTarget)))
+        return;
+      focused = false;
+      // Its time starts again, its bar with it.
+      show(at);
+      schedule();
     });
   }
   new IntersectionObserver(([entry]) => {
+    const was = visible;
     visible = Boolean(entry?.isIntersecting);
-    run();
-  }).observe(tour);
-  document.addEventListener('visibilitychange', run);
+    // Back on screen: the one there gets its whole time again.
+    if (visible && !was) show(at);
+    schedule();
+  }).observe(section);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) show(at);
+    schedule();
+  });
+
+  // On a phone, only the tab on screen has its words, under the row of bars: the room they take is
+  // the longest one's, so nothing below moves as they change.
+  const tabsRow = tabs[0]?.parentElement;
+  const roomForWords = () => {
+    if (!tabsRow) return;
+    const tallest = Math.max(
+      ...tabs.map((tab) => {
+        const words = [...tab.querySelectorAll<HTMLElement>('.radar-tab-title, .radar-tab-text')];
+        return words.reduce((sum, w) => sum + w.offsetHeight, 0);
+      }),
+    );
+    tabsRow.style.setProperty('--radar-words', `${tallest}px`);
+  };
+  roomForWords();
+  window.addEventListener('resize', roomForWords);
+  document.fonts?.ready.then(roomForWords).catch(() => {});
+
   show(0);
+  schedule();
 }
 
 /** The planet at the end of the page, its days drawn over it. */
