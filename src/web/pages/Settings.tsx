@@ -55,6 +55,8 @@ function TimeZoneSetting() {
       onChange={(value) => setPicked(!value || value === SYSTEM ? '' : value)}
       data={options}
       maxDropdownHeight={280}
+      // About as wide as a long zone's name, not the whole column; the full width on a phone.
+      w={{ base: '100%', sm: 300 }}
       comboboxProps={{ withinPortal: true }}
     />
   );
