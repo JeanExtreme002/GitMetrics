@@ -652,7 +652,8 @@ function useWhen(data: ActivityResponse) {
       ),
     );
     const total = byDay.reduce((s, n) => s + n, 0);
-    return { cells, total, busiestDay, busiestHour };
+    // The zone they're told in, named wherever hours are: it may not be the computer's.
+    return { cells, total, busiestDay, busiestHour, zone: zoneLabel(zone) };
   }, [data, zone]);
 }
 
@@ -691,8 +692,8 @@ function insights(data: ActivityResponse, when: ReturnType<typeof useWhen>): Ins
       icon: IconCalendarTime,
       text: (
         <>
-          Busiest on {strong(FULL_DAYS[when.busiestDay])}, around {strong(hourLabel(when.busiestHour))} your
-          time.
+          Busiest on {strong(FULL_DAYS[when.busiestDay])}, around {strong(hourLabel(when.busiestHour))} (
+          {when.zone}).
         </>
       ),
     });
@@ -1227,7 +1228,6 @@ function Results({
   const when = useWhen(data);
   const [repo, setRepo] = useState<string | null>(null);
   const nothing = o.total === 0 && r.total === 0;
-  const zone = zoneLabel(useTimeZone().zone);
   const glance = insights(data, when);
   // The part on screen lives in the address, so going back returns to it. Another look, whose
   // address the fields write anew, starts from the overview.
@@ -1337,8 +1337,8 @@ function Results({
             {view === 'when' && (
               <Grid gap="md">
                 <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
-                  <SectionTitle title="Day and hour" caption={`In your time (${zone})`} />
-                  <PunchCard data={when.cells} unit={['thing done', 'things done']} zone="your time" />
+                  <SectionTitle title="Day and hour" caption={`Times in ${when.zone}`} />
+                  <PunchCard data={when.cells} unit={['thing done', 'things done']} zone={`(${when.zone})`} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col">
                   {o.total > 0 ? (

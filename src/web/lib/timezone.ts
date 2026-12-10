@@ -12,7 +12,8 @@ export const systemTimeZone = () => Intl.DateTimeFormat().resolvedOptions().time
 /** Every time zone the browser knows, for the choice in Settings. */
 export function timeZones(): string[] {
   const known = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
-  return known.length ? known : [systemTimeZone()];
+  // UTC isn't among the browser's own list, though any of it accepts it: listed too, once.
+  return [...new Set([...known, 'UTC'])];
 }
 
 /** Whether the browser knows this time zone: one picked long ago may no longer be. */
