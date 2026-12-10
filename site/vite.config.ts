@@ -36,6 +36,7 @@ const SCREENSHOTS: Record<string, string> = {
   overview: '../assets/overview.png',
   'pages-grid': '../assets/pages-grid.png',
   'pull-request': '../assets/pull-request.png',
+  radar: '../assets/radar.png',
   'sign-in-light': '../assets/sign-in-light.png',
 };
 export const SCREENSHOT_WIDTHS = [640, 1040, 1600, 2080];

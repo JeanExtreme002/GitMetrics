@@ -1067,6 +1067,170 @@ section h2 {
   font-size: 14px;
 }
 
+/* Radar: the feature with the most to show, set on a radar's scope. */
+.radar {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 112px 0 24px;
+}
+
+/* The scope: faint rings centered behind the picture, fading out toward the page, and a slow
+   sweep in the logo's red going round them. Decoration only, under everything. */
+.radar-scope {
+  position: absolute;
+  top: 120px;
+  left: 50%;
+  z-index: -1;
+  width: min(1500px, 170vw);
+  aspect-ratio: 1;
+  translate: -50% 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle,
+      transparent 0 calc(50% - 1px),
+      rgba(240, 246, 252, 0.07) 50%,
+      transparent calc(50% + 1px)
+    ),
+    repeating-radial-gradient(
+      circle,
+      transparent 0 calc(12.5% - 1px),
+      rgba(240, 246, 252, 0.05) calc(12.5% - 1px) 12.5%
+    );
+  mask-image: radial-gradient(circle, #000 30%, transparent 70%);
+  pointer-events: none;
+}
+
+.radar-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  /* Brightest on its leading edge, fading behind it, as a radar's trace does. */
+  background: conic-gradient(
+    from 0deg,
+    rgba(229, 56, 59, 0.09),
+    rgba(229, 56, 59, 0.03) 40deg,
+    transparent 80deg,
+    transparent
+  );
+  animation: radar-sweep 9s linear infinite;
+}
+
+@keyframes radar-sweep {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* The name, as a small label over the headline, with a blip that breathes like the app's own. */
+.radar-eyebrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  color: var(--red-strong);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.radar-blip {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 10px rgba(229, 56, 59, 0.7);
+}
+
+.radar-blip::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 1px solid rgba(229, 56, 59, 0.6);
+  border-radius: 50%;
+  animation: radar-blip 2.4s ease-out infinite;
+}
+
+@keyframes radar-blip {
+  from {
+    opacity: 1;
+    scale: 0.6;
+  }
+  to {
+    opacity: 0;
+    scale: 2.2;
+  }
+}
+
+.radar .radar-title {
+  max-width: 760px;
+  margin: 16px auto 0;
+  font-size: clamp(30px, 4.2vw, 46px);
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.radar-lead {
+  max-width: 600px;
+}
+
+/* The picture, raised off the scope: a deep shadow and the faintest red light along its edge. */
+.radar-stage {
+  position: relative;
+  margin-top: 44px;
+}
+
+.radar-stage::before {
+  content: '';
+  position: absolute;
+  inset: 6% 8% -4%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(229, 56, 59, 0.16), transparent 70%);
+  filter: blur(40px);
+}
+
+.radar-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.radar-points {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 900px) {
+  .radar-points {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .radar {
+    padding-top: 80px;
+  }
+
+  .radar-scope {
+    top: 160px;
+  }
+
+  .radar-points {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radar-sweep,
+  .radar-blip::after {
+    animation: none;
+  }
+}
+
 /* Privacy: three plain promises, and the app's own startup output as proof. */
 .privacy {
   position: relative;

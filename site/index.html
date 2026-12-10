@@ -243,6 +243,58 @@
         </div>
       </section>
 
+      <section class="radar" id="radar">
+        <!-- A radar's scope behind it: rings, and a slow sweep in the logo's red. -->
+        <div class="radar-scope" aria-hidden="true"><span class="radar-sweep"></span></div>
+        <div class="container">
+          <p class="radar-eyebrow"><span class="radar-blip" aria-hidden="true"></span>Radar</p>
+          <h2 class="radar-title">Point it at anyone. <span class="accent">See how they work.</span></h2>
+          <p class="section-lead radar-lead">
+            Pick a person, all of GitHub or one repository, and a period. Radar reads every pull request they
+            opened and reviewed, and shows how fast, when, where and with whom.
+          </p>
+          <div class="radar-stage">
+            <picture>
+              <source
+                type="image/webp"
+                srcset="
+                  /img/radar-640.webp   640w,
+                  /img/radar-1040.webp 1040w,
+                  /img/radar-1600.webp 1600w,
+                  /img/radar-2080.webp 2080w
+                "
+                sizes="(max-width: 1080px) calc(100vw - 40px), 1040px"
+              />
+              <img
+                src="/radar.png"
+                alt="Radar in GitMetrics: a maintainer's pull requests and reviews over 90 days, with how fast they merge and review, when they work and whom they review most"
+                width="1466"
+                height="1085"
+                loading="lazy"
+              />
+            </picture>
+          </div>
+          <div class="points radar-points">
+            <div>
+              <h3>What they open and review</h3>
+              <p>How much they opened, merged and reviewed, and how fast, in a few plain sentences.</p>
+            </div>
+            <div>
+              <h3>When they work</h3>
+              <p>Their days and hours, in your own time zone, and how big their changes are.</p>
+            </div>
+            <div>
+              <h3>Where and with whom</h3>
+              <p>The repositories they work in, who reviews their work, and whose they review.</p>
+            </div>
+            <div>
+              <h3>A report, or the bell</h3>
+              <p>Save it all as a Markdown report, or monitor them and be told when they act.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="pages">
         <div class="container">
           <h2>A page for every question.</h2>

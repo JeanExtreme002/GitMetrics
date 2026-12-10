@@ -89,6 +89,7 @@ const REVEALED = [
   '.section-lead',
   '.highlights > div',
   '.pulls picture',
+  '.radar-stage',
   '.points > div',
   '.pages-grid > figure',
   '.privacy-inner > *',
