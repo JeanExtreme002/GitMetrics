@@ -184,7 +184,7 @@ function Scope({ data, months }: { data: ReviewersResponse; months: string }) {
   }
   if (data.missed) {
     lines.push(
-      `GitHub couldn't answer for ${data.missed} of the period's 13 stretches in time: they're left out, and read again in a few minutes.`,
+      `GitHub couldn't answer for ${data.missed} of the period's 13 stretches in time: they're left out. Reload the page to try again.`,
     );
   }
   if (data.lastReviewAt && Date.now() - Date.parse(data.lastReviewAt) > HALF_YEAR) {
@@ -478,7 +478,7 @@ export function Reviewers() {
               // Not the whole repository's list in the meantime: it would pass for the pull request's.
               <NoData>
                 {suggestions.error
-                  ? "Couldn't find its code owners. They're looked for again in a few minutes."
+                  ? "Couldn't find its code owners. Reload the page to try again."
                   : 'Finding its code owners…'}
               </NoData>
             ) : (

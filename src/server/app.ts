@@ -720,12 +720,13 @@ export function createApp(options: AppOptions = {}) {
       );
     }
     if (mode === 'traffic') {
-      const repos = await ownRepos(gh);
-      const owned = repos.filter((r) => r.owner.toLowerCase() === login.toLowerCase() && !r.fork);
       return c.json(
-        await memory.wrap(`${login}:ranking:traffic`, 30 * MINUTE, () =>
-          getTrafficRanking(gh, traffic, owned),
-        ),
+        // Your repositories read with it, so it's never built on an old list.
+        await memory.wrap(`${login}:ranking:traffic`, 30 * MINUTE, async () => {
+          const repos = await ownRepos(gh);
+          const owned = repos.filter((r) => r.owner.toLowerCase() === login.toLowerCase() && !r.fork);
+          return getTrafficRanking(gh, traffic, owned);
+        }),
       );
     }
     return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
@@ -755,7 +756,9 @@ export function createApp(options: AppOptions = {}) {
   // How long each answer counts as new. Past that it's still shown at once while a newer one is read
   // behind it, so these only say how far behind a page may be: short for what moves fast (pull
   // requests, issues, runs), longer for what moves slowly or costs many requests (stars, contributors).
-  const sections: Record<string, { ttl: number; load: Section }> = {
+  // `worth` says whether an answer is whole enough to keep: one that isn't is shown, then read again
+  // the next time it's asked for.
+  const sections: Record<string, { ttl: number; load: Section; worth?: (answer: unknown) => boolean }> = {
     overview: { ttl: 5 * MINUTE, load: (gh, o, r) => getOverview(gh, o, r) },
     stars: { ttl: 30 * MINUTE, load: async (gh, o, r) => getStars(gh, o, r, await repoTotal(gh, o, r)) },
     traffic: { ttl: 30 * MINUTE, load: (gh, o, r) => getTraffic(gh, traffic, o, r) },
@@ -778,6 +781,8 @@ export function createApp(options: AppOptions = {}) {
     reviewers: {
       ttl: 60 * MINUTE,
       load: (gh, o, r, c) => getReviewers(gh, o, r, Number(c.req.query('months') ?? 6) as ReviewerPeriod),
+      // Stretches GitHub didn't answer for in time: read again the next time, not kept for an hour.
+      worth: (answer) => !(answer as { missed?: number }).missed,
     },
   };
 
@@ -826,7 +831,7 @@ export function createApp(options: AppOptions = {}) {
     const result = await memory.wrap(key, entry.ttl, () => entry.load(gh, owner, repo, c), {
       worth: (answer) => {
         const state = answer as { pending?: boolean; historyPending?: boolean };
-        return !state.pending && !state.historyPending;
+        return !state.pending && !state.historyPending && (entry.worth?.(answer) ?? true);
       },
     });
     return c.json(result);

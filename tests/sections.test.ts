@@ -673,6 +673,9 @@ describe('repository pages, end to end', () => {
     const res = await send('/api/repos/octo/app/reviewers?months=6');
     expect(res.status).toBe(200);
     expect((await res.json()) as { missed: number; pulls: number }).toMatchObject({ missed: 1, pulls: 12 });
+    // Not kept with a gap: asked again, it's read again, and whole this time.
+    const again = await send('/api/repos/octo/app/reviewers?months=6');
+    expect((await again.json()) as { missed: number; pulls: number }).toMatchObject({ missed: 0, pulls: 13 });
   });
 
   it("the search scoped to an account searches only that account's repositories", async () => {

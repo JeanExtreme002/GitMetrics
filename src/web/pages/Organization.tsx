@@ -667,7 +667,7 @@ function Severities({ query, open }: { query: UseQueryResult<AlertDetailsRespons
       <Text size="xs" c="dimmed" mt={36}>
         {query.error
           ? "Couldn't read the alerts' severities."
-          : "The alerts changed while their severities were read, so they are left out. They're read again in a few minutes."}
+          : 'The alerts changed while their severities were read, so they are left out. Reload the page to read them again.'}
       </Text>
     );
   }
