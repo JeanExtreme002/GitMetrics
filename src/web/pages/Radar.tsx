@@ -57,6 +57,7 @@ import { EmptyState, ErrorState, PRIMARY_ACTION, PageHeader, ShowMore, useShowMo
 import { LOGIN, parseAccountQuery } from '../lib/accounts';
 import { ApiError, api } from '../lib/api';
 import { dayLabel, hourLabel, hours, num, percent, relative } from '../lib/format';
+import { dayAndHour, useTimeZone, zoneLabel } from '../lib/timezone';
 import {
   activityKey,
   activityPath,
@@ -621,13 +622,14 @@ function Stat({
   );
 }
 
-/** When things happened, by day of the week and hour, in the viewer's own time. */
+/** When things happened, by day of the week and hour, in the time zone set in Settings. */
 function useWhen(data: ActivityResponse) {
+  const { zone } = useTimeZone();
   return useMemo(() => {
     const counts = new Map<string, number>();
     const add = (iso: string) => {
-      const d = new Date(iso);
-      const key = `${d.getDay()}-${d.getHours()}`;
+      const { day, hour } = dayAndHour(iso, zone);
+      const key = `${day}-${hour}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     };
     for (const p of data.pulls.opened) add(p.createdAt);
@@ -651,7 +653,7 @@ function useWhen(data: ActivityResponse) {
     );
     const total = byDay.reduce((s, n) => s + n, 0);
     return { cells, total, busiestDay, busiestHour };
-  }, [data]);
+  }, [data, zone]);
 }
 
 /** A line of what stands out, with the number that says it. */
@@ -1225,7 +1227,7 @@ function Results({
   const when = useWhen(data);
   const [repo, setRepo] = useState<string | null>(null);
   const nothing = o.total === 0 && r.total === 0;
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ');
+  const zone = zoneLabel(useTimeZone().zone);
   const glance = insights(data, when);
   // The part on screen lives in the address, so going back returns to it. Another look, whose
   // address the fields write anew, starts from the overview.

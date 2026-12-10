@@ -9,6 +9,7 @@ import {
   Paper,
   Progress,
   SegmentedControl,
+  Select,
   Skeleton,
   Text,
   useMantineColorScheme,
@@ -17,17 +18,47 @@ import {
 import { IconCheck, IconLogout, IconSettings, IconTrash } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { PageHeader, Toast } from '../components/ui';
 import { post } from '../lib/api';
 import { date, num, relative } from '../lib/format';
 import { useAuth, useRateLimit } from '../lib/queries';
+import { isTimeZone, systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
 const REPO_URL = 'https://github.com/JeanExtreme002/GitMetrics';
+
+/** The choice that follows the computer's own time zone, whatever it is. */
+const SYSTEM = 'system';
+
+/** The time zone to tell days and hours in: the computer's own, or any other, picked by name. */
+function TimeZoneSetting() {
+  const { picked, setPicked } = useTimeZone();
+  const system = systemTimeZone();
+  const options = useMemo(
+    () => [
+      { value: SYSTEM, label: `Your computer's (${zoneLabel(system)})` },
+      ...timeZones().map((zone) => ({ value: zone, label: zoneLabel(zone) })),
+    ],
+    [system],
+  );
+  return (
+    <Select
+      aria-label="Time zone"
+      searchable
+      allowDeselect={false}
+      nothingFoundMessage="No time zone by that name"
+      value={picked && isTimeZone(picked) ? picked : SYSTEM}
+      onChange={(value) => setPicked(!value || value === SYSTEM ? '' : value)}
+      data={options}
+      maxDropdownHeight={280}
+      comboboxProps={{ withinPortal: true }}
+    />
+  );
+}
 
 /** One setting: what it is on the left, the control on the right, separated by hairlines. */
 function Row({
@@ -155,6 +186,13 @@ export function Settings() {
               { label: 'Dark', value: 'dark' },
             ]}
           />
+        </Row>
+
+        <Row
+          title="Time zone"
+          description="The one days and hours are told in, as on Radar. Your computer's own, or another."
+        >
+          <TimeZoneSetting />
         </Row>
 
         <Row
