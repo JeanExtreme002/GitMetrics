@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -160,8 +161,8 @@ interface Entry {
   value: Promise<unknown>;
   /** Whether it came back, rather than still loading: only an answer can be shown while renewed. */
   settled: boolean;
-  /** A newer one being read, so only one is at a time. */
-  renewing: boolean;
+  /** A newer one being read behind it, so only one is at a time, and whoever can't use this one waits on it. */
+  renewing: Promise<unknown> | null;
 }
 
 /**
@@ -191,22 +192,35 @@ export class MemoryCache {
     const now = Date.now();
     const hit = this.entries.get(key);
     if (hit && hit.fresh > now) return hit.value as Promise<T>;
-    if (stale && hit && hit.settled && hit.usable > now) {
+    // An old answer is never built on: while one is being read, what it's made of is read anew too,
+    // or it could be built on another old one and kept as new.
+    const old = stale && !this.building.getStore();
+    if (old && hit && hit.settled && hit.usable > now) {
       this.renew(key, ttlMs, load, worth, hit);
       return hit.value as Promise<T>;
     }
+    // Can't use the old one, but a newer one is already on its way: that one, rather than another read.
+    if (hit?.renewing) return hit.renewing as Promise<T>;
     return this.read(key, ttlMs, load, worth);
+  }
+
+  /** Whether the code running is reading an answer, to build it on new ones only. */
+  private readonly building = new AsyncLocalStorage<true>();
+
+  /** `load`, run as the reading of an answer. */
+  private run<T>(load: () => Promise<T>): Promise<T> {
+    return this.building.run(true, load);
   }
 
   /** Read it now, everyone asking meanwhile waiting on the same read. */
   private read<T>(key: string, ttlMs: number, load: () => Promise<T>, worth: (value: T) => boolean) {
-    const value = load();
+    const value = this.run(load);
     const entry: Entry = {
       fresh: Date.now() + ttlMs,
       usable: Date.now() + ttlMs * STALE_FOR,
       value,
       settled: false,
-      renewing: false,
+      renewing: null,
     };
     this.entries.set(key, entry);
     value.then(
@@ -232,21 +246,22 @@ export class MemoryCache {
     hit: Entry,
   ) {
     if (hit.renewing) return;
-    hit.renewing = true;
-    load().then(
+    const renewing = this.run(load);
+    hit.renewing = renewing;
+    renewing.then(
       (answer) => {
-        hit.renewing = false;
+        hit.renewing = null;
         if (this.entries.get(key) !== hit || !worth(answer)) return;
         this.entries.set(key, {
           fresh: Date.now() + ttlMs,
           usable: Date.now() + ttlMs * STALE_FOR,
           value: Promise.resolve(answer),
           settled: true,
-          renewing: false,
+          renewing: null,
         });
       },
       (error: unknown) => {
-        hit.renewing = false;
+        hit.renewing = null;
         this.onRenewFailed(error);
       },
     );

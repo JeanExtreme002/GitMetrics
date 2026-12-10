@@ -598,11 +598,17 @@ export function createApp(options: AppOptions = {}) {
   app.get('/api/accounts/:login/alerts', async (c) => {
     const login = c.req.param('login');
     if (!ACCOUNT.test(login)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
-    const security = await orgSecurity(login);
-    const repositories = security?.alerts?.repositories ?? [];
     return c.json(
-      await memory.wrap(`${config.auth!.login}:account-alerts:${login.toLowerCase()}`, 10 * MINUTE, () =>
-        getAlertDetails(github()!, repositories),
+      await memory.wrap(
+        `${config.auth!.login}:account-alerts:${login.toLowerCase()}`,
+        10 * MINUTE,
+        // The counts read with it, so the alerts are checked against new ones, not old ones.
+        async () => {
+          const security = await orgSecurity(login);
+          return getAlertDetails(github()!, security?.alerts?.repositories ?? []);
+        },
+        // Alerts that changed while read are shown as such, but not kept, nor put in place of a full read.
+        { worth: (details) => details.details !== null },
       ),
     );
   });

@@ -209,6 +209,39 @@ describe('MemoryCache', () => {
       expect(failed).toHaveLength(1);
     });
 
+    it("never builds an answer on an old one: what it's made of is read anew", async () => {
+      const cache = new MemoryCache();
+      let stars = 0;
+      const inner = () => cache.wrap('meta', 2000, async () => stars);
+      const outer = () => cache.wrap('page', 5000, async () => `stars: ${await inner()}`);
+      expect(await outer()).toBe('stars: 0');
+      stars = 1;
+      // Both past their time, the meta still young enough to be shown on its own.
+      vi.advanceTimersByTime(5500);
+      expect(await outer()).toBe('stars: 0');
+      await vi.runAllTimersAsync();
+      // The page was read again on a new meta, not on the old one.
+      expect(await outer()).toBe('stars: 1');
+    });
+
+    it('waits on the newer one already on its way when the old one is too old to show', async () => {
+      const cache = new MemoryCache();
+      let n = 0;
+      const load = () => new Promise<number>((resolve) => setTimeout(() => resolve(++n), 100));
+      const first = cache.wrap('k', 1000, load);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await first).toBe(1);
+      vi.advanceTimersByTime(1500);
+      expect(await cache.wrap('k', 1000, load)).toBe(1);
+      // A newer one is on its way: past the time an old one may be shown, or with none wanted, that one.
+      vi.advanceTimersByTime(1000 * STALE_FOR);
+      const late = cache.wrap('k', 1000, load);
+      const strict = cache.wrap('k', 1000, load, { stale: false });
+      await vi.advanceTimersByTimeAsync(100);
+      expect([await late, await strict]).toEqual([2, 2]);
+      expect(n).toBe(2);
+    });
+
     it(`waits for a new one once it's ${STALE_FOR} times past its time`, async () => {
       const cache = new MemoryCache();
       let n = 0;
