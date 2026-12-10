@@ -89,6 +89,7 @@ const REVEALED = [
   '.section-lead',
   '.highlights > div',
   '.pulls picture',
+  '.radar-stage',
   '.points > div',
   '.pages-grid > figure',
   '.privacy-inner > *',
@@ -244,6 +245,149 @@ function setUpLean() {
 /** Where the horizon runs, in pixels below the top of the app's picture: its glow rises behind it. */
 const HORIZON_IN_THE_PICTURE = 36;
 
+/** How long each of Radar's tabs stays before the next one comes. */
+const RADAR_STEP = 6500;
+/** How long one picture takes to come in over the last, as in style.css. */
+const FADE_MS = 800;
+
+/**
+ * Radar's four tabs, one picture at a time, going round on their own with a bar filling under each
+ * while it stays. A tab picked jumps there, and it goes on from it. It waits while the section is off
+ * the screen, and stays on the first for those who prefer less motion.
+ */
+function setUpRadarTour() {
+  const tour = document.querySelector<HTMLElement>('[data-radar-tour]');
+  const section = tour?.closest<HTMLElement>('section');
+  if (!tour || !section) return;
+  const frames = [...tour.querySelectorAll<HTMLElement>('[data-radar-frame]')];
+  const tabs = [...section.querySelectorAll<HTMLButtonElement>('[data-radar-tab]')];
+  if (!frames.length || frames.length !== tabs.length) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  section.style.setProperty('--radar-step', `${RADAR_STEP}ms`);
+  section.classList.toggle('radar-tour-still', still);
+
+  // As the page's own phone layout, in style.css.
+  const phone = matchMedia('(max-width: 640px)');
+  let at = 0;
+  let timer = 0;
+  let visible = false;
+  // Keyboard focus on the tabs or the arrows: it holds, so it never changes under someone reading.
+  let focused = false;
+
+  let leaving = 0;
+  const show = (index: number) => {
+    const last = frames.find((frame) => frame.classList.contains('is-active'));
+    at = index;
+    frames.forEach((frame, i) => {
+      frame.classList.toggle('is-active', i === index);
+      frame.classList.toggle('is-leaving', frame === last && i !== index);
+      // Only the picture on screen is read out; aria-hidden needs its value said.
+      if (i === index) frame.removeAttribute('aria-hidden');
+      else frame.setAttribute('aria-hidden', 'true');
+    });
+    // Once the new one covers it, the last one goes, out of sight.
+    window.clearTimeout(leaving);
+    leaving = window.setTimeout(() => {
+      for (const frame of frames) frame.classList.remove('is-leaving');
+    }, FADE_MS);
+    tabs.forEach((tab, i) => {
+      // Drawn again from empty, so its bar starts filling from the start.
+      tab.setAttribute('aria-selected', 'false');
+      tab.classList.toggle('is-done', i < index);
+      tab.tabIndex = i === index ? 0 : -1;
+    });
+    void tabs[index]?.offsetWidth;
+    tabs[index]?.setAttribute('aria-selected', 'true');
+  };
+  const playing = () => !still && visible && !focused && !document.hidden;
+  // The next one after the time this one gets; nothing while it isn't going on its own.
+  const schedule = () => {
+    window.clearTimeout(timer);
+    section.classList.toggle('radar-tour-still', !playing());
+    if (!playing()) return;
+    timer = window.setTimeout(() => {
+      show((at + 1) % frames.length);
+      schedule();
+    }, RADAR_STEP);
+  };
+  // Picked by hand: always shown, whether or not it goes on its own from there.
+  const pick = (index: number) => {
+    show((index + frames.length) % frames.length);
+    schedule();
+  };
+
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => {
+      // On a phone, a tap anywhere goes on to the next one (below); elsewhere, to the tab tapped.
+      if (!phone.matches) pick(i);
+    });
+    tab.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) return;
+      // From the one on screen: the tour may have gone on since this tab took focus.
+      pick(at + step);
+      tabs[at]?.focus();
+    });
+  });
+  // On a phone, the picture, the bars and the words are one thing to tap: each tap, the next one.
+  for (const part of [tour, tabs[0]?.parentElement]) {
+    part?.addEventListener('click', () => {
+      if (phone.matches) pick(at + 1);
+    });
+  }
+  // The arrows beside the picture: one tab back or forth, and on from there.
+  for (const arrow of tour.querySelectorAll<HTMLButtonElement>('[data-radar-step]')) {
+    arrow.addEventListener('click', () => pick(at + (Number(arrow.dataset.radarStep) || 1)));
+  }
+  const controls = [tour, tabs[0]?.parentElement].filter((part): part is HTMLElement => Boolean(part));
+  for (const part of controls) {
+    part.addEventListener('focusin', (event) => {
+      if (!(event.target instanceof HTMLElement) || !event.target.matches(':focus-visible')) return;
+      focused = true;
+      schedule();
+    });
+    part.addEventListener('focusout', (event) => {
+      if (controls.some((c) => event.relatedTarget instanceof Node && c.contains(event.relatedTarget)))
+        return;
+      focused = false;
+      // Its time starts again, its bar with it.
+      show(at);
+      schedule();
+    });
+  }
+  new IntersectionObserver(([entry]) => {
+    const was = visible;
+    visible = Boolean(entry?.isIntersecting);
+    // Back on screen: the one there gets its whole time again.
+    if (visible && !was) show(at);
+    schedule();
+  }).observe(section);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) show(at);
+    schedule();
+  });
+
+  // On a phone, only the tab on screen has its words, under the row of bars: the room they take is
+  // the longest one's, so nothing below moves as they change.
+  const tabsRow = tabs[0]?.parentElement;
+  const roomForWords = () => {
+    if (!tabsRow) return;
+    const tallest = Math.max(
+      ...tabs.map((tab) => {
+        const words = [...tab.querySelectorAll<HTMLElement>('.radar-tab-title, .radar-tab-text')];
+        return words.reduce((sum, w) => sum + w.offsetHeight, 0);
+      }),
+    );
+    tabsRow.style.setProperty('--radar-words', `${tallest}px`);
+  };
+  roomForWords();
+  window.addEventListener('resize', roomForWords);
+  document.fonts?.ready.then(roomForWords).catch(() => {});
+
+  show(0);
+  schedule();
+}
+
 /** The planet at the end of the page, its days drawn over it. */
 function setUpPlanet() {
   const canvas = document.querySelector<HTMLCanvasElement>('[data-planet]');
@@ -254,6 +398,7 @@ function setUpPlanet() {
 setUpFloor();
 setUpLean();
 setUpPlanet();
+setUpRadarTour();
 setUpStarDepth();
 setUpReveal();
 setUpCopy();

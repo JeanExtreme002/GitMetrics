@@ -343,6 +343,188 @@
         </div>
       </section>
 
+      <section class="radar" id="radar">
+        <div class="container">
+          <h2 class="radar-title">
+            See how the work flows, <span class="accent">for you and your team.</span>
+          </h2>
+          <p class="section-lead radar-lead">
+            Pick yourself, a teammate or a maintainer, and a period: how long work takes to merge and review,
+            when it happens and who works together.
+          </p>
+          <div class="radar-stage" data-radar-tour>
+            <button
+              type="button"
+              class="radar-arrow radar-arrow-prev"
+              data-radar-step="-1"
+              aria-label="Previous tab"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path
+                  d="M15 6l-6 6 6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="radar-arrow radar-arrow-next"
+              data-radar-step="1"
+              aria-label="Next tab"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path
+                  d="M9 6l6 6-6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <div class="radar-frames">
+              <picture class="radar-frame is-active" data-radar-frame>
+                <source
+                  type="image/webp"
+                  srcset="
+                    /img/radar-overview-640.webp   640w,
+                    /img/radar-overview-1040.webp 1040w,
+                    /img/radar-overview-1600.webp 1600w,
+                    /img/radar-overview-2080.webp 2080w
+                  "
+                  sizes="(max-width: 1080px) calc(100vw - 40px), 1040px"
+                />
+                <img
+                  src="/radar-overview.png"
+                  alt="Radar's overview: a project maintainer's pull requests and reviews over 90 days, a few sentences on what stands out, and their activity week by week"
+                  width="1466"
+                  height="1085"
+                  loading="lazy"
+                />
+              </picture>
+              <picture class="radar-frame" data-radar-frame aria-hidden="true">
+                <source
+                  type="image/webp"
+                  srcset="
+                    /img/radar-when-640.webp   640w,
+                    /img/radar-when-1040.webp 1040w,
+                    /img/radar-when-1600.webp 1600w,
+                    /img/radar-when-2080.webp 2080w
+                  "
+                  sizes="(max-width: 1080px) calc(100vw - 40px), 1040px"
+                />
+                <img
+                  src="/radar-when.png"
+                  alt="Radar's When they work: the days and hours with the most activity, and the pull requests by size"
+                  width="1466"
+                  height="1085"
+                  loading="lazy"
+                />
+              </picture>
+              <picture class="radar-frame" data-radar-frame aria-hidden="true">
+                <source
+                  type="image/webp"
+                  srcset="
+                    /img/radar-where-640.webp   640w,
+                    /img/radar-where-1040.webp 1040w,
+                    /img/radar-where-1600.webp 1600w,
+                    /img/radar-where-2080.webp 2080w
+                  "
+                  sizes="(max-width: 1080px) calc(100vw - 40px), 1040px"
+                />
+                <img
+                  src="/radar-where.png"
+                  alt="Radar's Where and with whom: the repositories involved, who reviews their pull requests, how they review and whose they review"
+                  width="1466"
+                  height="1085"
+                  loading="lazy"
+                />
+              </picture>
+              <picture class="radar-frame" data-radar-frame aria-hidden="true">
+                <source
+                  type="image/webp"
+                  srcset="
+                    /img/radar-pulls-640.webp   640w,
+                    /img/radar-pulls-1040.webp 1040w,
+                    /img/radar-pulls-1600.webp 1600w,
+                    /img/radar-pulls-2080.webp 2080w
+                  "
+                  sizes="(max-width: 1080px) calc(100vw - 40px), 1040px"
+                />
+                <img
+                  src="/radar-pulls.png"
+                  alt="Radar's Pull requests: each one opened in the period, with its repository, age and lines changed"
+                  width="1466"
+                  height="1085"
+                  loading="lazy"
+                />
+              </picture>
+            </div>
+          </div>
+          <div class="radar-tabs" role="tablist" aria-label="Radar's tabs">
+            <button
+              type="button"
+              role="tab"
+              class="radar-tab"
+              data-radar-tab
+              aria-selected="true"
+              aria-label="The pace, in plain words"
+            >
+              <span class="radar-tab-progress" aria-hidden="true"></span>
+              <span class="radar-tab-title">The pace, in plain words</span>
+              <span class="radar-tab-text"
+                >How much was opened, merged and reviewed, and how long each step took.</span
+              >
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="radar-tab"
+              data-radar-tab
+              aria-selected="false"
+              aria-label="When the work happens"
+            >
+              <span class="radar-tab-progress" aria-hidden="true"></span>
+              <span class="radar-tab-title">When the work happens</span>
+              <span class="radar-tab-text"
+                >The days and hours with the most activity, in your own time zone.</span
+              >
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="radar-tab"
+              data-radar-tab
+              aria-selected="false"
+              aria-label="Who works together"
+            >
+              <span class="radar-tab-progress" aria-hidden="true"></span>
+              <span class="radar-tab-title">Who works together</span>
+              <span class="radar-tab-text">The repositories involved, and who reviews whose work.</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="radar-tab"
+              data-radar-tab
+              aria-selected="false"
+              aria-label="Every pull request"
+            >
+              <span class="radar-tab-progress" aria-hidden="true"></span>
+              <span class="radar-tab-title">Every pull request</span>
+              <span class="radar-tab-text"
+                >Each one, a click from its details, and all of it as a Markdown summary to share.</span
+              >
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section class="privacy" id="privacy">
         <div class="container privacy-inner">
           <div>

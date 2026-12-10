@@ -1067,6 +1067,260 @@ section h2 {
   font-size: 14px;
 }
 
+/* Radar: the feature with the most to show. */
+.radar {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  /* Room under its points before the privacy section's line. */
+  padding: 112px 0 80px;
+}
+
+.radar .radar-title {
+  max-width: 760px;
+  margin: 0 auto;
+  font-size: clamp(30px, 4.2vw, 46px);
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.radar-lead {
+  max-width: 600px;
+}
+
+/* The picture, raised off the scope: a deep shadow and the faintest red light along its edge. */
+.radar-stage {
+  position: relative;
+  margin-top: 44px;
+}
+
+.radar-stage::before {
+  content: '';
+  position: absolute;
+  inset: 6% 8% -4%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(229, 56, 59, 0.16), transparent 70%);
+  filter: blur(40px);
+}
+
+.radar-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Radar's four tabs, one at a time, fading into each other in place. */
+.radar-frames {
+  display: grid;
+}
+
+.radar-frame {
+  grid-area: 1 / 1;
+  opacity: 0;
+}
+
+/* The next one comes in over the last, which stays whole under it until covered: a slow, even
+   dissolve, with no dip to the page in between. */
+.radar-frame.is-active {
+  z-index: 2;
+  opacity: 1;
+  transition: opacity 800ms ease-in-out;
+}
+
+.radar-frame.is-leaving {
+  z-index: 1;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radar-frame.is-active {
+    transition: none;
+  }
+}
+
+/* Arrows on either side of the picture, back and forth through the tabs: only where the page has
+   room for them beside it, never over the picture. */
+.radar-arrow {
+  display: none;
+}
+
+@media (min-width: 1200px) {
+  .radar-arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    background: rgba(17, 22, 29, 0.82);
+    color: var(--muted);
+    cursor: pointer;
+    translate: 0 -50%;
+    backdrop-filter: blur(6px);
+    transition:
+      color 150ms ease,
+      border-color 150ms ease,
+      background 150ms ease;
+  }
+
+  .radar-arrow:hover {
+    border-color: rgba(240, 246, 252, 0.4);
+    background: rgba(28, 34, 43, 0.92);
+    color: var(--text);
+  }
+
+  .radar-arrow:focus-visible {
+    outline: 2px solid var(--red);
+    outline-offset: 2px;
+  }
+
+  .radar-arrow-prev {
+    left: -68px;
+  }
+
+  .radar-arrow-next {
+    right: -68px;
+  }
+}
+
+/* Under the picture, one bar per tab, as wide as the picture: the ones shown are full, the one on
+   screen fills while it stays, the ones to come are empty. Its name under each bar. */
+.radar-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 32px;
+  margin-top: 28px;
+}
+
+.radar-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: color 200ms ease;
+}
+
+/* The one on screen has its title in full white; the others keep readable greys, and their bars
+   say where they stand. */
+.radar-tab:hover,
+.radar-tab[aria-selected='true'] {
+  color: var(--text);
+}
+
+.radar-tab-title {
+  margin-top: 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.radar-tab-text {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.radar-tab:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.radar-tab-progress {
+  position: relative;
+  order: -1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.radar-tab-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--red);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.radar-tab.is-done .radar-tab-progress::after {
+  transform: scaleX(1);
+  background: rgba(229, 56, 59, 0.45);
+}
+
+.radar-tab[aria-selected='true'] .radar-tab-progress::after {
+  animation: radar-progress var(--radar-step, 6500ms) linear forwards;
+}
+
+/* Kept on one tab (less motion asked for): its bar stays full. */
+.radar-tour-still .radar-tab[aria-selected='true'] .radar-tab-progress::after {
+  animation: none;
+  transform: scaleX(1);
+}
+
+@keyframes radar-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .radar {
+    padding-top: 80px;
+  }
+
+  /* On a phone: the four bars in a row, each one a way to its tab, and only the words of the one on
+     screen under them, in room as tall as the longest one's (set from main.ts), so nothing moves. */
+  /* Tapped anywhere, it goes on to the next one. */
+  .radar-frames,
+  .radar-tabs {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .radar-tabs {
+    position: relative;
+    gap: 8px;
+    padding-bottom: var(--radar-words, 96px);
+  }
+
+  .radar-tab {
+    padding: 10px 0;
+  }
+
+  .radar-tab-title,
+  .radar-tab-text {
+    position: absolute;
+    right: 0;
+    left: 0;
+  }
+
+  .radar-tab-title {
+    top: 30px;
+    margin-top: 0;
+  }
+
+  .radar-tab-text {
+    top: 58px;
+  }
+
+  .radar-tab:not([aria-selected='true']) .radar-tab-title,
+  .radar-tab:not([aria-selected='true']) .radar-tab-text {
+    visibility: hidden;
+  }
+}
+
 /* Privacy: three plain promises, and the app's own startup output as proof. */
 .privacy {
   position: relative;

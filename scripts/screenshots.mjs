@@ -1,4 +1,4 @@
-// Regenerates the pictures in assets/ (overview, pages grid, pull request, and the sign-in screen in
+// Regenerates the pictures in assets/ (overview, pages grid, pull request, Radar, and the sign-in screen in
 // dark and in light) from the real app, so they follow any change to how its pages look:
 //
 //   npm run screenshots
@@ -26,6 +26,10 @@ const assets = path.join(root, 'assets');
 const REPO = '/r/JeanExtreme002/FlightRadarAPI';
 const OVERVIEW = '/r/microsoft/vscode';
 const PULL = '/r/microsoft/vscode/pull/345729';
+/** Radar on one public repository, so its numbers come from public pull requests only. */
+const RADAR = '/radar?user=roblourens&in=microsoft%2Fvscode&days=90';
+/** Radar's tabs, one picture each, as the landing page shows them in turn. */
+const RADAR_VIEWS = ['overview', 'when', 'where', 'pulls'];
 
 /** The pages in the grid, each with its caption and the range its chart shows. */
 const GRID = [
@@ -80,28 +84,32 @@ async function waitForServer(url, child) {
  * Opens a page, in dark mode unless `scheme` says light, and waits until it has loaded everything it
  * shows. `storage` holds other choices the app keeps in localStorage, set before the page loads.
  */
-async function open(browser, base, url, viewport, storage = {}, scheme = 'dark') {
+async function open(browser, base, url, viewport, storage = {}, scheme = 'dark', wait = 60_000) {
   const page = await browser.newPage({ viewport, colorScheme: scheme, deviceScaleFactor: 2 });
   await page.addInitScript(
     ({ saved, scheme }) => {
       localStorage.setItem('mantine-color-scheme-value', scheme);
+      // The sidebar's accounts hidden, as its eye does: the organizations you belong to stay yours.
+      localStorage.setItem('gitmetrics:accounts-hidden', 'true');
+      // Days and hours told in Seattle's time, wherever the pictures are taken.
+      localStorage.setItem('gitmetrics:time-zone', JSON.stringify('America/Los_Angeles'));
       for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
     },
     { saved: storage, scheme },
   );
   await page.goto(base + url);
-  await settle(page);
+  await settle(page, wait);
   return page;
 }
 
 /** Waits for the requests to end and the loading placeholders to go, then for charts to draw. */
-async function settle(page) {
-  await page.waitForLoadState('networkidle', { timeout: 60_000 });
+async function settle(page, wait = 60_000) {
+  await page.waitForLoadState('networkidle', { timeout: wait });
   await page.waitForFunction(
     () => !globalThis.document.querySelector('.mantine-Skeleton-root, .mantine-Loader-root'),
     null,
     {
-      timeout: 60_000,
+      timeout: wait,
     },
   );
   await page.waitForTimeout(1200);
@@ -252,6 +260,16 @@ async function main() {
     const pullShot = await pull.screenshot();
     await pull.close();
 
+    // Each of Radar's four tabs, for the landing page to go through. A busy person's few months are
+    // many searches: the first gets longer to read them, the rest come from what it read.
+    const radarShots = [];
+    for (const view of RADAR_VIEWS) {
+      const url = view === 'overview' ? RADAR : `${RADAR}&view=${view}`;
+      const radar = await open(browser, base, url, { width: 1440, height: 1010 }, {}, 'dark', 300_000);
+      radarShots.push({ view, shot: await radar.screenshot() });
+      await radar.close();
+    }
+
     const tiles = [];
     for (const tile of GRID) {
       const page = await open(browser, base, tile.path, { width: 1440, height: 1000 });
@@ -288,6 +306,21 @@ async function main() {
       }),
       'pull-request.png',
     );
+    for (const { view, shot } of radarShots) {
+      await render(
+        browser,
+        windowFrame({
+          image: dataUrl(shot),
+          width: 1442,
+          content: 1010,
+          bar: 40,
+          title: 'GitMetrics',
+          pad: '12px 12px 20px',
+          shadow: '0 4px 10px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.12)',
+        }),
+        `radar-${view}.png`,
+      );
+    }
     // Both kept; the README and the landing page show the light one.
     for (const [scheme, file] of [
       ['dark', 'sign-in.png'],
