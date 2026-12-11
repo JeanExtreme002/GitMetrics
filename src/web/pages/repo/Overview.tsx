@@ -158,17 +158,28 @@ function Counters({
   contributors: number | null;
   spread?: boolean;
 }) {
-  return (
-    <Group
-      gap="xl"
-      wrap="wrap"
-      justify={spread ? 'space-between' : 'flex-start'}
-      style={{ rowGap: 'var(--mantine-spacing-md)' }}
-    >
+  const items = (
+    <>
       <RepoCounter icon={IconStar} value={repo.stars} label="stars" />
       <RepoCounter icon={IconGitFork} value={repo.forks} label="forks" />
       <RepoCounter icon={IconEye} value={repo.subscribers} label="watchers" />
       {contributors !== null && <RepoCounter icon={IconUsers} value={contributors} label="contributors" />}
+    </>
+  );
+  // In the side column, one row however large the numbers: each counter a column of its own, the
+  // space between them shared, rather than wrapping the last one onto a line alone.
+  if (spread) {
+    return (
+      <div className="overview-counters-box">
+        <Group gap="sm" wrap="nowrap" justify="space-between" className="overview-counters">
+          {items}
+        </Group>
+      </div>
+    );
+  }
+  return (
+    <Group gap="xl" wrap="wrap" style={{ rowGap: 'var(--mantine-spacing-md)' }}>
+      {items}
     </Group>
   );
 }
