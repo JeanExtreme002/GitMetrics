@@ -2112,6 +2112,49 @@ a.pull-row {
   border-bottom: 0;
 }
 
+/* Each notification with its own way out: a quiet X in its corner, shown on hover or focus (always,
+   faintly, on touch screens), and the row folds away when it's used. */
+.monitor-item {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 180ms ease,
+    opacity 180ms ease;
+}
+
+.monitor-item[data-leaving] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.monitor-item-inner {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.monitor-dismiss.mantine-CloseButton-root {
+  position: absolute;
+  /* Halfway down the notification, however many lines it takes. */
+  top: 50%;
+  right: 10px;
+  translate: 0 -50%;
+  color: var(--mantine-color-dimmed);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.monitor-item:hover .monitor-dismiss,
+.monitor-dismiss:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .monitor-dismiss.mantine-CloseButton-root {
+    opacity: 0.6;
+  }
+}
+
 .monitor-row[data-unread] {
   background: var(--mantine-color-default-hover);
 }

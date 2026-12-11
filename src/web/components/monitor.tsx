@@ -4,6 +4,7 @@ import {
   Avatar,
   Box,
   Button,
+  CloseButton,
   Group,
   Indicator,
   Modal,
@@ -347,7 +348,7 @@ export function MonitorBell() {
                     className="group-action"
                     onClick={() => clear.mutate((data?.notifications ?? []).map((n) => n.id))}
                   >
-                    Clear
+                    Clear all
                   </UnstyledButton>
                 )}
               </Group>
@@ -361,7 +362,17 @@ export function MonitorBell() {
               >
                 <Box className="monitor-list">
                   {data.notifications.map((n) => (
-                    <NotificationRow key={n.id} notification={n} onOpen={close} />
+                    <NotificationRow
+                      key={n.id}
+                      notification={n}
+                      onOpen={close}
+                      onDismiss={() =>
+                        clear.mutateAsync([n.id]).then(
+                          () => true,
+                          () => false,
+                        )
+                      }
+                    />
                   ))}
                 </Box>
               </ScrollArea.Autosize>
@@ -422,10 +433,15 @@ function WatchedRow({ person, onOpen }: { person: Watched; onOpen: () => void })
 function NotificationRow({
   notification: n,
   onOpen,
+  onDismiss,
 }: {
   notification: MonitorNotification;
   onOpen: () => void;
+  /** Removes this one alone, once it has folded away: whether it was. */
+  onDismiss: () => Promise<boolean>;
 }) {
+  const [leaving, setLeaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const inApp = n.kind.startsWith('pr-') && n.number != null;
   // The repository's name without its owner, to leave room on the line; the whole of it on hover.
   const name = n.repo.split('/').pop() ?? n.repo;
@@ -435,7 +451,9 @@ function NotificationRow({
       gap={10}
       wrap="nowrap"
       align="flex-start"
-      px="md"
+      pl="md"
+      // Room on the right for the X beside it.
+      pr={40}
       py={8}
       className="monitor-row"
       data-unread={!n.read || undefined}
@@ -462,7 +480,7 @@ function NotificationRow({
       </Box>
     </Group>
   );
-  return inApp ? (
+  const link = inApp ? (
     <UnstyledButton
       component={Link}
       to={`/r/${n.repo}/pull/${n.number}`}
@@ -484,5 +502,62 @@ function NotificationRow({
     >
       {body}
     </UnstyledButton>
+  );
+  // The way to remove this one beside the link, not in it: a button can't sit inside a link. It
+  // folds away, then goes.
+  return (
+    // Leaving, out of reach of the keyboard and screen readers; back within it if it stays.
+    <div className="monitor-item" data-leaving={leaving || undefined} inert={leaving || undefined}>
+      <div className="monitor-item-inner">
+        {link}
+        <Tooltip label="Dismiss" openDelay={400}>
+          <CloseButton
+            size="sm"
+            className="monitor-dismiss"
+            aria-label={`Dismiss: ${n.login} ${KIND_VERB[n.kind]} ${n.title}`}
+            onClick={(event) => {
+              const button = event.currentTarget;
+              // Used from the keyboard, the focus goes on to the next one's X (or the one before,
+              // or the panel itself), rather than back to the top of the page with the row.
+              if (button === document.activeElement) {
+                const item = button.closest('.monitor-item');
+                // The nearest that's staying, after this one or before it: not one already leaving.
+                const staying = (
+                  from: Element | null | undefined,
+                  step: 'nextElementSibling' | 'previousElementSibling',
+                ) => {
+                  let at = from?.[step];
+                  while (at?.hasAttribute('data-leaving')) at = at[step];
+                  return at;
+                };
+                const sibling =
+                  staying(item, 'nextElementSibling') ?? staying(item, 'previousElementSibling');
+                const next =
+                  sibling?.querySelector<HTMLElement>('.monitor-dismiss') ??
+                  button.closest<HTMLElement>('[role="dialog"]');
+                next?.focus();
+              }
+              setFailed(false);
+              setLeaving(true);
+              window.setTimeout(() => {
+                void onDismiss().then((done) => {
+                  // Not removed: back as it was, saying so, to try again.
+                  if (!done) {
+                    setLeaving(false);
+                    setFailed(true);
+                  }
+                });
+              }, 180);
+            }}
+          />
+        </Tooltip>
+        {failed && (
+          // Said aloud too: the focus has moved on to another row by then.
+          <Text size="xs" c="red" px="md" pb={8} role="alert">
+            Couldn&apos;t dismiss it. Try again.
+          </Text>
+        )}
+      </div>
+    </div>
   );
 }
