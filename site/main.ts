@@ -472,6 +472,9 @@ function setUpHeroTour() {
   let at = 0;
   let leaving = 0;
   let beats: number[] = [];
+  // Which round of beats is the live one: a click left waiting on a picture from an earlier round
+  // (paused, then started again) must not turn the page under the new one.
+  let round = 0;
   let visible = false;
   const show = (index: number) => {
     const last = frames[at];
@@ -488,6 +491,7 @@ function setUpHeroTour() {
   };
   const playing = () => visible && !document.hidden;
   const stop = () => {
+    round++;
     for (const beat of beats) window.clearTimeout(beat);
     beats = [];
   };
@@ -496,6 +500,7 @@ function setUpHeroTour() {
     stop();
     if (!playing()) return;
     const next = (at + 1) % frames.length;
+    const mine = round;
     void fetchFrame(frames[next]!);
     const beat = (ms: number, run: () => void) => beats.push(window.setTimeout(run, ms));
     beat(HERO_LOOK, () => pointTo(frames[at]!, 'look'));
@@ -504,7 +509,7 @@ function setUpHeroTour() {
     beat(HERO_NEXT, async () => {
       // Not there yet: the pointer waits on the link until it is; one that can't load ends the tour.
       if (!(await fetchFrame(frames[next]!))) return;
-      if (!playing()) return;
+      if (mine !== round || !playing()) return;
       show(next);
       void fetchFrame(frames[(next + 1) % frames.length]!);
       play();
