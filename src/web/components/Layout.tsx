@@ -5,6 +5,7 @@ import {
   Avatar,
   Box,
   Burger,
+  Button,
   CloseButton,
   CopyButton,
   Group,
@@ -58,10 +59,11 @@ import {
   IconUsersGroup,
 } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { api, post } from '../lib/api';
+import { markUpdating } from '../lib/stopped';
 import { cleanText, compact, num, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { useRecentRepos } from '../lib/recent';
@@ -613,15 +615,21 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
 }
 
 /**
- * A newer GitMetrics is on npm: a small card in the bottom right corner with the command that
- * updates it. Started through npx GitMetrics updates itself, so this mostly shows for a global
- * install. Closing it hides it for a week, or until an even newer version comes out.
+ * A newer GitMetrics is on npm: a small card in the bottom right corner. Started through npx, one
+ * click restarts into it; installed with npm, it gives the command that updates it. GitMetrics
+ * looks again every hour while it runs, and the page asks it now and then, so one left open for
+ * days still hears of it. Closing it hides it for a week, or until an even newer version comes out.
  */
 function UpdatePopup() {
   const { data } = useQuery({
     queryKey: ['update'],
     queryFn: () => api<UpdateInfo>('/update'),
     staleTime: Infinity,
+    refetchInterval: 15 * 60_000,
+  });
+  const restart = useMutation({
+    mutationFn: () => post<{ version: string }>('/update/restart'),
+    onSuccess: (answer) => markUpdating(answer.version),
   });
   const [dismissed, setDismissed] = useLocalStorage<Dismissed | null>({
     key: 'gitmetrics:update-dismissed',
@@ -646,28 +654,53 @@ function UpdatePopup() {
                 onClick={() => setDismissed({ version: data?.latest ?? '', at: Date.now() })}
               />
             </Group>
-            <Text size="sm" mt="md" lh={1.5}>
-              You are missing the latest features and fixes. Update now, then start GitMetrics again:
-            </Text>
-            <Group gap={8} wrap="nowrap" mt={10} className="update-command">
-              <Text component="code" size="xs" truncate>
-                <span className="update-prompt" aria-hidden>
-                  ${' '}
-                </span>
-                {data?.command}
-              </Text>
-              <CopyButton value={data?.command ?? ''}>
-                {({ copied, copy }) => (
-                  <UnstyledButton
-                    onClick={copy}
-                    className="group-action"
-                    aria-label="Copy the update command"
-                  >
-                    {copied ? 'Copied' : 'Copy'}
-                  </UnstyledButton>
+            {data?.restart ? (
+              <>
+                <Text size="sm" mt="md" lh={1.5}>
+                  You are missing the latest features and fixes. GitMetrics restarts into {data.latest}, and
+                  this page comes back on its own.
+                </Text>
+                <Button
+                  mt="md"
+                  fullWidth
+                  color="dark"
+                  loading={restart.isPending}
+                  onClick={() => restart.mutate()}
+                >
+                  Restart to update
+                </Button>
+                {restart.isError && (
+                  <Text size="xs" c="red" mt={8}>
+                    Couldn&apos;t start the new version. Try again in a moment.
+                  </Text>
                 )}
-              </CopyButton>
-            </Group>
+              </>
+            ) : (
+              <>
+                <Text size="sm" mt="md" lh={1.5}>
+                  You are missing the latest features and fixes. Update now, then start GitMetrics again:
+                </Text>
+                <Group gap={8} wrap="nowrap" mt={10} className="update-command">
+                  <Text component="code" size="xs" truncate>
+                    <span className="update-prompt" aria-hidden>
+                      ${' '}
+                    </span>
+                    {data?.command}
+                  </Text>
+                  <CopyButton value={data?.command ?? ''}>
+                    {({ copied, copy }) => (
+                      <UnstyledButton
+                        onClick={copy}
+                        className="group-action"
+                        aria-label="Copy the update command"
+                      >
+                        {copied ? 'Copied' : 'Copy'}
+                      </UnstyledButton>
+                    )}
+                  </CopyButton>
+                </Group>
+              </>
+            )}
           </Paper>
         )}
       </Transition>

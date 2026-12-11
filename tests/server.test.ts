@@ -384,9 +384,68 @@ describe('local server', () => {
   it('tells the web app about an update found when the CLI started', async () => {
     const update = { current: '1.2.0', latest: '1.3.0', available: true, command: 'npm install -g x' };
     const withUpdate = createApp({ dataDir: dir, fetchImpl: fakeFetch(github), update });
-    expect(await (await request(withUpdate, '/api/update')).json()).toEqual(update);
+    expect(await (await request(withUpdate, '/api/update')).json()).toEqual({ ...update, restart: false });
     // Not checked (a checkout, or the check turned off): nothing to offer.
     expect(await (await request(make(), '/api/update')).json()).toMatchObject({ available: false });
+  });
+
+  it('hears of an update found while it runs, and restarts into it on request', async () => {
+    const headers = { 'x-gitmetrics': '1' };
+    let update = {
+      current: '1.2.0',
+      latest: '1.2.0',
+      available: false,
+      command: 'npx @gitmetrics/app@latest',
+    };
+    const restarts: string[] = [];
+    const app = createApp({
+      dataDir: dir,
+      fetchImpl: fakeFetch(github),
+      update: () => update,
+      restart: () => {
+        restarts.push(update.latest);
+        return true;
+      },
+    });
+    expect(await (await request(app, '/api/update')).json()).toMatchObject({
+      available: false,
+      restart: false,
+    });
+    // Nothing newer yet: nothing to restart into.
+    expect((await request(app, '/api/update/restart', { method: 'POST', headers })).status).toBe(400);
+
+    // Found an hour later, while running.
+    update = { ...update, latest: '1.3.0', available: true };
+    expect(await (await request(app, '/api/update')).json()).toMatchObject({
+      latest: '1.3.0',
+      restart: true,
+    });
+    // Only with the app's own header, as every write.
+    expect((await request(app, '/api/update/restart', { method: 'POST' })).status).toBe(403);
+    const res = await request(app, '/api/update/restart', { method: 'POST', headers });
+    expect(await res.json()).toEqual({ ok: true, version: '1.3.0' });
+    expect(restarts).toEqual(['1.3.0']);
+  });
+
+  it('offers no restart when installed with npm, or when the new one can not start', async () => {
+    const headers = { 'x-gitmetrics': '1' };
+    const installed = { current: '1.2.0', latest: '1.3.0', available: true, command: 'npm install -g x' };
+    const global = createApp({
+      dataDir: dir,
+      fetchImpl: fakeFetch(github),
+      update: installed,
+      restart: () => true,
+    });
+    expect(await (await request(global, '/api/update')).json()).toMatchObject({ restart: false });
+
+    const viaNpx = { ...installed, command: 'npx @gitmetrics/app@latest' };
+    const failing = createApp({
+      dataDir: dir,
+      fetchImpl: fakeFetch(github),
+      update: viaNpx,
+      restart: () => false,
+    });
+    expect((await request(failing, '/api/update/restart', { method: 'POST', headers })).status).toBe(500);
   });
 
   it('rejects requests that are not addressed to localhost', async () => {

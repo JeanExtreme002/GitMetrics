@@ -99,8 +99,13 @@ export interface AppOptions {
   collectEvery?: number;
   /** How often the people you monitor are checked, in milliseconds; off when not given, as in tests. */
   monitorEvery?: number;
-  /** What the CLI found out about updates when it started. */
-  update?: UpdateInfo;
+  /** What the CLI knows about updates: checked when it started, and again every hour while it runs. */
+  update?: UpdateInfo | (() => UpdateInfo | undefined);
+  /**
+   * Starts the newer version, which takes this one's place on its port once it's ready; whether it
+   * could be started. Only through npx, where that's how GitMetrics updates.
+   */
+  restart?: () => boolean;
   /** How to start this GitMetrics again, for a shortcut and the start with the computer. */
   launch?: Omit<LaunchEnvironment, 'dataDir'>;
   /** Ends GitMetrics, for the Quit in Settings: the CLI's, as a test must not end. */
@@ -204,11 +209,28 @@ export function createApp(options: AppOptions = {}) {
     return c.json({ error: 'Something went wrong on the local server.', status: 500 }, 500);
   });
 
-  app.get('/api/update', (c) =>
-    c.json(
-      options.update ?? ({ current: '', latest: null, available: false, command: null } satisfies UpdateInfo),
-    ),
-  );
+  const currentUpdate = () =>
+    (typeof options.update === 'function' ? options.update() : options.update) ??
+    ({ current: '', latest: null, available: false, command: null } satisfies UpdateInfo);
+
+  app.get('/api/update', (c) => {
+    const update = currentUpdate();
+    return c.json({
+      ...update,
+      restart: Boolean(options.restart && update.available && update.command?.startsWith('npx ')),
+    } satisfies UpdateInfo);
+  });
+
+  // Brings the newer version in: it starts beside this one and takes its place once it's ready, so
+  // the page only has to wait and reload. This one keeps running until then, and if it never comes.
+  app.post('/api/update/restart', (c) => {
+    const update = currentUpdate();
+    if (!options.restart || !update.available) {
+      return c.json({ error: 'There is no update to restart into.', status: 400 }, 400);
+    }
+    if (!options.restart()) return c.json({ error: "Couldn't start the new version.", status: 500 }, 500);
+    return c.json({ ok: true, version: update.latest });
+  });
 
   // Auth ------------------------------------------------------------------
 

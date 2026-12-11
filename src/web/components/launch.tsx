@@ -5,6 +5,7 @@ import {
   Center,
   Checkbox,
   Group,
+  Loader,
   Modal,
   Skeleton,
   Stack,
@@ -143,6 +144,70 @@ export function QuitSetting() {
         Quit GitMetrics
       </Button>
     </Group>
+  );
+}
+
+/** How long the newer version may take to start (npx fetches it first) before saying it didn't. */
+const UPDATE_WAIT = 3 * 60_000;
+
+/**
+ * While the newer version starts and takes this one's place: one plain page that waits, then reloads
+ * into it, where it was. If it doesn't come, it says so: the one running stays.
+ */
+export function UpdatingPage({ version }: { version: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    document.title = 'Updating GitMetrics…';
+    const started = Date.now();
+    let done = false;
+    const check = async () => {
+      if (done) return;
+      try {
+        // Never long on one ask: the old one, going away, may leave it hanging.
+        const res = await fetch('/api/update', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+        const body = (await res.json()) as { current?: string };
+        if (body.current === version) {
+          done = true;
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // Between the two: the old one gone, the new one not answering yet.
+      }
+      if (Date.now() - started > UPDATE_WAIT) {
+        done = true;
+        setFailed(true);
+        return;
+      }
+      window.setTimeout(check, 1500);
+    };
+    const first = window.setTimeout(check, 1500);
+    return () => {
+      done = true;
+      window.clearTimeout(first);
+    };
+  }, [version]);
+  return (
+    <Center mih="100dvh" p="lg">
+      <Stack align="center" gap={0} maw={420} ta="center">
+        <Logo size={44} />
+        <Text fw={700} fz={22} mt="lg">
+          {failed ? "GitMetrics couldn't update" : `Updating GitMetrics to ${version}`}
+        </Text>
+        <Text c="dimmed" mt={8}>
+          {failed
+            ? 'The version you had is still running. Reload this page to keep using it.'
+            : 'This page reloads on its own once it is ready.'}
+        </Text>
+        {failed ? (
+          <Button variant="default" mt="xl" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+        ) : (
+          <Loader size="sm" mt="xl" />
+        )}
+      </Stack>
+    </Center>
   );
 }
 

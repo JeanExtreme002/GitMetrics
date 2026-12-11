@@ -280,6 +280,8 @@ export interface UpdateInfo {
   available: boolean;
   /** The command that brings the update in, or null when running from a checkout. */
   command: string | null;
+  /** Whether this GitMetrics can restart into the newer version itself, with a click: started through npx. */
+  restart?: boolean;
 }
 
 /** Repositories anywhere on GitHub that match a quick search. */

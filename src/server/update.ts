@@ -18,6 +18,8 @@ const TIMEOUT = 1500;
 
 /** Set on the process GitMetrics restarts into, so the newer version never restarts again. */
 export const RELAUNCHED = 'GITMETRICS_RELAUNCHED';
+/** Set on the newer version started to take the running one's place, from its Restart to update. */
+export const TAKE_OVER = 'GITMETRICS_TAKE_OVER';
 /** Turns the whole check off. */
 export const NO_UPDATE_CHECK = 'GITMETRICS_NO_UPDATE_CHECK';
 
