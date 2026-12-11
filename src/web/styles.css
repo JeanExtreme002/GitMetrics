@@ -2164,3 +2164,21 @@ input.mantine-Spotlight-search {
     font-size: 13px;
   }
 }
+
+/*
+ * A repository's four counters in its overview's side column: one row however large the numbers.
+ * Where the column is narrow, their small icons give way so the four still fit side by side.
+ */
+.overview-counters-box {
+  container-type: inline-size;
+}
+
+@container (max-width: 330px) {
+  .overview-counters {
+    column-gap: 6px;
+  }
+
+  .overview-counters .counter-icon {
+    display: none;
+  }
+}
