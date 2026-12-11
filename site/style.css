@@ -1888,9 +1888,9 @@ code {
     display: block;
   }
 
-  /* A crop of the app: the pointer's places in the whole picture don't fit it. */
+  /* On the crop of the app, a pointer that reads at its size (main.ts places it on the crop). */
   .hero-cursor {
-    display: none;
+    width: 5%;
   }
 
   /* A corner of the app, not all of it: as wide as its box, and flat, as a crop can't lean. */

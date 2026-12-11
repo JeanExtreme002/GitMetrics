@@ -444,9 +444,20 @@ function setUpHeroTour() {
     return done;
   };
 
-  const pointTo = (where: string | undefined) => {
+  // On a phone the picture is a crop of the app's corner (style.css: the picture 190% as wide as its
+  // box, moved 9% left and 1.5% up, the box 0.95 as tall as wide): places in the whole picture are
+  // moved onto it, and each page has its own place to look at, within what shows.
+  const phone = matchMedia('(max-width: 640px)');
+  const RATIO = 1128 / 1584;
+  const onCrop = ({ x, y }: { x: number; y: number }) => ({
+    x: -9 + 1.9 * x,
+    // Kept above the crop's foot, where it fades out.
+    y: Math.min(92, (-1.5 + 190 * RATIO * (y / 100)) / 0.95),
+  });
+  const pointTo = (frame: HTMLElement, what: 'look' | 'link') => {
     if (!cursor) return;
-    const { x, y } = place(where);
+    const where = what === 'look' && phone.matches ? frame.dataset.lookPhone : frame.dataset[what];
+    const { x, y } = phone.matches ? onCrop(place(where)) : place(where);
     cursor.style.left = `${x}%`;
     cursor.style.top = `${y}%`;
   };
@@ -487,8 +498,8 @@ function setUpHeroTour() {
     const next = (at + 1) % frames.length;
     void fetchFrame(frames[next]!);
     const beat = (ms: number, run: () => void) => beats.push(window.setTimeout(run, ms));
-    beat(HERO_LOOK, () => pointTo(frames[at]!.dataset.look));
-    beat(HERO_TO_LINK, () => pointTo(frames[next]!.dataset.link));
+    beat(HERO_LOOK, () => pointTo(frames[at]!, 'look'));
+    beat(HERO_TO_LINK, () => pointTo(frames[next]!, 'link'));
     beat(HERO_PRESS, press);
     beat(HERO_NEXT, async () => {
       // Not there yet: the pointer waits on the link until it is; one that can't load ends the tour.
@@ -505,7 +516,7 @@ function setUpHeroTour() {
     if (cursor) {
       // It comes in on the first page's link, as if it had just opened it.
       cursor.style.transition = 'none';
-      pointTo(frames[0]!.dataset.link);
+      pointTo(frames[0]!, 'link');
       void cursor.offsetWidth;
       cursor.style.transition = '';
       cursor.classList.add('is-on');
