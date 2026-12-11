@@ -2002,6 +2002,11 @@ code {
   font-size: 13.5px;
 }
 
+/* Under the sign-in choices, a note of its own rather than a line stuck to them. */
+.doc .choices + .note {
+  margin-top: 28px;
+}
+
 .doc a:not(.button, .text-link) {
   color: var(--text);
   text-underline-offset: 3px;
