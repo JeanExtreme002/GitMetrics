@@ -30,13 +30,30 @@ import type {
   RepoBaseline,
   ReposResponse,
 } from '../../shared/types';
-import { api, put } from './api';
+import { api, post } from './api';
 
 export const useAuth = () =>
   useQuery({ queryKey: ['auth'], queryFn: () => api<AuthStatus>('/auth/status'), staleTime: 60_000 });
 
 export const useRepos = () =>
   useQuery({ queryKey: ['repos'], queryFn: () => api<ReposResponse>('/repos'), staleTime: 5 * 60_000 });
+
+/**
+ * Your own repositories and your pins, from one quick list: what the home page shows, while every
+ * organization's repositories are still being read. Only asked for until those are here.
+ */
+export function useOwnRepos(enabled: boolean) {
+  // It carries your pins, so it's asked for again whenever they change, here or in another tab:
+  // keyed by them, the last answer kept on screen meanwhile.
+  const pins = useSavedFavorites().data?.favorites;
+  return useQuery({
+    queryKey: ['repos-own', (pins ?? []).join(',').toLowerCase()],
+    queryFn: () => api<ReposResponse>('/repos/own'),
+    enabled: enabled && pins !== undefined,
+    staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
 
 export const useRateLimit = () =>
   useQuery({
@@ -116,36 +133,94 @@ export function useSection<T>(section: Section, params: Record<string, string> =
 export const isPinned = (favorites: readonly string[], fullName: string) =>
   favorites.some((f) => f.toLowerCase() === fullName.toLowerCase());
 
+/** Your pins, kept on this computer: known at once, without asking GitHub. */
+export const useSavedFavorites = () =>
+  useQuery({
+    queryKey: ['favorites'],
+    queryFn: () => api<{ favorites: string[] }>('/favorites'),
+    // Read again when you come back to the page: another tab may have pinned something meanwhile.
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+
 export function useFavorites() {
   const client = useQueryClient();
-  const { data } = useRepos();
-  const favorites = data?.favorites ?? [];
+  // The pins as this computer keeps them, which every list that carries them agrees with: never the
+  // empty list of one still loading, which a click would then save over the rest.
+  const saved = useSavedFavorites();
+  const favorites = saved.data?.favorites ?? null;
 
+  // Every list that carries the pins, kept the same.
+  const store = (next: string[]) => {
+    client.setQueryData<{ favorites: string[] }>(['favorites'], { favorites: next });
+    client.setQueryData<ReposResponse>(['repos'], (old) => (old ? { ...old, favorites: next } : old));
+    client.setQueriesData<ReposResponse>({ queryKey: ['repos-own'] }, (old) =>
+      old ? { ...old, favorites: next } : old,
+    );
+  };
+  // What was clicked, pin or unpin, as it showed: not a flip of whatever is saved now, which another
+  // tab may have changed meanwhile.
+  type Change = { fullName: string; pin: boolean };
+  const apply = (list: string[], { fullName, pin }: Change) => {
+    const without = list.filter((f) => f.toLowerCase() !== fullName.toLowerCase());
+    return pin ? [...without, fullName] : without;
+  };
   const mutation = useMutation({
-    mutationFn: (next: string[]) => put<{ favorites: string[] }>('/favorites', { favorites: next }),
-    onMutate: (next) => {
-      client.setQueryData<ReposResponse>(['repos'], (old) => (old ? { ...old, favorites: next } : old));
+    // The server applies it to the pins as they are now, in one step: one pinned in another tab, or
+    // by a click just before, is kept.
+    mutationFn: (change: Change) => post<{ favorites: string[] }>('/favorites/pin', change),
+    // Shown at once, and put back if it couldn't be saved.
+    onMutate: (change) => {
+      const previous = favorites;
+      if (previous) store(apply(previous, change));
+      return { previous };
     },
-    onSuccess: ({ favorites: saved }) => {
-      client.setQueryData<ReposResponse>(['repos'], (old) => (old ? { ...old, favorites: saved } : old));
+    onError: (_error, _fullName, context) => {
+      if (context?.previous) store(context.previous);
+      for (const key of [['favorites'], ['repos'], ['repos-own']])
+        void client.invalidateQueries({ queryKey: key });
+    },
+    onSuccess: async ({ favorites: kept }) => {
+      store(kept);
+      // A list of your own read before this was saved mustn't stay as the one for the new pins.
+      await client.cancelQueries({ queryKey: ['repos-own'] });
+      // Answers can come back out of order: read the pins again, so what shows is what's saved, and
+      // your own repositories with them.
+      void client.invalidateQueries({ queryKey: ['favorites'] });
+      void client.invalidateQueries({ queryKey: ['repos-own'] });
     },
   });
 
-  const toggle = (fullName: string) =>
-    mutation.mutate(
-      isPinned(favorites, fullName)
-        ? favorites.filter((f) => f.toLowerCase() !== fullName.toLowerCase())
-        : [...favorites, fullName],
-    );
+  // Until the pins are known, a click would save over them: it does nothing.
+  const toggle = (fullName: string) => {
+    if (!favorites) return;
+    mutation.mutate({ fullName, pin: !isPinned(favorites, fullName) });
+  };
 
-  return { favorites, isFavorite: (fullName: string) => isPinned(favorites, fullName), toggle };
+  return {
+    favorites: favorites ?? [],
+    isFavorite: (fullName: string) => isPinned(favorites ?? [], fullName),
+    toggle,
+  };
 }
 
-/** Every account that owns at least one of the repositories, the signed-in user first. */
+/**
+ * Every account that owns at least one of the repositories, the signed-in user first. Until every
+ * repository has been read (seconds, for someone in large organizations), your accounts and
+ * organizations come from one quick query instead, counted as that list counts them, so they show
+ * at once.
+ */
 export function useOwners() {
   const { data: auth } = useAuth();
   const { data } = useRepos();
+  const quick = useQuery({
+    queryKey: ['owners'],
+    queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
+    enabled: !data,
+    staleTime: 10 * 60_000,
+  });
   return useMemo(() => {
+    if (!data) return quick.data?.owners ?? [];
     const login = auth?.viewer?.login ?? '';
     const owners = new Map<string, { login: string; avatarUrl: string; count: number }>();
     for (const r of data?.repos ?? []) {
@@ -156,7 +231,7 @@ export function useOwners() {
     return [...owners.values()].sort(
       (a, b) => Number(b.login === login) - Number(a.login === login) || b.count - a.count,
     );
-  }, [auth, data]);
+  }, [auth, data, quick.data]);
 }
 
 // Your pull requests ------------------------------------------------------

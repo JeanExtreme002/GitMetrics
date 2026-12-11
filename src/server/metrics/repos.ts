@@ -106,6 +106,99 @@ export async function listRepos(gh: GitHubClient): Promise<RepoSummary[]> {
     .map(toSummary);
 }
 
+/**
+ * Your own repositories, and the ones you pinned elsewhere: all the home page shows, from one list
+ * instead of every organization's, so it shows in a moment rather than after all of them are read.
+ * A pin GitHub won't give (gone, or no longer yours to see) is left out.
+ */
+export async function listOwnRepos(
+  gh: GitHubClient,
+  favorites: string[],
+  // Each part kept on its own by the caller: your list, and each pin, so a new pin costs one request.
+  cached: {
+    own: (load: () => Promise<RepoSummary[]>) => Promise<RepoSummary[]>;
+    pin: (name: string, load: () => Promise<RepoSummary | null>) => Promise<RepoSummary | null>;
+  } = { own: (load) => load(), pin: (_name, load) => load() },
+): Promise<RepoSummary[]> {
+  // Both at once: the pins are few, and asking again for one of your own costs nothing more.
+  const [own, pinned] = await Promise.all([
+    cached.own(async () =>
+      (
+        await gh.paginate<RawRepo>(
+          '/user/repos',
+          { affiliation: 'owner', sort: 'pushed' },
+          { maxPages: MAX_LIST_PAGES },
+        )
+      ).map(toSummary),
+    ),
+    mapLimit(favorites, 4, (name) =>
+      cached.pin(name, async () => {
+        const repo = await optional(gh.get<RawRepo>(`/repos/${name}`), null);
+        return repo ? toSummary(repo) : null;
+      }),
+    ),
+  ]);
+  const byId = new Map<number, RepoSummary>();
+  for (const repo of [...own, ...pinned.filter((p): p is RepoSummary => p !== null)]) byId.set(repo.id, repo);
+  return [...byId.values()];
+}
+
+/** An account your repositories belong to, as the sidebar lists it. */
+export interface OwnerSummary {
+  login: string;
+  avatarUrl: string;
+  /** How many of its repositories you can reach. */
+  count: number;
+}
+
+interface RawOwners {
+  viewer: {
+    login: string;
+    avatarUrl: string;
+    repositories: { totalCount: number };
+    organizations: {
+      nodes: ({ login: string; avatarUrl: string; repositories: { totalCount: number } } | null)[];
+    };
+  };
+}
+
+/**
+ * Your account and your organizations, each with how many repositories you can reach there, in one
+ * quick query: what the sidebar lists, long before every repository has been read. Yours first,
+ * then the rest by how many they hold, as the full list orders them. An organization GitHub won't
+ * answer for (single sign-on not authorized, say) is left out here, as it adds nothing there.
+ */
+export async function listOwners(gh: GitHubClient): Promise<OwnerSummary[]> {
+  const data = await gh.graphql<RawOwners>(`query {
+    viewer {
+      login
+      avatarUrl
+      repositories(ownerAffiliations: OWNER) { totalCount }
+      organizations(first: 100) { nodes { login avatarUrl repositories { totalCount } } }
+    }
+  }`);
+  const viewer = data.viewer;
+  // Counted as the full list reads them, at most a thousand an account: the number doesn't drop when
+  // that list takes over.
+  const capped = (total: number) => Math.min(total, MAX_LIST_PAGES * 100);
+  const orgs = viewer.organizations.nodes
+    .filter((org): org is NonNullable<typeof org> => Boolean(org))
+    .map((org) => ({
+      login: org.login,
+      avatarUrl: org.avatarUrl,
+      count: capped(org.repositories.totalCount),
+    }))
+    .filter((org) => org.count > 0)
+    .sort((a, b) => b.count - a.count);
+  // You too only with repositories of your own, as the full list knows only owners it found.
+  const you = {
+    login: viewer.login,
+    avatarUrl: viewer.avatarUrl,
+    count: capped(viewer.repositories.totalCount),
+  };
+  return you.count > 0 ? [you, ...orgs] : orgs;
+}
+
 /** How many GitHub search results the quick search shows. */
 const SEARCH_RESULTS = 6;
 

@@ -9,6 +9,7 @@ import {
   Skeleton,
   Group,
   SimpleGrid,
+  Stack,
   Text,
   Title,
   Tooltip,
@@ -22,11 +23,11 @@ import type { RankingEntry, RankingResponse, RepoSummary } from '../../shared/ty
 import { api } from '../lib/api';
 import { RecentActivity, SectionTitle } from '../components/overview';
 import { RepoCard } from '../components/repo';
-import { EmptyState, ErrorState, MiniStat, PageSkeleton } from '../components/ui';
+import { EmptyState, ErrorState, MiniStat } from '../components/ui';
 import { compact, num, percent } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
-import { isPinned, useAuth, useOwners, useRepos } from '../lib/queries';
+import { useAuth, useOwnRepos, useOwners, useRepos, useSavedFavorites } from '../lib/queries';
 import '../styles/home.css';
 
 function greeting() {
@@ -355,16 +356,94 @@ export function Home() {
     others.flatMap((o) => accountAhead(o.login)),
   );
 
-  const all = useMemo(() => repos.data?.repos ?? [], [repos.data]);
+  // Your own repositories and pins come first, in a moment; every organization's join them once
+  // read. Both are kept together rather than one replacing the other: the full list leaves out pins
+  // outside your accounts, and may stop short of every one of yours, so nothing shown goes away.
+  const own = useOwnRepos(true);
+  const saved = useSavedFavorites();
+  const list = repos.data ?? own.data;
+  const all = useMemo(() => {
+    const byId = new Map<number, RepoSummary>();
+    for (const repo of [...(own.data?.repos ?? []), ...(repos.data?.repos ?? [])]) byId.set(repo.id, repo);
+    return [...byId.values()];
+  }, [own.data, repos.data]);
   const mine = useMemo(() => all.filter((r) => r.owner.toLowerCase() === login), [all, login]);
   const sources = useMemo(() => mine.filter((r) => !r.fork).sort((a, b) => b.stars - a.stars), [mine]);
 
-  if (repos.isLoading) return <PageSkeleton />;
-  if (!repos.data) return <ErrorState error={repos.error} onRetry={() => repos.refetch()} />;
+  // Who you are and your followers are known from signing in, before your repositories are read:
+  // the greeting shows at once, only the numbers made from your repositories wait.
+  const loaded = Boolean(list);
+  const header = (
+    <Group justify="space-between" align="center" mb={44} gap="xl">
+      <Group gap="lg" wrap="nowrap">
+        <Avatar src={viewer?.avatarUrl} size={64} radius="xl" className="home-avatar" />
+        <Box>
+          <Title order={1} fz={30} fw={650} lts={-0.5}>
+            {greeting()}, {viewer?.name?.split(' ')[0] ?? viewer?.login}
+          </Title>
+          <Text c="dimmed" mt={2}>
+            Here is how your projects are doing today.
+          </Text>
+        </Box>
+      </Group>
+      <Group gap={0} wrap="nowrap" className="mini-stats">
+        <MiniStat
+          label="Followers"
+          icon={IconUsers}
+          // Shown with the other three, not before them: the four numbers come in together.
+          value={loaded ? num(viewer?.followers) : null}
+          hint={`Following ${num(viewer?.following)}`}
+        />
+        <MiniStat
+          label="Repositories"
+          icon={IconBook2}
+          value={loaded ? num(mine.length) : null}
+          hint={
+            repos.data
+              ? `${num(repos.data.repos.filter((r) => r.owner.toLowerCase() !== login).length)} more in your organizations`
+              : 'Counting the ones in your organizations…'
+          }
+        />
+        <MiniStat
+          label="Stars"
+          icon={IconStar}
+          value={loaded ? compact(mine.reduce((s, r) => s + r.stars, 0)) : null}
+          hint="Across the repositories you own"
+        />
+        <MiniStat
+          label="Forks"
+          icon={IconGitFork}
+          value={loaded ? compact(mine.reduce((s, r) => s + r.forks, 0)) : null}
+          hint="People building on your work"
+        />
+      </Group>
+    </Group>
+  );
+
+  if (!list && (repos.isLoading || own.isLoading)) {
+    return (
+      <>
+        {header}
+        <Stack gap="md" aria-busy="true">
+          <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }}>
+            {[0, 1, 2, 3].map((n) => (
+              <Skeleton key={n} h={110} radius="lg" />
+            ))}
+          </SimpleGrid>
+          <Skeleton h={340} radius="lg" />
+        </Stack>
+      </>
+    );
+  }
+  if (!list) return <ErrorState error={repos.error} onRetry={() => repos.refetch()} />;
 
   // Always four cards: pinned repositories first, then your most starred ones fill the rest, so a
   // single pin never leaves the grid (and the activity column next to it) half empty.
-  const pinned = all.filter((r) => isPinned(repos.data.favorites, r.fullName));
+  // In the order they were pinned, from the pins as this computer keeps them, which the sidebar and
+  // the pin buttons read too; a repository list's own copy only until those are here.
+  const pinned = (saved.data?.favorites ?? list.favorites)
+    .map((name) => all.find((r) => r.fullName.toLowerCase() === name.toLowerCase()))
+    .filter((r): r is RepoSummary => r !== undefined);
   const highlighted = [...pinned, ...sources.filter((r) => !pinned.includes(r))].slice(0, 4);
   // Not "top": that's the ranking further down.
   const title = !pinned.length
@@ -375,45 +454,7 @@ export function Home() {
 
   return (
     <>
-      <Group justify="space-between" align="center" mb={44} gap="xl">
-        <Group gap="lg" wrap="nowrap">
-          <Avatar src={viewer?.avatarUrl} size={64} radius="xl" className="home-avatar" />
-          <Box>
-            <Title order={1} fz={30} fw={650} lts={-0.5}>
-              {greeting()}, {viewer?.name?.split(' ')[0] ?? viewer?.login}
-            </Title>
-            <Text c="dimmed" mt={2}>
-              Here is how your projects are doing today.
-            </Text>
-          </Box>
-        </Group>
-        <Group gap={0} wrap="nowrap" className="mini-stats">
-          <MiniStat
-            label="Followers"
-            icon={IconUsers}
-            value={num(viewer?.followers)}
-            hint={`Following ${num(viewer?.following)}`}
-          />
-          <MiniStat
-            label="Repositories"
-            icon={IconBook2}
-            value={num(mine.length)}
-            hint={`${num(all.length - mine.length)} more in your organizations`}
-          />
-          <MiniStat
-            label="Stars"
-            icon={IconStar}
-            value={compact(mine.reduce((s, r) => s + r.stars, 0))}
-            hint="Across the repositories you own"
-          />
-          <MiniStat
-            label="Forks"
-            icon={IconGitFork}
-            value={compact(mine.reduce((s, r) => s + r.forks, 0))}
-            hint="People building on your work"
-          />
-        </Group>
-      </Group>
+      {header}
 
       <Grid gap="md">
         <Grid.Col span={{ base: 12, lg: 8 }}>

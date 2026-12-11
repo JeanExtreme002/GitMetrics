@@ -54,7 +54,15 @@ import { getFiles } from './metrics/files.js';
 import { getIssues, getMonthlyCounts, getPulls, windowMonths } from './metrics/pulls.js';
 import { getDeployments, getReleases } from './metrics/releases.js';
 import { getActivityRanking, getTrafficRanking } from './metrics/rankings.js';
-import { getOverview, getRepo, listRepos, searchIssues, searchRepos } from './metrics/repos.js';
+import {
+  getOverview,
+  getRepo,
+  listOwnRepos,
+  listOwners,
+  listRepos,
+  searchIssues,
+  searchRepos,
+} from './metrics/repos.js';
 import { REVIEWER_PERIODS, getReviewers, type ReviewerPeriod } from './metrics/reviewers.js';
 import { getSuggestions } from './metrics/owners.js';
 import { ACCOUNT, SEARCH_TEXT, getBaseline, getMyPulls } from './metrics/mine.js';
@@ -368,6 +376,28 @@ export function createApp(options: AppOptions = {}) {
     const gh = github()!;
     const repos = await memory.wrap(`${config.auth!.login}:repos`, 10 * MINUTE, () => listRepos(gh));
     return c.json({ repos, favorites: config.favorites } satisfies ReposResponse);
+  });
+
+  // Your own repositories and your pins: the home page's, in a moment, while every organization's
+  // repositories are still being read for the rest.
+  app.get('/api/repos/own', async (c) => {
+    const gh = github()!;
+    const favorites = config.favorites;
+    const login = config.auth!.login;
+    // Your list and each pin kept apart: a new pin is read alone, not everything again.
+    const repos = await listOwnRepos(gh, favorites, {
+      own: (load) => memory.wrap(`${login}:repos-own`, 10 * MINUTE, load),
+      pin: (name, load) => memory.wrap(`${login}:repo-pin:${name.toLowerCase()}`, 10 * MINUTE, load),
+    });
+    return c.json({ repos, favorites } satisfies ReposResponse);
+  });
+
+  // Your accounts and organizations, from one quick query: the sidebar lists them at once, before
+  // every repository has been read.
+  app.get('/api/owners', async (c) => {
+    const gh = github()!;
+    const owners = await memory.wrap(`${config.auth!.login}:owners`, 10 * MINUTE, () => listOwners(gh));
+    return c.json({ owners });
   });
 
   // Your pull requests, across every repository ---------------------------------
@@ -776,6 +806,40 @@ export function createApp(options: AppOptions = {}) {
       );
     }
     return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
+  });
+
+  // Your pinned repositories, from this computer alone: the sidebar lists them at once, before
+  // every repository has been read from GitHub.
+  app.get('/api/favorites', (c) => c.json({ favorites: config.favorites }));
+
+  // One repository pinned or unpinned, applied to the pins as they are now, in one step: two clicks
+  // in a row, or in two tabs, never save over each other.
+  app.post('/api/favorites/pin', async (c) => {
+    const body = await c.req
+      .json<{ fullName?: unknown; pin?: unknown }>()
+      .catch(() => ({}) as Record<string, unknown>);
+    const fullName = typeof body.fullName === 'string' ? body.fullName : '';
+    const [owner, name, extra] = fullName.split('/');
+    // A repository's own name only, as GitHub allows it: nothing that could lead anywhere else.
+    if (
+      !owner ||
+      !name ||
+      extra !== undefined ||
+      !ACCOUNT.test(owner) ||
+      !NAME.test(name) ||
+      name === '.' ||
+      name === '..' ||
+      typeof body.pin !== 'boolean'
+    ) {
+      return c.json({ error: 'Invalid repository.', status: 400 }, 400);
+    }
+    const now = config.favorites;
+    const already = now.some((f) => f.toLowerCase() === fullName.toLowerCase());
+    if (already !== body.pin) {
+      const without = now.filter((f) => f.toLowerCase() !== fullName.toLowerCase());
+      config.setFavorites(body.pin ? [...without, fullName] : without);
+    }
+    return c.json({ favorites: config.favorites });
   });
 
   app.put('/api/favorites', async (c) => {
