@@ -811,6 +811,26 @@ export function createApp(options: AppOptions = {}) {
   // every repository has been read from GitHub.
   app.get('/api/favorites', (c) => c.json({ favorites: config.favorites }));
 
+  // One repository pinned or unpinned, applied to the pins as they are now, in one step: two clicks
+  // in a row, or in two tabs, never save over each other.
+  app.post('/api/favorites/pin', async (c) => {
+    const body = await c.req
+      .json<{ fullName?: unknown; pin?: unknown }>()
+      .catch(() => ({}) as Record<string, unknown>);
+    const fullName = typeof body.fullName === 'string' ? body.fullName : '';
+    const [owner, name, extra] = fullName.split('/');
+    if (!owner || !name || extra !== undefined || typeof body.pin !== 'boolean') {
+      return c.json({ error: 'Invalid repository.', status: 400 }, 400);
+    }
+    const now = config.favorites;
+    const already = now.some((f) => f.toLowerCase() === fullName.toLowerCase());
+    if (already !== body.pin) {
+      const without = now.filter((f) => f.toLowerCase() !== fullName.toLowerCase());
+      config.setFavorites(body.pin ? [...without, fullName] : without);
+    }
+    return c.json({ favorites: config.favorites });
+  });
+
   app.put('/api/favorites', async (c) => {
     const body = await c.req.json<{ favorites?: unknown }>().catch(() => ({ favorites: [] }));
     const favorites = Array.isArray(body.favorites)

@@ -30,7 +30,7 @@ import type {
   RepoBaseline,
   ReposResponse,
 } from '../../shared/types';
-import { api, put } from './api';
+import { api, post } from './api';
 
 export const useAuth = () =>
   useQuery({ queryKey: ['auth'], queryFn: () => api<AuthStatus>('/auth/status'), staleTime: 60_000 });
@@ -160,14 +160,9 @@ export function useFavorites() {
     return pin ? [...without, fullName] : without;
   };
   const mutation = useMutation({
-    // Changed from the pins as they are on disk now, not as this page last saw them: one pinned in
-    // another tab meanwhile is kept.
-    mutationFn: async (change: Change) => {
-      const { favorites: now } = await api<{ favorites: string[] }>('/favorites');
-      // Already as asked (pinned there too, say): kept in its place rather than moved to the end.
-      const next = isPinned(now, change.fullName) === change.pin ? now : apply(now, change);
-      return put<{ favorites: string[] }>('/favorites', { favorites: next });
-    },
+    // The server applies it to the pins as they are now, in one step: one pinned in another tab, or
+    // by a click just before, is kept.
+    mutationFn: (change: Change) => post<{ favorites: string[] }>('/favorites/pin', change),
     // Shown at once, and put back if it couldn't be saved.
     onMutate: (change) => {
       const previous = favorites;

@@ -1320,6 +1320,29 @@ describe('repository pages, end to end', () => {
     expect(await (await send('/api/favorites')).json()).toEqual({ favorites });
     expect(calls.length).toBe(before);
 
+    // Pinned or unpinned one at a time, each applied to the pins as they are: two in a row both stay,
+    // one already pinned keeps its place, and anything but owner/name is refused.
+    const pin = (fullName: string, value: unknown) =>
+      send('/api/favorites/pin', { method: 'POST', headers, body: JSON.stringify({ fullName, pin: value }) });
+    await pin('octo/one', true);
+    const both = (await (await pin('octo/two', true)).json()) as { favorites: string[] };
+    expect(both.favorites).toEqual([...favorites, 'octo/one', 'octo/two']);
+    expect(((await (await pin('acme/lib', true)).json()) as { favorites: string[] }).favorites[0]).toBe(
+      'acme/lib',
+    );
+    expect(((await (await pin('octo/one', false)).json()) as { favorites: string[] }).favorites).toEqual([
+      ...favorites,
+      'octo/two',
+    ]);
+    for (const [name, value] of [
+      ['nope', true],
+      ['a/b/c', true],
+      ['a/b', 'yes'],
+    ] as const) {
+      expect((await pin(name, value)).status, name).toBe(400);
+    }
+    await pin('octo/two', false);
+
     // Your own repositories with the pins from elsewhere; a pin GitHub won't give is left out, and
     // one of your own pinned isn't listed twice.
     const own = (await (await send('/api/repos/own')).json()) as {

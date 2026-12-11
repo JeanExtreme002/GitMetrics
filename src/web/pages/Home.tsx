@@ -27,7 +27,7 @@ import { EmptyState, ErrorState, MiniStat } from '../components/ui';
 import { compact, num, percent } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
-import { useAuth, useOwnRepos, useOwners, useRepos } from '../lib/queries';
+import { useAuth, useOwnRepos, useOwners, useRepos, useSavedFavorites } from '../lib/queries';
 import '../styles/home.css';
 
 function greeting() {
@@ -360,6 +360,7 @@ export function Home() {
   // read. Both are kept together rather than one replacing the other: the full list leaves out pins
   // outside your accounts, and may stop short of every one of yours, so nothing shown goes away.
   const own = useOwnRepos(true);
+  const saved = useSavedFavorites();
   const list = repos.data ?? own.data;
   const all = useMemo(() => {
     const byId = new Map<number, RepoSummary>();
@@ -438,8 +439,9 @@ export function Home() {
 
   // Always four cards: pinned repositories first, then your most starred ones fill the rest, so a
   // single pin never leaves the grid (and the activity column next to it) half empty.
-  // In the order they were pinned: the same whichever list they come from.
-  const pinned = list.favorites
+  // In the order they were pinned, from the pins as this computer keeps them, which the sidebar and
+  // the pin buttons read too; a repository list's own copy only until those are here.
+  const pinned = (saved.data?.favorites ?? list.favorites)
     .map((name) => all.find((r) => r.fullName.toLowerCase() === name.toLowerCase()))
     .filter((r): r is RepoSummary => r !== undefined);
   const highlighted = [...pinned, ...sources.filter((r) => !pinned.includes(r))].slice(0, 4);
