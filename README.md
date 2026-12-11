@@ -68,19 +68,20 @@ GitHub keeps only the last 14 days of traffic. Each time you open GitMetrics (an
 
 ## Signing in
 
-GitMetrics uses your own GitHub access, so it sees exactly what you can see.
+GitMetrics uses your own GitHub access, so it sees exactly what you can see. The sign-in screen puts the quickest way up front.
 
 <p align="center">
-  <img src="assets/sign-in-light.png" alt="The GitMetrics sign-in screen: Continue with GitHub CLI, or use a personal access token" width="560" />
+  <img src="assets/sign-in-light.png" alt="The GitMetrics sign-in screen: Sign in with GitHub, or use a personal access token" width="560" />
 </p>
 
+- **Sign in with GitHub:** paste a short code on GitHub and authorize. Nothing to install.
 - **GitHub CLI:** if you use the [GitHub CLI](https://cli.github.com), one click reuses its session.
-- **Personal access token:** [create one](https://github.com/settings/tokens/new?scopes=repo,read:user,read:org&description=GitMetrics) with the `repo`, `read:user` and `read:org` scopes, then paste it.
+- **Personal access token:** [create one](https://github.com/settings/tokens/new?scopes=repo,read:user,read:org&description=GitMetrics) with `repo` and `read:user`, then paste it.
 
 Your token is kept in `~/.gitmetrics`, readable only by you, and signing out deletes it.
 
 > [!TIP]
-> Have your own GitHub OAuth App? Set its client ID in the `GITMETRICS_CLIENT_ID` environment variable to also get a **Sign in with GitHub** button that confirms a short code in your browser.
+> In an organization that only allows the OAuth apps it approved, its private repositories show up once an owner approves GitMetrics. Until then, the GitHub CLI or a token shows them.
 
 ## Privacy
 
@@ -100,7 +101,7 @@ gitmetrics [options]
 **Environment variables:**
 
 - `GITMETRICS_HOME` keeps the data somewhere other than `~/.gitmetrics`.
-- `GITMETRICS_CLIENT_ID` enables **Sign in with GitHub** through your own OAuth App.
+- `GITMETRICS_CLIENT_ID` uses your own OAuth App for **Sign in with GitHub**, instead of GitMetrics' own.
 - `GITMETRICS_NO_UPDATE_CHECK=1` stops GitMetrics from checking npm for a newer version.
 
 ## Contributing

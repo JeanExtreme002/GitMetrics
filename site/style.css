@@ -2002,6 +2002,11 @@ code {
   font-size: 13.5px;
 }
 
+/* Under the sign-in choices, a note of its own rather than a line stuck to them. */
+.doc .choices + .note {
+  margin-top: 28px;
+}
+
 .doc a:not(.button, .text-link) {
   color: var(--text);
   text-underline-offset: 3px;
@@ -2088,7 +2093,7 @@ kbd {
 /* The two ways to sign in, side by side. */
 .choices {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 24px;
   margin-top: 24px;
   padding: 16px 0 0;

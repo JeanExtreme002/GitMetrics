@@ -6,11 +6,12 @@ import type { DevicePoll, DeviceStart, Viewer } from '../shared/types.js';
 import { GITHUB_API, GitHubError, USER_AGENT } from './github.js';
 
 /**
- * Client ID of the GitMetrics OAuth App (Device Flow enabled). Client IDs are public,
- * so shipping it is safe; there is no client secret involved in the Device Flow.
- * Set GITMETRICS_CLIENT_ID to use your own OAuth App instead.
+ * Client ID of the GitMetrics OAuth App (Device Flow enabled, tokens that don't expire), so
+ * "Sign in with GitHub" works with nothing to set up. Client IDs are public, so shipping it is
+ * safe, as the GitHub CLI does its own; the Device Flow involves no client secret, and the app has
+ * none. Set GITMETRICS_CLIENT_ID to use your own OAuth App instead.
  */
-export const DEFAULT_CLIENT_ID = '';
+export const DEFAULT_CLIENT_ID = 'Ov23liKrw7Sk69kWUnVc';
 
 export const OAUTH_SCOPES = 'repo read:user read:org';
 
