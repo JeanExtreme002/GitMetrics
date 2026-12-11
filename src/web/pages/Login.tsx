@@ -150,13 +150,13 @@ export function Login() {
   const tokenOpen = showToken || (!methods.device && !methods.gh);
   // The GitHub CLI signed in on this computer: one click, nothing to leave the app for.
   const cli = methods.gh;
-  // GitHub in the browser in its own look, apart from the GitHub CLI's, wherever it sits: filled,
-  // black on the light screen and white on the dark one, so it reads as a button on both.
-  const githubButton = () => (
+  // GitHub in the browser: up front, in the screen's main button look, as the GitHub CLI's is when
+  // it's there; under the fold, filled (black on light, white on dark), so it stands apart there.
+  const githubButton = (place: 'front' | 'fold') => (
     <Button
       size="md"
       fullWidth
-      className="login-github"
+      {...(place === 'front' ? { variant: 'default' } : { className: 'login-github' })}
       leftSection={<MarkGithubIcon size={18} />}
       onClick={startDevice}
       loading={busy === 'device'}
@@ -195,7 +195,7 @@ export function Login() {
                   Continue with GitHub CLI
                 </Button>
               ) : (
-                methods.device && githubButton()
+                methods.device && githubButton('front')
               )}
 
               {(methods.device || methods.gh) && (
@@ -223,7 +223,7 @@ export function Login() {
 
               <Collapse expanded={tokenOpen}>
                 {/* With the CLI up front, GitHub in the browser is here: for another account than the CLI's. */}
-                {cli && methods.device && <Box mb="md">{githubButton()}</Box>}
+                {cli && methods.device && <Box mb="md">{githubButton('fold')}</Box>}
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
