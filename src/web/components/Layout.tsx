@@ -60,7 +60,7 @@ import {
 } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { api, post } from '../lib/api';
 import { markUpdating } from '../lib/stopped';
@@ -70,7 +70,6 @@ import { useRecentRepos } from '../lib/recent';
 import { snoozed, type Dismissed } from '../lib/update';
 import { accountAhead, usePrefetchIntent, type Ahead } from '../lib/prefetch';
 import {
-  isPinned,
   sectionQuery,
   accountPageQuery,
   accountReposQuery,
@@ -79,6 +78,7 @@ import {
   useAccountSearch,
   useAuth,
   useMyPulls,
+  useOwnRepos,
   useOwners,
   useSavedFavorites,
   useRateLimit,
@@ -456,9 +456,21 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const onRepositories = location.pathname === '/repositories';
-  const pinned = (data?.repos ?? []).filter((r) => isPinned(data?.favorites ?? [], r.fullName));
   // Which are pinned is kept on this computer: known at once, before your repositories are read.
   const savedPins = useSavedFavorites();
+  const pins = savedPins.data?.favorites ?? data?.favorites ?? null;
+  // What's known of each pinned repository: from the full list, or the quick one of your own and
+  // your pins, whichever has it.
+  const own = useOwnRepos(false);
+  const known = useMemo(
+    () =>
+      new Map(
+        [...(own.data?.repos ?? []), ...(data?.repos ?? [])].map(
+          (r) => [r.fullName.toLowerCase(), r] as const,
+        ),
+      ),
+    [own.data, data],
+  );
   // How many pull requests wait for your review, next to the link that lists them.
   const reviews = useMyPulls('open').data?.counts.review;
 
@@ -567,35 +579,32 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
       )}
 
       <GroupLabel>Pinned</GroupLabel>
-      {/* Until your repositories load, the pins kept here show by name, their language and stars
-          coming with them; only before even those are known is their place held. */}
-      {!data && !savedPins.data ? (
+      {/* The pins in the order they were pinned, as kept here: each with its language and stars once
+          a list has them, by name until then, or if none does (one outside your accounts). Only
+          before even the pins are known is their place held. */}
+      {!pins ? (
         <NavSkeleton rows={2} />
-      ) : !data && savedPins.data?.favorites.length ? (
-        savedPins.data.favorites.map((fullName) => {
+      ) : pins.length ? (
+        pins.map((fullName) => {
+          const repo = known.get(fullName.toLowerCase());
           const [owner, name] = fullName.split('/') as [string, string];
           return (
             <NavItemLink
               key={fullName}
-              to={repoPath({ owner, name })}
-              label={name}
+              to={repoPath(repo ?? { owner, name })}
+              label={repo?.name ?? name}
               title={fullName}
-              icon={<span className="lang-dot" style={{ background: 'var(--mantine-color-dimmed)' }} />}
+              icon={
+                <span
+                  className="lang-dot"
+                  style={{ background: repo ? languageColor(repo.language) : 'var(--mantine-color-dimmed)' }}
+                />
+              }
+              right={repo ? <Count>{compact(repo.stars)}</Count> : undefined}
               onClick={onNavigate}
             />
           );
         })
-      ) : pinned.length ? (
-        pinned.map((r) => (
-          <NavItemLink
-            key={r.id}
-            to={repoPath(r)}
-            label={r.name}
-            icon={<span className="lang-dot" style={{ background: languageColor(r.language) }} />}
-            right={<Count>{compact(r.stars)}</Count>}
-            onClick={onNavigate}
-          />
-        ))
       ) : (
         <Text size="xs" c="dimmed" px="sm" lh={1.5}>
           Use the pin on any repository to keep it one click away.

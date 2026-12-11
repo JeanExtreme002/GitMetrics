@@ -133,7 +133,9 @@ export const useSavedFavorites = () =>
   useQuery({
     queryKey: ['favorites'],
     queryFn: () => api<{ favorites: string[] }>('/favorites'),
-    staleTime: Infinity,
+    // Read again when you come back to the page: another tab may have pinned something meanwhile.
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
 
 export function useFavorites() {
@@ -150,9 +152,33 @@ export function useFavorites() {
       client.setQueryData<ReposResponse>(key, (old) => (old ? { ...old, favorites: next } : old));
     }
   };
+  // What was clicked, pin or unpin, as it showed: not a flip of whatever is saved now, which another
+  // tab may have changed meanwhile.
+  type Change = { fullName: string; pin: boolean };
+  const apply = (list: string[], { fullName, pin }: Change) => {
+    const without = list.filter((f) => f.toLowerCase() !== fullName.toLowerCase());
+    return pin ? [...without, fullName] : without;
+  };
   const mutation = useMutation({
-    mutationFn: (next: string[]) => put<{ favorites: string[] }>('/favorites', { favorites: next }),
-    onMutate: store,
+    // Changed from the pins as they are on disk now, not as this page last saw them: one pinned in
+    // another tab meanwhile is kept.
+    mutationFn: async (change: Change) => {
+      const { favorites: now } = await api<{ favorites: string[] }>('/favorites');
+      // Already as asked (pinned there too, say): kept in its place rather than moved to the end.
+      const next = isPinned(now, change.fullName) === change.pin ? now : apply(now, change);
+      return put<{ favorites: string[] }>('/favorites', { favorites: next });
+    },
+    // Shown at once, and put back if it couldn't be saved.
+    onMutate: (change) => {
+      const previous = favorites;
+      if (previous) store(apply(previous, change));
+      return { previous };
+    },
+    onError: (_error, _fullName, context) => {
+      if (context?.previous) store(context.previous);
+      for (const key of [['favorites'], ['repos'], ['repos-own']])
+        void client.invalidateQueries({ queryKey: key });
+    },
     onSuccess: ({ favorites: kept }) => {
       store(kept);
       // A pin from elsewhere is read with your own repositories: read them again to show it.
@@ -163,11 +189,7 @@ export function useFavorites() {
   // Until the pins are known, a click would save over them: it does nothing.
   const toggle = (fullName: string) => {
     if (!favorites) return;
-    mutation.mutate(
-      isPinned(favorites, fullName)
-        ? favorites.filter((f) => f.toLowerCase() !== fullName.toLowerCase())
-        : [...favorites, fullName],
-    );
+    mutation.mutate({ fullName, pin: !isPinned(favorites, fullName) });
   };
 
   return {

@@ -1266,6 +1266,7 @@ describe('repository pages, end to end', () => {
       full_name: 'acme/lib',
       owner: { login: 'acme', avatar_url: '' },
     };
+    let ownCount = 3;
     const { send, calls } = await signedIn({
       '/graphql': () =>
         json({
@@ -1273,7 +1274,7 @@ describe('repository pages, end to end', () => {
             viewer: {
               login: 'octo',
               avatarUrl: 'me.png',
-              repositories: { totalCount: 3 },
+              repositories: { totalCount: ownCount },
               organizations: {
                 // One single sign-on hides (null), one with nothing you can reach, and two to list.
                 nodes: [
@@ -1303,6 +1304,13 @@ describe('repository pages, end to end', () => {
       { login: 'acme', avatarUrl: 'a.png', count: 40 },
       { login: 'small', avatarUrl: 's.png', count: 2 },
     ]);
+
+    // No repositories of your own: you're not listed, as the full list wouldn't list you either.
+    ownCount = 0;
+    await send('/api/auth/logout', { method: 'POST' });
+    await send('/api/auth/gh', { method: 'POST' });
+    const without = (await (await send('/api/owners')).json()) as { owners: { login: string }[] };
+    expect(without.owners.map((o) => o.login)).toEqual(['huge', 'acme', 'small']);
 
     // Pins kept on this computer: read without asking GitHub.
     const headers = { 'content-type': 'application/json' };

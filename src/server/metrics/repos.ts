@@ -173,10 +173,13 @@ export async function listOwners(gh: GitHubClient): Promise<OwnerSummary[]> {
     }))
     .filter((org) => org.count > 0)
     .sort((a, b) => b.count - a.count);
-  return [
-    { login: viewer.login, avatarUrl: viewer.avatarUrl, count: capped(viewer.repositories.totalCount) },
-    ...orgs,
-  ];
+  // You too only with repositories of your own, as the full list knows only owners it found.
+  const you = {
+    login: viewer.login,
+    avatarUrl: viewer.avatarUrl,
+    count: capped(viewer.repositories.totalCount),
+  };
+  return you.count > 0 ? [you, ...orgs] : orgs;
 }
 
 /** How many GitHub search results the quick search shows. */
