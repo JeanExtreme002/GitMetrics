@@ -1258,6 +1258,67 @@ describe('repository pages, end to end', () => {
     expect(searched.length).toBe(both);
   });
 
+  it('quick lists for a cold start: your accounts, your pins, and your own repositories with pins', async () => {
+    const other = {
+      ...REPO,
+      id: 2,
+      name: 'lib',
+      full_name: 'acme/lib',
+      owner: { login: 'acme', avatar_url: '' },
+    };
+    const { send, calls } = await signedIn({
+      '/graphql': () =>
+        json({
+          data: {
+            viewer: {
+              login: 'octo',
+              avatarUrl: 'me.png',
+              repositories: { totalCount: 3 },
+              organizations: {
+                // One single sign-on hides (null), one with nothing you can reach, and two to list.
+                nodes: [
+                  null,
+                  { login: 'empty', avatarUrl: '', repositories: { totalCount: 0 } },
+                  { login: 'small', avatarUrl: 's.png', repositories: { totalCount: 2 } },
+                  { login: 'acme', avatarUrl: 'a.png', repositories: { totalCount: 40 } },
+                ],
+              },
+            },
+          },
+        }),
+      '/user/repos': () => json([REPO]),
+      '/repos/acme/lib': () => json(other),
+      '/repos/acme/gone': () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }),
+    });
+
+    // Yours first, then the rest by how many they hold; none hidden or empty.
+    const owners = (await (await send('/api/owners')).json()) as {
+      owners: { login: string; count: number }[];
+    };
+    expect(owners.owners).toEqual([
+      { login: 'octo', avatarUrl: 'me.png', count: 3 },
+      { login: 'acme', avatarUrl: 'a.png', count: 40 },
+      { login: 'small', avatarUrl: 's.png', count: 2 },
+    ]);
+
+    // Pins kept on this computer: read without asking GitHub.
+    const headers = { 'content-type': 'application/json' };
+    const favorites = ['acme/lib', 'octo/app', 'acme/gone'];
+    await send('/api/favorites', { method: 'PUT', headers, body: JSON.stringify({ favorites }) });
+    const before = calls.length;
+    expect(await (await send('/api/favorites')).json()).toEqual({ favorites });
+    expect(calls.length).toBe(before);
+
+    // Your own repositories with the pins from elsewhere; a pin GitHub won't give is left out, and
+    // one of your own pinned isn't listed twice.
+    const own = (await (await send('/api/repos/own')).json()) as {
+      repos: { fullName: string }[];
+      favorites: string[];
+    };
+    expect(own.repos.map((r) => r.fullName).sort()).toEqual(['acme/lib', 'octo/app']);
+    expect(own.favorites).toEqual(favorites);
+  });
+
   it('searches your pull requests on GitHub, and only with plain words', async () => {
     const { send, urls } = await signedIn();
     const res = await send('/api/pulls?state=closed&q=cache%20bug&tab=authored');
