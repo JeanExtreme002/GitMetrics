@@ -506,7 +506,8 @@ function NotificationRow({
   // The way to remove this one beside the link, not in it: a button can't sit inside a link. It
   // folds away, then goes.
   return (
-    <div className="monitor-item" data-leaving={leaving || undefined}>
+    // Leaving, out of reach of the keyboard and screen readers; back within it if it stays.
+    <div className="monitor-item" data-leaving={leaving || undefined} inert={leaving || undefined}>
       <div className="monitor-item-inner">
         {link}
         <Tooltip label="Dismiss" openDelay={400}>
@@ -520,7 +521,17 @@ function NotificationRow({
               // or the panel itself), rather than back to the top of the page with the row.
               if (button === document.activeElement) {
                 const item = button.closest('.monitor-item');
-                const sibling = item?.nextElementSibling ?? item?.previousElementSibling;
+                // The nearest that's staying, after this one or before it: not one already leaving.
+                const staying = (
+                  from: Element | null | undefined,
+                  step: 'nextElementSibling' | 'previousElementSibling',
+                ) => {
+                  let at = from?.[step];
+                  while (at?.hasAttribute('data-leaving')) at = at[step];
+                  return at;
+                };
+                const sibling =
+                  staying(item, 'nextElementSibling') ?? staying(item, 'previousElementSibling');
                 const next =
                   sibling?.querySelector<HTMLElement>('.monitor-dismiss') ??
                   button.closest<HTMLElement>('[role="dialog"]');
@@ -541,7 +552,8 @@ function NotificationRow({
           />
         </Tooltip>
         {failed && (
-          <Text size="xs" c="red" px="md" pb={8}>
+          // Said aloud too: the focus has moved on to another row by then.
+          <Text size="xs" c="red" px="md" pb={8} role="alert">
             Couldn&apos;t dismiss it. Try again.
           </Text>
         )}
