@@ -147,7 +147,10 @@ function Owns({ account }: { account: AccountResponse }) {
   ];
   return (
     <Box>
-      <SectionTitle title="What it owns" caption={`Its ${num(r.total)} repositories`} />
+      <SectionTitle
+        title="What it owns"
+        caption={r.total === 1 ? 'Its only repository' : `Its ${num(r.total)} repositories`}
+      />
       <Group gap="lg" wrap="nowrap" align="center">
         <Box className="donut">
           <DonutChart
@@ -318,7 +321,14 @@ function Languages({
   return (
     <LanguagesDonut
       title="Languages"
-      caption={`${num(counted)} of its ${num(account.repositories.sources)} repositories, leaving out forks and those without code`}
+      caption={
+        // Said plainly when it's every one, or the only one.
+        counted === account.repositories.sources
+          ? counted === 1
+            ? 'Its only repository with code, leaving out forks'
+            : `All ${num(counted)} of its repositories with code, leaving out forks`
+          : `${num(counted)} of its ${num(account.repositories.sources)} repositories, leaving out forks and those without code`
+      }
       counts={totals.languages.map((l) => [l.name, l.count])}
     />
   );
@@ -418,6 +428,123 @@ export function Account() {
     account.organizations.length > 0 && <Organizations key="orgs" account={account} />,
   ].filter(Boolean);
 
+  // Few repositories: the page is laid out around them, so nothing is stretched or left empty.
+  const few = account.repos.length > 0 && account.repos.length <= 2 && account.repositories.total <= 2;
+  const repositories = (
+    <>
+      <SectionTitle
+        title="Repositories"
+        caption="The ones pushed to most recently"
+        action={
+          // Only when there are more than these: with every one here, the list would repeat them.
+          account.repositories.total > Math.min(account.repos.length, 4) && (
+            <Button
+              component={Link}
+              to={
+                account.kind === 'organization'
+                  ? `/a/${account.login}/repositories`
+                  : `/repositories?owner=${encodeURIComponent(account.login)}`
+              }
+              variant="subtle"
+              size="compact-sm"
+              rightSection={<IconArrowRight size={14} />}
+            >
+              All {num(account.repositories.total)} repositories
+            </Button>
+          )
+        }
+      />
+      {account.repos.length ? (
+        <SimpleGrid cols={{ base: 1, sm: few ? 1 : 2 }} spacing="md">
+          {account.repos.slice(0, 4).map((repo) => (
+            <RepoCard key={repo.id} repo={repo} />
+          ))}
+        </SimpleGrid>
+      ) : (
+        <EmptyState icon={<IconBook2 size={28} />} title="No repositories yet" />
+      )}
+    </>
+  );
+  const owns = (
+    <Box className="no-lines">
+      <Owns account={account} />
+    </Box>
+  );
+  const languages = (
+    <Box className="lines-between">
+      <Languages account={account} totals={sums} />
+    </Box>
+  );
+  const starred = (
+    <>
+      {/* Its most starred, each opening its Stars page, as the home page's ranking does. */}
+      <SectionTitle
+        title="Most starred"
+        caption="Its own work people starred the most: each opens its stars"
+      />
+      {account.top.length ? (
+        <div className="rank-list">
+          {account.top.map((repo) => (
+            <Anchor
+              key={repo.id}
+              component={Link}
+              to={`${repoPath(repo)}/stars`}
+              underline="never"
+              c="inherit"
+              className="account-row account-link"
+            >
+              {/* Its name and what it is, then its language, forks and last push. */}
+              <Box miw={0} style={{ flex: 1 }}>
+                <Text size="sm" fw={500} truncate>
+                  {repo.name}
+                </Text>
+                {repo.description && (
+                  <Text size="xs" c="dimmed" truncate mt={2}>
+                    {cleanText(repo.description)}
+                  </Text>
+                )}
+                <Group gap="md" wrap="nowrap" mt={6}>
+                  {repo.language && (
+                    <Group gap={5} wrap="nowrap" miw={0}>
+                      <span
+                        className="lang-dot"
+                        style={{ background: languageColor(repo.language), margin: 0 }}
+                      />
+                      <Text size="xs" c="dimmed" truncate>
+                        {repo.language}
+                      </Text>
+                    </Group>
+                  )}
+                  <Group gap={4} wrap="nowrap">
+                    <IconGitFork size={13} stroke={1.8} color="var(--mantine-color-dimmed)" />
+                    <Text size="xs" c="dimmed" className="tabular">
+                      {compact(repo.forks)}
+                    </Text>
+                  </Group>
+                  {repo.pushedAt && (
+                    <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                      {relative(repo.pushedAt)}
+                    </Text>
+                  )}
+                </Group>
+              </Box>
+              <Group gap={5} wrap="nowrap" style={{ flex: 'none', alignSelf: 'flex-start' }}>
+                <IconStar size={14} stroke={1.8} color="var(--mantine-color-yellow-6)" />
+                <Text size="sm" fw={600} className="tabular">
+                  {compact(repo.stars)}
+                </Text>
+              </Group>
+            </Anchor>
+          ))}
+        </div>
+      ) : (
+        <Text size="sm" c="dimmed" py="md">
+          None of its repositories has a star yet.
+        </Text>
+      )}
+    </>
+  );
+
   return (
     <>
       {/* Who it is on the left, its numbers and actions on the right, as on the home page; under the name when narrow. */}
@@ -507,118 +634,43 @@ export function Account() {
         </Group>
       </Box>
 
-      <Grid gap="md">
-        <Grid.Col span={{ base: 12, lg: 8 }}>
-          <SectionTitle
-            title="Repositories"
-            caption="The ones pushed to most recently"
-            action={
-              <Button
-                component={Link}
-                to={
-                  account.kind === 'organization'
-                    ? `/a/${account.login}/repositories`
-                    : `/repositories?owner=${encodeURIComponent(account.login)}`
-                }
-                variant="subtle"
-                size="compact-sm"
-                rightSection={<IconArrowRight size={14} />}
-              >
-                All {num(account.repositories.total)} repositories
-              </Button>
-            }
-          />
-          {account.repos.length ? (
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-              {account.repos.slice(0, 4).map((repo) => (
-                <RepoCard key={repo.id} repo={repo} />
-              ))}
-            </SimpleGrid>
-          ) : (
-            <EmptyState icon={<IconBook2 size={28} />} title="No repositories yet" />
-          )}
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, lg: 4 }}>
-          <Box className="no-lines">
-            <Owns account={account} />
-          </Box>
-        </Grid.Col>
-      </Grid>
-
-      <Grid gap="md" mt="xl">
-        <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
-          <Box className="lines-between">
-            <Languages account={account} totals={sums} />
-          </Box>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col lines-between">
-          {/* Its most starred, each opening its Stars page, as the home page's ranking does. */}
-          <SectionTitle
-            title="Most starred"
-            caption="Its own work people starred the most: each opens its stars"
-          />
-          {account.top.length ? (
-            <div className="rank-list">
-              {account.top.map((repo) => (
-                <Anchor
-                  key={repo.id}
-                  component={Link}
-                  to={`${repoPath(repo)}/stars`}
-                  underline="never"
-                  c="inherit"
-                  className="account-row account-link"
-                >
-                  {/* Its name and what it is, then its language, forks and last push. */}
-                  <Box miw={0} style={{ flex: 1 }}>
-                    <Text size="sm" fw={500} truncate>
-                      {repo.name}
-                    </Text>
-                    {repo.description && (
-                      <Text size="xs" c="dimmed" truncate mt={2}>
-                        {cleanText(repo.description)}
-                      </Text>
-                    )}
-                    <Group gap="md" wrap="nowrap" mt={6}>
-                      {repo.language && (
-                        <Group gap={5} wrap="nowrap" miw={0}>
-                          <span
-                            className="lang-dot"
-                            style={{ background: languageColor(repo.language), margin: 0 }}
-                          />
-                          <Text size="xs" c="dimmed" truncate>
-                            {repo.language}
-                          </Text>
-                        </Group>
-                      )}
-                      <Group gap={4} wrap="nowrap">
-                        <IconGitFork size={13} stroke={1.8} color="var(--mantine-color-dimmed)" />
-                        <Text size="xs" c="dimmed" className="tabular">
-                          {compact(repo.forks)}
-                        </Text>
-                      </Group>
-                      {repo.pushedAt && (
-                        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                          {relative(repo.pushedAt)}
-                        </Text>
-                      )}
-                    </Group>
-                  </Box>
-                  <Group gap={5} wrap="nowrap" style={{ flex: 'none', alignSelf: 'flex-start' }}>
-                    <IconStar size={14} stroke={1.8} color="var(--mantine-color-yellow-6)" />
-                    <Text size="sm" fw={600} className="tabular">
-                      {compact(repo.stars)}
-                    </Text>
-                  </Group>
-                </Anchor>
-              ))}
-            </div>
-          ) : (
-            <Text size="sm" c="dimmed" py="md">
-              None of its repositories has a star yet.
-            </Text>
-          )}
-        </Grid.Col>
-      </Grid>
+      {few ? (
+        // One or two repositories: each card at its usual width, beside its languages, rather than a
+        // wide row with an empty half; what it owns and its stars under them.
+        <>
+          <Grid gap="md">
+            <Grid.Col span={{ base: 12, md: 6 }} pr={{ md: 'xl' }}>
+              {repositories}
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 6 }} pl={{ md: 'xl' }} className="split-col lines-between">
+              {languages}
+            </Grid.Col>
+          </Grid>
+          <Grid gap="md" mt="xl">
+            <Grid.Col span={{ base: 12, md: 6 }} pr={{ md: 'xl' }}>
+              {owns}
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 6 }} pl={{ md: 'xl' }} className="split-col lines-between">
+              {starred}
+            </Grid.Col>
+          </Grid>
+        </>
+      ) : (
+        <>
+          <Grid gap="md">
+            <Grid.Col span={{ base: 12, lg: 8 }}>{repositories}</Grid.Col>
+            <Grid.Col span={{ base: 12, lg: 4 }}>{owns}</Grid.Col>
+          </Grid>
+          <Grid gap="md" mt="xl">
+            <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
+              {languages}
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="split-col lines-between">
+              {starred}
+            </Grid.Col>
+          </Grid>
+        </>
+      )}
     </>
   );
 }

@@ -66,6 +66,9 @@ export function LanguagesDonut({
   const max = Math.max(1, ...items.map(([, c]) => c));
   const color = (name: string) => (name === 'Other' ? '#8c959f' : colorOf(name));
   const [active, setActive] = useState<string | null>(null);
+  // One of them said as one: "1 repository", "1 alert".
+  const unitOf = (n: number) =>
+    n !== 1 ? unit : unit.endsWith('ies') ? `${unit.slice(0, -3)}y` : unit.replace(/s$/, '');
 
   return (
     <Box>
@@ -86,14 +89,14 @@ export function LanguagesDonut({
             pieProps={{ cornerRadius: 2, isAnimationActive: false }}
             strokeWidth={0}
             tooltipDataSource="segment"
-            valueFormatter={(v) => `${num(v)} ${unit}`}
+            valueFormatter={(v) => `${num(v)} ${unitOf(v)}`}
           />{' '}
           <div className="donut-label">
             <Text fz={30} fw={600} lh={1} className="tabular">
               {num(total)}
             </Text>
             <Text size="xs" c="dimmed" mt={4}>
-              {unit}
+              {unitOf(total)}
             </Text>
           </div>
         </Box>{' '}
