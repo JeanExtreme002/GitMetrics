@@ -4,6 +4,7 @@ import {
   Avatar,
   Box,
   Button,
+  CloseButton,
   Group,
   Indicator,
   Modal,
@@ -347,7 +348,7 @@ export function MonitorBell() {
                     className="group-action"
                     onClick={() => clear.mutate((data?.notifications ?? []).map((n) => n.id))}
                   >
-                    Clear
+                    Clear all
                   </UnstyledButton>
                 )}
               </Group>
@@ -361,7 +362,12 @@ export function MonitorBell() {
               >
                 <Box className="monitor-list">
                   {data.notifications.map((n) => (
-                    <NotificationRow key={n.id} notification={n} onOpen={close} />
+                    <NotificationRow
+                      key={n.id}
+                      notification={n}
+                      onOpen={close}
+                      onDismiss={() => clear.mutate([n.id])}
+                    />
                   ))}
                 </Box>
               </ScrollArea.Autosize>
@@ -422,10 +428,14 @@ function WatchedRow({ person, onOpen }: { person: Watched; onOpen: () => void })
 function NotificationRow({
   notification: n,
   onOpen,
+  onDismiss,
 }: {
   notification: MonitorNotification;
   onOpen: () => void;
+  /** Removes this one alone, once it has folded away. */
+  onDismiss: () => void;
 }) {
+  const [leaving, setLeaving] = useState(false);
   const inApp = n.kind.startsWith('pr-') && n.number != null;
   // The repository's name without its owner, to leave room on the line; the whole of it on hover.
   const name = n.repo.split('/').pop() ?? n.repo;
@@ -462,7 +472,7 @@ function NotificationRow({
       </Box>
     </Group>
   );
-  return inApp ? (
+  const link = inApp ? (
     <UnstyledButton
       component={Link}
       to={`/r/${n.repo}/pull/${n.number}`}
@@ -484,5 +494,25 @@ function NotificationRow({
     >
       {body}
     </UnstyledButton>
+  );
+  // The way to remove this one beside the link, not in it: a button can't sit inside a link. It
+  // folds away, then goes.
+  return (
+    <div className="monitor-item" data-leaving={leaving || undefined}>
+      <div className="monitor-item-inner">
+        {link}
+        <Tooltip label="Dismiss" openDelay={400}>
+          <CloseButton
+            size="sm"
+            className="monitor-dismiss"
+            aria-label={`Dismiss: ${n.login} ${KIND_VERB[n.kind]} ${n.title}`}
+            onClick={() => {
+              setLeaving(true);
+              window.setTimeout(onDismiss, 180);
+            }}
+          />
+        </Tooltip>
+      </div>
+    </div>
   );
 }
