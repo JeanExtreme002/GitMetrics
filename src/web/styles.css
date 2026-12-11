@@ -2133,10 +2133,6 @@ a.pull-row {
   overflow: hidden;
 }
 
-.monitor-item .monitor-row {
-  padding-right: 40px;
-}
-
 .monitor-dismiss.mantine-CloseButton-root {
   position: absolute;
   /* Halfway down the notification, however many lines it takes. */

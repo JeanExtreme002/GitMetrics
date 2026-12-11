@@ -366,7 +366,12 @@ export function MonitorBell() {
                       key={n.id}
                       notification={n}
                       onOpen={close}
-                      onDismiss={() => clear.mutate([n.id])}
+                      onDismiss={() =>
+                        clear.mutateAsync([n.id]).then(
+                          () => true,
+                          () => false,
+                        )
+                      }
                     />
                   ))}
                 </Box>
@@ -432,10 +437,11 @@ function NotificationRow({
 }: {
   notification: MonitorNotification;
   onOpen: () => void;
-  /** Removes this one alone, once it has folded away. */
-  onDismiss: () => void;
+  /** Removes this one alone, once it has folded away: whether it was. */
+  onDismiss: () => Promise<boolean>;
 }) {
   const [leaving, setLeaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const inApp = n.kind.startsWith('pr-') && n.number != null;
   // The repository's name without its owner, to leave room on the line; the whole of it on hover.
   const name = n.repo.split('/').pop() ?? n.repo;
@@ -445,7 +451,9 @@ function NotificationRow({
       gap={10}
       wrap="nowrap"
       align="flex-start"
-      px="md"
+      pl="md"
+      // Room on the right for the X beside it.
+      pr={40}
       py={8}
       className="monitor-row"
       data-unread={!n.read || undefined}
@@ -506,12 +514,37 @@ function NotificationRow({
             size="sm"
             className="monitor-dismiss"
             aria-label={`Dismiss: ${n.login} ${KIND_VERB[n.kind]} ${n.title}`}
-            onClick={() => {
+            onClick={(event) => {
+              const button = event.currentTarget;
+              // Used from the keyboard, the focus goes on to the next one's X (or the one before,
+              // or the panel itself), rather than back to the top of the page with the row.
+              if (button === document.activeElement) {
+                const item = button.closest('.monitor-item');
+                const sibling = item?.nextElementSibling ?? item?.previousElementSibling;
+                const next =
+                  sibling?.querySelector<HTMLElement>('.monitor-dismiss') ??
+                  button.closest<HTMLElement>('[role="dialog"]');
+                next?.focus();
+              }
+              setFailed(false);
               setLeaving(true);
-              window.setTimeout(onDismiss, 180);
+              window.setTimeout(() => {
+                void onDismiss().then((done) => {
+                  // Not removed: back as it was, saying so, to try again.
+                  if (!done) {
+                    setLeaving(false);
+                    setFailed(true);
+                  }
+                });
+              }, 180);
             }}
           />
         </Tooltip>
+        {failed && (
+          <Text size="xs" c="red" px="md" pb={8}>
+            Couldn&apos;t dismiss it. Try again.
+          </Text>
+        )}
       </div>
     </div>
   );
