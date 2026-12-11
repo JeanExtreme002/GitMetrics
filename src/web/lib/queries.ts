@@ -180,11 +180,14 @@ export function useFavorites() {
       for (const key of [['favorites'], ['repos'], ['repos-own']])
         void client.invalidateQueries({ queryKey: key });
     },
-    onSuccess: ({ favorites: kept }) => {
+    onSuccess: async ({ favorites: kept }) => {
       store(kept);
-      // Answers can come back out of order: read the pins again, so what shows is what's saved.
-      // Your own repositories with them are asked for again as they change (keyed by them).
+      // A list of your own read before this was saved mustn't stay as the one for the new pins.
+      await client.cancelQueries({ queryKey: ['repos-own'] });
+      // Answers can come back out of order: read the pins again, so what shows is what's saved, and
+      // your own repositories with them.
       void client.invalidateQueries({ queryKey: ['favorites'] });
+      void client.invalidateQueries({ queryKey: ['repos-own'] });
     },
   });
 

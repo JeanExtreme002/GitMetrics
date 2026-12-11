@@ -383,11 +383,12 @@ export function createApp(options: AppOptions = {}) {
   app.get('/api/repos/own', async (c) => {
     const gh = github()!;
     const favorites = config.favorites;
-    const repos = await memory.wrap(
-      `${config.auth!.login}:repos-own:${favorites.join(',').toLowerCase()}`,
-      10 * MINUTE,
-      () => listOwnRepos(gh, favorites),
-    );
+    const login = config.auth!.login;
+    // Your list and each pin kept apart: a new pin is read alone, not everything again.
+    const repos = await listOwnRepos(gh, favorites, {
+      own: (load) => memory.wrap(`${login}:repos-own`, 10 * MINUTE, load),
+      pin: (name, load) => memory.wrap(`${login}:repo-pin:${name.toLowerCase()}`, 10 * MINUTE, load),
+    });
     return c.json({ repos, favorites } satisfies ReposResponse);
   });
 
@@ -819,7 +820,17 @@ export function createApp(options: AppOptions = {}) {
       .catch(() => ({}) as Record<string, unknown>);
     const fullName = typeof body.fullName === 'string' ? body.fullName : '';
     const [owner, name, extra] = fullName.split('/');
-    if (!owner || !name || extra !== undefined || typeof body.pin !== 'boolean') {
+    // A repository's own name only, as GitHub allows it: nothing that could lead anywhere else.
+    if (
+      !owner ||
+      !name ||
+      extra !== undefined ||
+      !ACCOUNT.test(owner) ||
+      !NAME.test(name) ||
+      name === '.' ||
+      name === '..' ||
+      typeof body.pin !== 'boolean'
+    ) {
       return c.json({ error: 'Invalid repository.', status: 400 }, 400);
     }
     const now = config.favorites;

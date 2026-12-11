@@ -111,19 +111,36 @@ export async function listRepos(gh: GitHubClient): Promise<RepoSummary[]> {
  * instead of every organization's, so it shows in a moment rather than after all of them are read.
  * A pin GitHub won't give (gone, or no longer yours to see) is left out.
  */
-export async function listOwnRepos(gh: GitHubClient, favorites: string[]): Promise<RepoSummary[]> {
+export async function listOwnRepos(
+  gh: GitHubClient,
+  favorites: string[],
+  // Each part kept on its own by the caller: your list, and each pin, so a new pin costs one request.
+  cached: {
+    own: (load: () => Promise<RepoSummary[]>) => Promise<RepoSummary[]>;
+    pin: (name: string, load: () => Promise<RepoSummary | null>) => Promise<RepoSummary | null>;
+  } = { own: (load) => load(), pin: (_name, load) => load() },
+): Promise<RepoSummary[]> {
   // Both at once: the pins are few, and asking again for one of your own costs nothing more.
   const [own, pinned] = await Promise.all([
-    gh.paginate<RawRepo>(
-      '/user/repos',
-      { affiliation: 'owner', sort: 'pushed' },
-      { maxPages: MAX_LIST_PAGES },
+    cached.own(async () =>
+      (
+        await gh.paginate<RawRepo>(
+          '/user/repos',
+          { affiliation: 'owner', sort: 'pushed' },
+          { maxPages: MAX_LIST_PAGES },
+        )
+      ).map(toSummary),
     ),
-    mapLimit(favorites, 4, (name) => optional(gh.get<RawRepo>(`/repos/${name}`), null)),
+    mapLimit(favorites, 4, (name) =>
+      cached.pin(name, async () => {
+        const repo = await optional(gh.get<RawRepo>(`/repos/${name}`), null);
+        return repo ? toSummary(repo) : null;
+      }),
+    ),
   ]);
-  const byId = new Map<number, RawRepo>();
-  for (const repo of [...own, ...pinned.filter((r): r is RawRepo => r !== null)]) byId.set(repo.id, repo);
-  return [...byId.values()].map(toSummary);
+  const byId = new Map<number, RepoSummary>();
+  for (const repo of [...own, ...pinned.filter((p): p is RepoSummary => p !== null)]) byId.set(repo.id, repo);
+  return [...byId.values()];
 }
 
 /** An account your repositories belong to, as the sidebar lists it. */

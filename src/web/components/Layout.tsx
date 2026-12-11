@@ -569,7 +569,8 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
                   location.pathname.toLowerCase() === `/a/${o.login.toLowerCase()}` ||
                   (onRepositories && params.get('owner') === o.login)
                 }
-                right={<Count>{o.count}</Count>}
+                // Counted once every repository is read: the quick list's count could still change.
+                right={data ? <Count>{o.count}</Count> : undefined}
                 onClick={onNavigate}
                 ahead={accountAhead(o.login)}
               />

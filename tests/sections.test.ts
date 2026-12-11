@@ -1338,6 +1338,9 @@ describe('repository pages, end to end', () => {
       ['nope', true],
       ['a/b/c', true],
       ['a/b', 'yes'],
+      ['../user', true],
+      ['octo/..', true],
+      ['-bad/app', true],
     ] as const) {
       expect((await pin(name, value)).status, name).toBe(400);
     }
@@ -1351,6 +1354,12 @@ describe('repository pages, end to end', () => {
     };
     expect(own.repos.map((r) => r.fullName).sort()).toEqual(['acme/lib', 'octo/app']);
     expect(own.favorites).toEqual(favorites);
+
+    // A new pin is read alone: your list and the pins already read come from what's kept.
+    const listed = calls.length;
+    await pin('acme/lib2', true);
+    await send('/api/repos/own');
+    expect(calls.slice(listed)).toEqual(['/repos/acme/lib2']);
   });
 
   it('searches your pull requests on GitHub, and only with plain words', async () => {
