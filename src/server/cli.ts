@@ -24,13 +24,20 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEV_API_PORT = 4281;
 
-function version(): string {
+function readVersion(): string {
   for (const candidate of ['../package.json', '../../package.json']) {
     const file = path.join(here, candidate);
     if (existsSync(file)) return (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version;
   }
   return 'unknown';
 }
+
+/**
+ * The version this process runs, read once as it starts: `npm install -g` may replace package.json
+ * while it runs, and it must not then take itself for the newer one.
+ */
+const RUNNING = readVersion();
+const version = () => RUNNING;
 
 const HELP = `
 GitMetrics ${version()}
@@ -199,9 +206,10 @@ async function takeOver(port: number): Promise<boolean> {
   } catch {
     // Already going, or gone.
   }
+  // Not answering isn't enough: the port is only ours once it's actually free.
   for (let i = 0; i < 40; i++) {
     await new Promise((resolve) => setTimeout(resolve, 250));
-    if ((await running(port)) === null) return true;
+    if (await isFree(port)) return true;
   }
   return false;
 }
