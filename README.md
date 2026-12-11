@@ -74,9 +74,9 @@ GitMetrics uses your own GitHub access, so it sees exactly what you can see. The
   <img src="assets/sign-in-light.png" alt="The GitMetrics sign-in screen: Sign in with GitHub, or use a personal access token" width="560" />
 </p>
 
-- **Sign in with GitHub:** click **Copy code and open GitHub**, paste the code on GitHub and authorize GitMetrics. Back in GitMetrics, you're in. Nothing to install or set up.
-- **GitHub CLI:** if the [GitHub CLI](https://cli.github.com) is signed in on your computer, it's the button up front instead: one click reuses its session. Sign in with GitHub is then under **Other ways to sign in**, for another account.
-- **Personal access token:** [create one](https://github.com/settings/tokens/new?scopes=repo,read:user,read:org&description=GitMetrics) with the `repo`, `read:user` and `read:org` scopes, then paste it.
+- **Sign in with GitHub:** paste a short code on GitHub and authorize. Nothing to install.
+- **GitHub CLI:** if you use the [GitHub CLI](https://cli.github.com), one click reuses its session.
+- **Personal access token:** [create one](https://github.com/settings/tokens/new?scopes=repo,read:user,read:org&description=GitMetrics) with `repo` and `read:user`, then paste it.
 
 Your token is kept in `~/.gitmetrics`, readable only by you, and signing out deletes it.
 
