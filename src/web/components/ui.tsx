@@ -866,7 +866,8 @@ export function MiniStat({
   icon: Icon,
 }: {
   label: string;
-  value: string;
+  /** Null while it's still being worked out: its place is held, the label already there. */
+  value: string | null;
   hint: string;
   icon: Icon;
 }) {
@@ -875,9 +876,13 @@ export function MiniStat({
       <Box className="mini-stat" data-hint tabIndex={0} ta="center">
         <Group gap={6} wrap="nowrap" justify="center">
           <Icon size={17} stroke={1.7} className="mini-stat-icon" />
-          <Text fz={20} fw={600} lh={1.1} className="tabular">
-            {value}
-          </Text>
+          {value === null ? (
+            <Skeleton h={22} w={38} radius="sm" />
+          ) : (
+            <Text fz={20} fw={600} lh={1.1} className="tabular">
+              {value}
+            </Text>
+          )}
         </Group>
         <Text size="xs" c="dimmed" mt={4} className="counter-label">
           {label}

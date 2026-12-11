@@ -54,7 +54,15 @@ import { getFiles } from './metrics/files.js';
 import { getIssues, getMonthlyCounts, getPulls, windowMonths } from './metrics/pulls.js';
 import { getDeployments, getReleases } from './metrics/releases.js';
 import { getActivityRanking, getTrafficRanking } from './metrics/rankings.js';
-import { getOverview, getRepo, listRepos, searchIssues, searchRepos } from './metrics/repos.js';
+import {
+  getOverview,
+  getRepo,
+  listOwnRepos,
+  listOwners,
+  listRepos,
+  searchIssues,
+  searchRepos,
+} from './metrics/repos.js';
 import { REVIEWER_PERIODS, getReviewers, type ReviewerPeriod } from './metrics/reviewers.js';
 import { getSuggestions } from './metrics/owners.js';
 import { ACCOUNT, SEARCH_TEXT, getBaseline, getMyPulls } from './metrics/mine.js';
@@ -368,6 +376,27 @@ export function createApp(options: AppOptions = {}) {
     const gh = github()!;
     const repos = await memory.wrap(`${config.auth!.login}:repos`, 10 * MINUTE, () => listRepos(gh));
     return c.json({ repos, favorites: config.favorites } satisfies ReposResponse);
+  });
+
+  // Your own repositories and your pins: the home page's, in a moment, while every organization's
+  // repositories are still being read for the rest.
+  app.get('/api/repos/own', async (c) => {
+    const gh = github()!;
+    const favorites = config.favorites;
+    const repos = await memory.wrap(
+      `${config.auth!.login}:repos-own:${favorites.join(',').toLowerCase()}`,
+      10 * MINUTE,
+      () => listOwnRepos(gh, favorites),
+    );
+    return c.json({ repos, favorites } satisfies ReposResponse);
+  });
+
+  // Your accounts and organizations, from one quick query: the sidebar lists them at once, before
+  // every repository has been read.
+  app.get('/api/owners', async (c) => {
+    const gh = github()!;
+    const owners = await memory.wrap(`${config.auth!.login}:owners`, 10 * MINUTE, () => listOwners(gh));
+    return c.json({ owners });
   });
 
   // Your pull requests, across every repository ---------------------------------
@@ -777,6 +806,10 @@ export function createApp(options: AppOptions = {}) {
     }
     return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
   });
+
+  // Your pinned repositories, from this computer alone: the sidebar lists them at once, before
+  // every repository has been read from GitHub.
+  app.get('/api/favorites', (c) => c.json({ favorites: config.favorites }));
 
   app.put('/api/favorites', async (c) => {
     const body = await c.req.json<{ favorites?: unknown }>().catch(() => ({ favorites: [] }));

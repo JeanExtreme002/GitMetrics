@@ -38,6 +38,18 @@ export const useAuth = () =>
 export const useRepos = () =>
   useQuery({ queryKey: ['repos'], queryFn: () => api<ReposResponse>('/repos'), staleTime: 5 * 60_000 });
 
+/**
+ * Your own repositories and your pins, from one quick list: what the home page shows, while every
+ * organization's repositories are still being read. Only asked for until those are here.
+ */
+export const useOwnRepos = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['repos-own'],
+    queryFn: () => api<ReposResponse>('/repos/own'),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+
 export const useRateLimit = () =>
   useQuery({
     queryKey: ['rate-limit'],
@@ -141,11 +153,22 @@ export function useFavorites() {
   return { favorites, isFavorite: (fullName: string) => isPinned(favorites, fullName), toggle };
 }
 
-/** Every account that owns at least one of the repositories, the signed-in user first. */
+/**
+ * Every account that owns at least one of the repositories, the signed-in user first. Until every
+ * repository has been read (seconds, for someone in large organizations), your accounts and
+ * organizations come from one quick query instead, with the same counts, so they show at once.
+ */
 export function useOwners() {
   const { data: auth } = useAuth();
   const { data } = useRepos();
+  const quick = useQuery({
+    queryKey: ['owners'],
+    queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
+    enabled: !data,
+    staleTime: 10 * 60_000,
+  });
   return useMemo(() => {
+    if (!data) return quick.data?.owners ?? [];
     const login = auth?.viewer?.login ?? '';
     const owners = new Map<string, { login: string; avatarUrl: string; count: number }>();
     for (const r of data?.repos ?? []) {
@@ -156,7 +179,7 @@ export function useOwners() {
     return [...owners.values()].sort(
       (a, b) => Number(b.login === login) - Number(a.login === login) || b.count - a.count,
     );
-  }, [auth, data]);
+  }, [auth, data, quick.data]);
 }
 
 // Your pull requests ------------------------------------------------------

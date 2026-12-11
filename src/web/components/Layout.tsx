@@ -456,6 +456,13 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
   const params = new URLSearchParams(location.search);
   const onRepositories = location.pathname === '/repositories';
   const pinned = (data?.repos ?? []).filter((r) => isPinned(data?.favorites ?? [], r.fullName));
+  // Which are pinned is kept on this computer: known at once, before your repositories are read.
+  const savedPins = useQuery({
+    queryKey: ['favorites'],
+    queryFn: () => api<{ favorites: string[] }>('/favorites'),
+    enabled: !data,
+    staleTime: Infinity,
+  });
   // How many pull requests wait for your review, next to the link that lists them.
   const reviews = useMyPulls('open').data?.counts.review;
 
@@ -512,8 +519,8 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
         onClick={onNavigate}
       />
 
-      {/* While your repositories load, the accounts they belong to aren't known yet: hold their place. */}
-      {!data && (
+      {/* Until even the quick list of your accounts is here, hold their place. */}
+      {!data && owners.length === 0 && (
         <>
           <GroupLabel>Accounts</GroupLabel>
           <NavSkeleton rows={3} />
@@ -564,9 +571,24 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
       )}
 
       <GroupLabel>Pinned</GroupLabel>
-      {/* Until your repositories load, which are pinned isn't known: no "nothing pinned" yet. */}
-      {!data ? (
+      {/* Until your repositories load, the pins kept here show by name, their language and stars
+          coming with them; only before even those are known is their place held. */}
+      {!data && !savedPins.data ? (
         <NavSkeleton rows={2} />
+      ) : !data && savedPins.data?.favorites.length ? (
+        savedPins.data.favorites.map((fullName) => {
+          const [owner, name] = fullName.split('/') as [string, string];
+          return (
+            <NavItemLink
+              key={fullName}
+              to={repoPath({ owner, name })}
+              label={name}
+              title={fullName}
+              icon={<span className="lang-dot" style={{ background: 'var(--mantine-color-dimmed)' }} />}
+              onClick={onNavigate}
+            />
+          );
+        })
       ) : pinned.length ? (
         pinned.map((r) => (
           <NavItemLink
