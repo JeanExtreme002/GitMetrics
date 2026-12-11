@@ -34,6 +34,10 @@ function partials(): Plugin {
 /** Screenshots served as WebP in several widths; the pages pick one with srcset. */
 const SCREENSHOTS: Record<string, string> = {
   overview: '../assets/overview.png',
+  'hero-pulls': '../assets/hero-pulls.png',
+  'hero-contributors': '../assets/hero-contributors.png',
+  'hero-releases': '../assets/hero-releases.png',
+  'hero-issues': '../assets/hero-issues.png',
   'pages-grid': '../assets/pages-grid.png',
   'pull-request': '../assets/pull-request.png',
   'radar-overview': '../assets/radar-overview.png',

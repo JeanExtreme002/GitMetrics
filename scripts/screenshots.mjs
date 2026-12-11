@@ -9,8 +9,9 @@
 // Nothing is published: review the new pictures with `git diff` before committing them.
 //
 // Needs the GitHub CLI signed in (`gh auth login`) and Playwright's Chromium, installed once with
-// `npx playwright install chromium`. Pass --no-build to reuse the current dist/, and --sign-in-only
-// to retake just the sign-in screen, which needs no GitHub sign-in.
+// `npx playwright install chromium`. Pass --no-build to reuse the current dist/, --sign-in-only
+// to retake just the sign-in screen, which needs no GitHub sign-in, and --hero-only to retake just
+// the landing page's hero: the overview and the pages after it.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -23,6 +24,7 @@ import { chromium } from 'playwright';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const assets = path.join(root, 'assets');
 const signInOnly = process.argv.includes('--sign-in-only');
+const heroOnly = process.argv.includes('--hero-only');
 
 /** Public pages only: nothing private ends up in a picture. */
 const REPO = '/r/JeanExtreme002/FlightRadarAPI';
@@ -32,6 +34,16 @@ const PULL = '/r/microsoft/vscode/pull/345729';
 const RADAR = '/radar?user=roblourens&in=microsoft%2Fvscode&days=90';
 /** Radar's tabs, one picture each, as the landing page shows them in turn. */
 const RADAR_VIEWS = ['overview', 'when', 'where', 'pulls'];
+/**
+ * The landing page's hero goes through the same repository after its overview: the pages that show
+ * the most at a glance, each framed as the overview is, so one fades into the next.
+ */
+const HERO = [
+  ['pulls', `${OVERVIEW}/pulls`],
+  ['contributors', `${OVERVIEW}/contributors`],
+  ['releases', `${OVERVIEW}/releases`],
+  ['issues', `${OVERVIEW}/issues`],
+];
 
 /** The pages in the grid, each with its caption and the range its chart shows. */
 const GRID = [
@@ -251,43 +263,46 @@ async function main() {
         const status = await response.json();
         await route.fulfill({ response, json: { ...status, methods: { ...status.methods, gh: false } } });
       });
-    const signInShots = {};
-    for (const scheme of ['dark', 'light']) {
-      const signIn = await open(
-        browser,
-        base,
-        '/login',
-        { width: 1200, height: 760 },
-        {},
-        scheme,
-        60_000,
-        withoutCli,
-      );
-      signInShots[scheme] = await signIn.screenshot({ clip: { x: 160, y: 150, width: 880, height: 500 } });
-      await signIn.close();
-    }
-    // Both kept; the README and the landing page show the light one.
-    for (const [scheme, file] of [
-      ['dark', 'sign-in.png'],
-      ['light', 'sign-in-light.png'],
-    ]) {
-      await render(
-        browser,
-        windowFrame({
-          image: dataUrl(signInShots[scheme]),
-          width: 880,
-          content: 500,
-          bar: 36,
-          title: 'localhost:4280',
-          pad: '40px',
-          shadow:
-            scheme === 'light'
-              ? '0 10px 24px rgba(31,35,40,.12), 0 2px 6px rgba(31,35,40,.08)'
-              : '0 10px 24px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.12)',
-          light: scheme === 'light',
-        }),
-        file,
-      );
+    // Not when only the hero is asked for.
+    if (!heroOnly) {
+      const signInShots = {};
+      for (const scheme of ['dark', 'light']) {
+        const signIn = await open(
+          browser,
+          base,
+          '/login',
+          { width: 1200, height: 760 },
+          {},
+          scheme,
+          60_000,
+          withoutCli,
+        );
+        signInShots[scheme] = await signIn.screenshot({ clip: { x: 160, y: 150, width: 880, height: 500 } });
+        await signIn.close();
+      }
+      // Both kept; the README and the landing page show the light one.
+      for (const [scheme, file] of [
+        ['dark', 'sign-in.png'],
+        ['light', 'sign-in-light.png'],
+      ]) {
+        await render(
+          browser,
+          windowFrame({
+            image: dataUrl(signInShots[scheme]),
+            width: 880,
+            content: 500,
+            bar: 36,
+            title: 'localhost:4280',
+            pad: '40px',
+            shadow:
+              scheme === 'light'
+                ? '0 10px 24px rgba(31,35,40,.12), 0 2px 6px rgba(31,35,40,.08)'
+                : '0 10px 24px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.12)',
+            light: scheme === 'light',
+          }),
+          file,
+        );
+      }
     }
     if (signInOnly) return;
 
@@ -307,6 +322,24 @@ async function main() {
     );
     const overviewShot = await overview.screenshot();
     await overview.close();
+    // The hero's pictures, each in the overview's frame, so they lie exactly over one another.
+    const heroFrame = (shot) =>
+      windowFrame({
+        image: dataUrl(shot),
+        width: 1440,
+        content: 997,
+        bar: 40,
+        title: 'GitMetrics',
+        pad: '20px 72px 68px',
+        shadow: '0 16px 32px rgba(0,0,0,.28), 0 4px 12px rgba(0,0,0,.15)',
+      });
+    await render(browser, heroFrame(overviewShot), 'overview.png');
+    for (const [name, url] of HERO) {
+      const page = await open(browser, base, url, { width: 1440, height: 1000 });
+      await render(browser, heroFrame(await page.screenshot()), `hero-${name}.png`);
+      await page.close();
+    }
+    if (heroOnly) return;
 
     const pull = await open(browser, base, PULL, { width: 1440, height: 1010 });
     const pullShot = await pull.screenshot();
@@ -332,19 +365,6 @@ async function main() {
     step('Captured every page.');
 
     // Shadows fade out inside the room around each window, so no edge shows on any background.
-    await render(
-      browser,
-      windowFrame({
-        image: dataUrl(overviewShot),
-        width: 1440,
-        content: 997,
-        bar: 40,
-        title: 'GitMetrics',
-        pad: '20px 72px 68px',
-        shadow: '0 16px 32px rgba(0,0,0,.28), 0 4px 12px rgba(0,0,0,.15)',
-      }),
-      'overview.png',
-    );
     await render(
       browser,
       windowFrame({

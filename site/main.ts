@@ -395,8 +395,134 @@ function setUpPlanet() {
   if (canvas && planet) drawPlanet(canvas, planet);
 }
 
+/**
+ * The hero's beats, in milliseconds from when a page shows: the pointer goes to its chart, then to
+ * the next page in the sidebar, presses it, and the next page dissolves in.
+ */
+const HERO_LOOK = 300;
+const HERO_TO_LINK = 2700;
+const HERO_PRESS = 3900;
+const HERO_NEXT = 4150;
+const HERO_FADE = 900;
+
+/** A place in the picture, "x,y" in hundredths of it. */
+const place = (value: string | undefined) => {
+  const [x = 50, y = 50] = (value ?? '').split(',').map(Number);
+  return { x, y };
+};
+
+/**
+ * The hero goes through a repository's pages, a pointer showing the way: to each page's chart, then
+ * to the next page in the sidebar, which it clicks. Its first picture, the overview, is in the page
+ * and shows as it opens; the others are fetched only once the page has loaded, one ahead of the one
+ * on screen, and each shows only once it's there, so there's never an empty frame. It goes on only
+ * while on screen, with the tab shown; never for those who prefer less motion.
+ */
+function setUpHeroTour() {
+  const stack = document.querySelector<HTMLElement>('[data-hero-tour]');
+  const frames = [...(stack?.querySelectorAll<HTMLElement>('[data-hero-frame]') ?? [])];
+  const cursor = stack?.querySelector<HTMLElement>('[data-hero-cursor]');
+  if (!stack || frames.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const ready = new Map<HTMLElement, Promise<boolean>>();
+  /** Fetches a picture the first time it's asked for: whether it can be shown. */
+  const fetchFrame = (frame: HTMLElement) => {
+    let done = ready.get(frame);
+    if (done) return done;
+    const img = frame.querySelector('img');
+    for (const source of frame.querySelectorAll<HTMLSourceElement>('source[data-srcset]')) {
+      source.srcset = source.dataset.srcset ?? '';
+    }
+    if (img?.dataset.src) img.src = img.dataset.src;
+    done = img
+      ? img.decode().then(
+          () => true,
+          () => false,
+        )
+      : Promise.resolve(false);
+    ready.set(frame, done);
+    return done;
+  };
+
+  const pointTo = (where: string | undefined) => {
+    if (!cursor) return;
+    const { x, y } = place(where);
+    cursor.style.left = `${x}%`;
+    cursor.style.top = `${y}%`;
+  };
+  const press = () => {
+    if (!cursor) return;
+    cursor.classList.remove('is-pressing');
+    void cursor.offsetWidth;
+    cursor.classList.add('is-pressing');
+    window.setTimeout(() => cursor.classList.remove('is-pressing'), 650);
+  };
+
+  let at = 0;
+  let leaving = 0;
+  let beats: number[] = [];
+  let visible = false;
+  const show = (index: number) => {
+    const last = frames[at];
+    at = index;
+    frames.forEach((frame, i) => {
+      frame.classList.toggle('is-active', i === index);
+      frame.classList.toggle('is-leaving', frame === last && i !== index);
+      // Only the picture on screen is read out.
+      if (i === index) frame.removeAttribute('aria-hidden');
+      else frame.setAttribute('aria-hidden', 'true');
+    });
+    window.clearTimeout(leaving);
+    leaving = window.setTimeout(() => last?.classList.remove('is-leaving'), HERO_FADE);
+  };
+  const playing = () => visible && !document.hidden;
+  const stop = () => {
+    for (const beat of beats) window.clearTimeout(beat);
+    beats = [];
+  };
+  /** One page's beats: its chart, the next link, the click, and the next page once it's there. */
+  const play = () => {
+    stop();
+    if (!playing()) return;
+    const next = (at + 1) % frames.length;
+    void fetchFrame(frames[next]!);
+    const beat = (ms: number, run: () => void) => beats.push(window.setTimeout(run, ms));
+    beat(HERO_LOOK, () => pointTo(frames[at]!.dataset.look));
+    beat(HERO_TO_LINK, () => pointTo(frames[next]!.dataset.link));
+    beat(HERO_PRESS, press);
+    beat(HERO_NEXT, async () => {
+      // Not there yet: the pointer waits on the link until it is; one that can't load ends the tour.
+      if (!(await fetchFrame(frames[next]!))) return;
+      if (!playing()) return;
+      show(next);
+      void fetchFrame(frames[(next + 1) % frames.length]!);
+      play();
+    });
+  };
+
+  // Nothing fetched before the page itself has loaded: the first picture comes first.
+  const start = () => {
+    if (cursor) {
+      // It comes in on the first page's link, as if it had just opened it.
+      cursor.style.transition = 'none';
+      pointTo(frames[0]!.dataset.link);
+      void cursor.offsetWidth;
+      cursor.style.transition = '';
+      cursor.classList.add('is-on');
+    }
+    new IntersectionObserver(([entry]) => {
+      visible = Boolean(entry?.isIntersecting);
+      play();
+    }).observe(stack);
+    document.addEventListener('visibilitychange', play);
+  };
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
+}
+
 setUpFloor();
 setUpLean();
+setUpHeroTour();
 setUpPlanet();
 setUpRadarTour();
 setUpStarDepth();

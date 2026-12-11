@@ -89,24 +89,137 @@
         </div>
 
         <div class="container shot">
-          <picture>
-            <source
-              type="image/webp"
-              srcset="
-                /img/overview-640.webp   640w,
-                /img/overview-1040.webp 1040w,
-                /img/overview-1600.webp 1600w,
-                /img/overview-2080.webp 2080w
-              "
-              sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc((100vw - 40px) * 1.082), 1126px"
-            />
-            <img
-              src="/overview.png"
-              alt="GitMetrics showing the overview of a repository: star growth, latest commits, languages and community health"
-              width="1584"
-              height="1128"
-            />
-          </picture>
+          <!-- The app, going through a repository's pages: its overview at once, as the page opens, the
+               others fetched after the page has loaded, each shown only once it's there (main.ts). -->
+          <div class="hero-stack" data-hero-tour>
+            <picture class="hero-frame is-active" data-hero-frame data-look="65,38" data-link="9.8,23.9">
+              <source
+                type="image/webp"
+                srcset="
+                  /img/overview-640.webp   640w,
+                  /img/overview-1040.webp 1040w,
+                  /img/overview-1600.webp 1600w,
+                  /img/overview-2080.webp 2080w
+                "
+                sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc((100vw - 40px) * 1.082), 1126px"
+              />
+              <img
+                src="/overview.png"
+                alt="GitMetrics showing the overview of a repository: star growth, latest commits, languages and community health"
+                width="1584"
+                height="1128"
+              />
+            </picture>
+            <picture
+              class="hero-frame"
+              data-hero-frame
+              data-look="78.2,34.6"
+              data-link="10.6,43.6"
+              aria-hidden="true"
+            >
+              <source
+                type="image/webp"
+                data-srcset="
+                  /img/hero-pulls-640.webp   640w,
+                  /img/hero-pulls-1040.webp 1040w,
+                  /img/hero-pulls-1600.webp 1600w,
+                  /img/hero-pulls-2080.webp 2080w
+                "
+                sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc((100vw - 40px) * 1.082), 1126px"
+              />
+              <img
+                data-src="/hero-pulls.png"
+                alt="GitMetrics showing a repository's pull requests: opened, merged and closed each month, their sizes and the newest ones"
+                width="1584"
+                height="1128"
+              />
+            </picture>
+            <picture
+              class="hero-frame"
+              data-hero-frame
+              data-look="67.4,34.6"
+              data-link="10.6,53.9"
+              aria-hidden="true"
+            >
+              <source
+                type="image/webp"
+                data-srcset="
+                  /img/hero-contributors-640.webp   640w,
+                  /img/hero-contributors-1040.webp 1040w,
+                  /img/hero-contributors-1600.webp 1600w,
+                  /img/hero-contributors-2080.webp 2080w
+                "
+                sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc((100vw - 40px) * 1.082), 1126px"
+              />
+              <img
+                data-src="/hero-contributors.png"
+                alt="GitMetrics showing a repository's contributors: who committed each month, who writes the code and who is most active"
+                width="1584"
+                height="1128"
+              />
+            </picture>
+            <picture
+              class="hero-frame"
+              data-hero-frame
+              data-look="45.7,35.5"
+              data-link="9.8,70.1"
+              aria-hidden="true"
+            >
+              <source
+                type="image/webp"
+                data-srcset="
+                  /img/hero-releases-640.webp   640w,
+                  /img/hero-releases-1040.webp 1040w,
+                  /img/hero-releases-1600.webp 1600w,
+                  /img/hero-releases-2080.webp 2080w
+                "
+                sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc((100vw - 40px) * 1.082), 1126px"
+              />
+              <img
+                data-src="/hero-releases.png"
+                alt="GitMetrics showing a repository's releases: how many shipped each month, the latest ones and the most downloaded"
+                width="1584"
+                height="1128"
+              />
+            </picture>
+            <picture
+              class="hero-frame"
+              data-hero-frame
+              data-look="40,38.1"
+              data-link="9.3,50.4"
+              aria-hidden="true"
+            >
+              <source
+                type="image/webp"
+                data-srcset="
+                  /img/hero-issues-640.webp   640w,
+                  /img/hero-issues-1040.webp 1040w,
+                  /img/hero-issues-1600.webp 1600w,
+                  /img/hero-issues-2080.webp 2080w
+                "
+                sizes="(max-width: 640px) 190vw, (max-width: 1080px) calc((100vw - 40px) * 1.082), 1126px"
+              />
+              <img
+                data-src="/hero-issues.png"
+                alt="GitMetrics showing a repository's issues: opened and closed each month, the top labels and the oldest open ones"
+                width="1584"
+                height="1128"
+              />
+            </picture>
+            <!-- A pointer going through the app: to a chart, then to the next page in the sidebar. -->
+            <div class="hero-cursor" data-hero-cursor aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24">
+                <path
+                  d="M4 2.5v17.2l4.6-4.4 3 6.6 3-1.4-3-6.5h6.3z"
+                  fill="#fff"
+                  stroke="#0b0e13"
+                  stroke-width="1.4"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span class="hero-click"></span>
+            </div>
+          </div>
         </div>
       </section>
 
