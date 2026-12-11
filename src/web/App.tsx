@@ -1,11 +1,11 @@
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router';
 import { Layout } from './components/Layout';
-import { StoppedPage } from './components/launch';
+import { StoppedPage, UpdatingPage } from './components/launch';
 import { Center, Container } from '@mantine/core';
 import { ErrorState, FullPageLoader } from './components/ui';
 import { authCheckFailed } from './lib/api';
 import { useAuth } from './lib/queries';
-import { useStopped } from './lib/stopped';
+import { useStopped, useUpdating } from './lib/stopped';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { MyPulls, PersonPulls } from './pages/MyPulls';
@@ -95,5 +95,8 @@ const router = createBrowserRouter([
 export function App() {
   // Once GitMetrics has stopped, nothing else can work: one plain page says so, wherever this was.
   const stopped = useStopped();
+  // Updating, a plain page waits for the new version and reloads into it.
+  const updating = useUpdating();
+  if (updating) return <UpdatingPage version={updating} />;
   return stopped ? <StoppedPage /> : <RouterProvider router={router} />;
 }

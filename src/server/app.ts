@@ -99,8 +99,13 @@ export interface AppOptions {
   collectEvery?: number;
   /** How often the people you monitor are checked, in milliseconds; off when not given, as in tests. */
   monitorEvery?: number;
-  /** What the CLI found out about updates when it started. */
-  update?: UpdateInfo;
+  /** What the CLI knows about updates: checked when it started, and again every hour while it runs. */
+  update?: UpdateInfo | (() => UpdateInfo | undefined);
+  /**
+   * Starts the newer version, which takes this one's place on its port once it's ready; whether it
+   * could be started. Only through npx, where that's how GitMetrics updates.
+   */
+  restart?: () => Promise<boolean>;
   /** How to start this GitMetrics again, for a shortcut and the start with the computer. */
   launch?: Omit<LaunchEnvironment, 'dataDir'>;
   /** Ends GitMetrics, for the Quit in Settings: the CLI's, as a test must not end. */
@@ -204,11 +209,40 @@ export function createApp(options: AppOptions = {}) {
     return c.json({ error: 'Something went wrong on the local server.', status: 500 }, 500);
   });
 
-  app.get('/api/update', (c) =>
-    c.json(
-      options.update ?? ({ current: '', latest: null, available: false, command: null } satisfies UpdateInfo),
-    ),
-  );
+  const currentUpdate = () =>
+    (typeof options.update === 'function' ? options.update() : options.update) ??
+    ({ current: '', latest: null, available: false, command: null } satisfies UpdateInfo);
+
+  /** Whether a click can restart into the update: one there, and started through npx. */
+  const canRestart = (update: UpdateInfo) =>
+    Boolean(options.restart && update.available && update.command?.startsWith('npx '));
+
+  app.get('/api/update', (c) => {
+    const update = currentUpdate();
+    return c.json({ ...update, restart: canRestart(update) } satisfies UpdateInfo);
+  });
+
+  // Brings the newer version in: it starts beside this one and takes its place once it's ready, so
+  // the page only has to wait and reload. This one keeps running until then, and if it never comes.
+  app.post('/api/update/restart', async (c) => {
+    const update = currentUpdate();
+    // As the update card says: installed with npm, the update is the npm command, not this.
+    if (!options.restart || !canRestart(update)) {
+      return c.json({ error: 'There is no update to restart into.', status: 400 }, 400);
+    }
+    if (!(await options.restart())) {
+      return c.json({ error: "Couldn't start the new version.", status: 500 }, 500);
+    }
+    return c.json({ ok: true, version: update.latest });
+  });
+
+  // Ends GitMetrics, once its answer is on its way: running in the background, it has no Ctrl+C.
+  // Signed in or not, so a newer version can take its place from the sign-in screen too.
+  app.post('/api/quit', (c) => {
+    if (!options.quit) return c.json({ error: 'Not available.', status: 400 }, 400);
+    setTimeout(options.quit, 300);
+    return c.json({ ok: true });
+  });
 
   // Auth ------------------------------------------------------------------
 
@@ -966,13 +1000,6 @@ export function createApp(options: AppOptions = {}) {
     const monitor = monitorOf();
     monitor.clear(ids);
     return c.json(monitor.view());
-  });
-
-  // Ends GitMetrics, once its answer is on its way: running in the background, it has no Ctrl+C.
-  app.post('/api/quit', (c) => {
-    if (!options.quit) return c.json({ error: 'Not available.', status: 400 }, 400);
-    setTimeout(options.quit, 300);
-    return c.json({ ok: true });
   });
 
   app.all('/api/*', (c) => c.json({ error: 'Not found.', status: 404 }, 404));
