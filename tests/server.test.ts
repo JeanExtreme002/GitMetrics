@@ -402,7 +402,7 @@ describe('local server', () => {
       dataDir: dir,
       fetchImpl: fakeFetch(github),
       update: () => update,
-      restart: () => {
+      restart: async () => {
         restarts.push(update.latest);
         return true;
       },
@@ -427,23 +427,41 @@ describe('local server', () => {
     expect(restarts).toEqual(['1.3.0']);
   });
 
+  it('quits when signed out too, for a newer version to take its place, but only with its header', async () => {
+    let quit = false;
+    const app = createApp({ dataDir: dir, fetchImpl: fakeFetch(github), quit: () => (quit = true) });
+    expect((await request(app, '/api/quit', { method: 'POST' })).status).toBe(403);
+    expect(
+      (await request(app, '/api/quit', { method: 'POST', headers: { 'x-gitmetrics': '1' } })).status,
+    ).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(quit).toBe(true);
+  });
+
   it('offers no restart when installed with npm, or when the new one can not start', async () => {
     const headers = { 'x-gitmetrics': '1' };
     const installed = { current: '1.2.0', latest: '1.3.0', available: true, command: 'npm install -g x' };
+    let started = 0;
     const global = createApp({
       dataDir: dir,
       fetchImpl: fakeFetch(github),
       update: installed,
-      restart: () => true,
+      restart: async () => {
+        started++;
+        return true;
+      },
     });
     expect(await (await request(global, '/api/update')).json()).toMatchObject({ restart: false });
+    // Asked anyway: as the card says, nothing is started.
+    expect((await request(global, '/api/update/restart', { method: 'POST', headers })).status).toBe(400);
+    expect(started).toBe(0);
 
     const viaNpx = { ...installed, command: 'npx @gitmetrics/app@latest' };
     const failing = createApp({
       dataDir: dir,
       fetchImpl: fakeFetch(github),
       update: viaNpx,
-      restart: () => false,
+      restart: async () => false,
     });
     expect((await request(failing, '/api/update/restart', { method: 'POST', headers })).status).toBe(500);
   });

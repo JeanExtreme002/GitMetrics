@@ -211,14 +211,23 @@ async function main() {
   // The newer version, started to update the one already running here: it takes that one's place.
   const replacing = process.env[RELAUNCHED] === '1' || process.env[TAKE_OVER] === '1';
   const port = args.port ?? DEFAULT_PORT;
-  const there = args.dev || (args.port !== undefined && !replacing) ? null : await running(port);
+  // Whoever answers on the port, given or not: an older GitMetrics there is taken over, the same one
+  // opened.
+  const there = args.dev ? null : await running(port);
   if (there !== null) {
     if (replacing && isNewer(version(), there) && (await takeOver(port))) {
       console.log(`\n  Updated GitMetrics ${there} → ${version()}`);
       return start({ ...args, port }, await checkForUpdate());
     }
-    // Clicked while an older one runs: its shortcut brings the newer one in, which takes over.
+    // Clicked while an older one runs: its shortcut brings the newest in, which takes over. This one,
+    // when it's already newer than the one running (npx fetched it, or a fresh install), takes over
+    // itself, unless an even newer one is out, which then does.
     const update = replacing ? undefined : await checkForUpdate();
+    const newest = update?.available && update.command?.startsWith('npx ') ? update.latest : null;
+    if (!replacing && newest === null && isNewer(version(), there) && (await takeOver(port))) {
+      console.log(`\n  Updated GitMetrics ${there} → ${version()}`);
+      return start({ ...args, port }, update);
+    }
     const url = `http://localhost:${port}`;
     if (update?.available && update.command?.startsWith('npx ') && update.latest !== there) {
       // If the newer one can't come in, the one running stays, opened as before: no second one.
@@ -244,26 +253,32 @@ const UPDATE_EVERY = 60 * 60_000;
  * to quit and takes its place (main's take-over), so the page only waits and reloads. If it can't
  * start, this one simply keeps running.
  */
-function restartInto(latest: string, port: number): boolean {
+function restartInto(latest: string, port: number): Promise<boolean> {
   const windows = process.platform === 'win32';
-  try {
-    const child = spawn(
-      windows ? 'npx.cmd' : 'npx',
-      ['--yes', `${PACKAGE}@${latest}`, '--port', String(port), '--no-open'],
-      {
-        detached: true,
-        stdio: 'ignore',
-        shell: windows,
-        windowsHide: true,
-        env: { ...process.env, [RELAUNCHED]: '1', [TAKE_OVER]: '1' },
-      },
-    );
-    child.on('error', () => undefined);
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(
+        windows ? 'npx.cmd' : 'npx',
+        ['--yes', `${PACKAGE}@${latest}`, '--port', String(port), '--no-open'],
+        {
+          detached: true,
+          stdio: 'ignore',
+          shell: windows,
+          windowsHide: true,
+          env: { ...process.env, [RELAUNCHED]: '1', [TAKE_OVER]: '1' },
+        },
+      );
+    } catch {
+      return resolve(false);
+    }
+    // Whether it started is only known a moment later: npx missing, say, comes as an error event.
+    child.once('spawn', () => {
+      child.unref();
+      resolve(true);
+    });
+    child.once('error', () => resolve(false));
+  });
 }
 
 async function start(args: Args, initial: UpdateInfo | undefined) {
@@ -284,7 +299,7 @@ async function start(args: Args, initial: UpdateInfo | undefined) {
     webDir: args.dev ? null : web,
     // Its own version always told, checked or not: a newer one starting beside it reads it to take over.
     update: () => update ?? { current: version(), latest: null, available: false, command: null },
-    restart: () => Boolean(update?.latest && restartInto(update.latest, port)),
+    restart: async () => Boolean(update?.latest && (await restartInto(update.latest, port))),
     // How to start this GitMetrics again: for its shortcut, and its start with the computer.
     ...(args.dev
       ? {}
