@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { DeviceFlow, ghLocations, readGhToken, validateToken } from '../src/server/auth';
-import { GitHubError } from '../src/server/github';
+import { DEFAULT_CLIENT_ID, DeviceFlow, ghLocations, readGhToken, validateToken } from '../src/server/auth';
 
 const json = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), { status: 200, ...init });
@@ -74,9 +73,12 @@ describe('DeviceFlow', () => {
     vi.useRealTimers();
   });
 
-  it('refuses to start without an OAuth client ID', async () => {
+  it("uses GitMetrics' own OAuth App when none is set", async () => {
     vi.stubEnv('GITMETRICS_CLIENT_ID', '');
-    await expect(new DeviceFlow(deviceGitHub([]).fetchImpl).start()).rejects.toBeInstanceOf(GitHubError);
+    const { fetchImpl, requests } = deviceGitHub([]);
+    await new DeviceFlow(fetchImpl).start();
+    expect(requests[0]?.body.client_id).toBe(DEFAULT_CLIENT_ID);
+    expect(DEFAULT_CLIENT_ID).toMatch(/^Ov23li\w+$/);
   });
 
   it('shows the user code, never the device code, and waits for approval', async () => {

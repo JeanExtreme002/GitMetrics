@@ -2124,3 +2124,43 @@ a.pull-row {
 input.mantine-Spotlight-search {
   text-overflow: ellipsis;
 }
+
+/* "Sign in with GitHub": filled, black on the light screen and white on the dark one. Set on the
+   button itself, as Mantine sets its own colors on it. */
+.login-github.mantine-Button-root {
+  border: none;
+  background: #1f2328;
+  color: #fff;
+}
+
+.login-github.mantine-Button-root:hover {
+  background: #32383f;
+}
+
+[data-mantine-color-scheme='dark'] .login-github.mantine-Button-root {
+  background: #f0f3f6;
+  color: #1f2328;
+}
+
+[data-mantine-color-scheme='dark'] .login-github.mantine-Button-root:hover {
+  background: #d9dee3;
+}
+
+/* The narrowest phones: the sign-in card keeps more of its width, so the code and the button's
+   words stay on one line each. */
+@media (max-width: 360px) {
+  /* Mantine sets the card's padding on the element itself. */
+  .login-card.mantine-Paper-root {
+    padding: var(--mantine-spacing-lg) !important;
+  }
+
+  .user-code {
+    font-size: 28px;
+    letter-spacing: 4px;
+  }
+
+  .login-github.mantine-Button-root {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+}

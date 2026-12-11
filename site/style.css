@@ -2088,7 +2088,7 @@ kbd {
 /* The two ways to sign in, side by side. */
 .choices {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 24px;
   margin-top: 24px;
   padding: 16px 0 0;

@@ -9,7 +9,8 @@
 // Nothing is published: review the new pictures with `git diff` before committing them.
 //
 // Needs the GitHub CLI signed in (`gh auth login`) and Playwright's Chromium, installed once with
-// `npx playwright install chromium`. Pass --no-build to reuse the current dist/.
+// `npx playwright install chromium`. Pass --no-build to reuse the current dist/, and --sign-in-only
+// to retake just the sign-in screen, which needs no GitHub sign-in.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -21,6 +22,7 @@ import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const assets = path.join(root, 'assets');
+const signInOnly = process.argv.includes('--sign-in-only');
 
 /** Public pages only: nothing private ends up in a picture. */
 const REPO = '/r/JeanExtreme002/FlightRadarAPI';
@@ -84,8 +86,18 @@ async function waitForServer(url, child) {
  * Opens a page, in dark mode unless `scheme` says light, and waits until it has loaded everything it
  * shows. `storage` holds other choices the app keeps in localStorage, set before the page loads.
  */
-async function open(browser, base, url, viewport, storage = {}, scheme = 'dark', wait = 60_000) {
+async function open(
+  browser,
+  base,
+  url,
+  viewport,
+  storage = {},
+  scheme = 'dark',
+  wait = 60_000,
+  prepare = async () => {},
+) {
   const page = await browser.newPage({ viewport, colorScheme: scheme, deviceScaleFactor: 2 });
+  await prepare(page);
   await page.addInitScript(
     ({ saved, scheme }) => {
       localStorage.setItem('mantine-color-scheme-value', scheme);
@@ -231,13 +243,53 @@ async function main() {
     await waitForServer(`${base}/api/auth/status`, server);
     step(`GitMetrics is running on ${base}, with a temporary data folder.`);
 
-    // Signed out: the sign-in screen, in dark and in light, each with its own backdrop.
+    // Signed out: the sign-in screen, in dark and in light, each with its own backdrop. As someone
+    // without the GitHub CLI sees it, as most do the first time: Sign in with GitHub up front.
+    const withoutCli = (page) =>
+      page.route('**/api/auth/status', async (route) => {
+        const response = await route.fetch();
+        const status = await response.json();
+        await route.fulfill({ response, json: { ...status, methods: { ...status.methods, gh: false } } });
+      });
     const signInShots = {};
     for (const scheme of ['dark', 'light']) {
-      const signIn = await open(browser, base, '/login', { width: 1200, height: 760 }, {}, scheme);
+      const signIn = await open(
+        browser,
+        base,
+        '/login',
+        { width: 1200, height: 760 },
+        {},
+        scheme,
+        60_000,
+        withoutCli,
+      );
       signInShots[scheme] = await signIn.screenshot({ clip: { x: 160, y: 150, width: 880, height: 500 } });
       await signIn.close();
     }
+    // Both kept; the README and the landing page show the light one.
+    for (const [scheme, file] of [
+      ['dark', 'sign-in.png'],
+      ['light', 'sign-in-light.png'],
+    ]) {
+      await render(
+        browser,
+        windowFrame({
+          image: dataUrl(signInShots[scheme]),
+          width: 880,
+          content: 500,
+          bar: 36,
+          title: 'localhost:4280',
+          pad: '40px',
+          shadow:
+            scheme === 'light'
+              ? '0 10px 24px rgba(31,35,40,.12), 0 2px 6px rgba(31,35,40,.08)'
+              : '0 10px 24px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.12)',
+          light: scheme === 'light',
+        }),
+        file,
+      );
+    }
+    if (signInOnly) return;
 
     const auth = await fetch(`${base}/api/auth/gh`, { method: 'POST', headers: { 'x-gitmetrics': '1' } });
     if (!auth.ok) throw new Error('Could not sign in with the GitHub CLI. Sign in first with: gh auth login');
@@ -319,29 +371,6 @@ async function main() {
           shadow: '0 4px 10px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.12)',
         }),
         `radar-${view}.png`,
-      );
-    }
-    // Both kept; the README and the landing page show the light one.
-    for (const [scheme, file] of [
-      ['dark', 'sign-in.png'],
-      ['light', 'sign-in-light.png'],
-    ]) {
-      await render(
-        browser,
-        windowFrame({
-          image: dataUrl(signInShots[scheme]),
-          width: 880,
-          content: 500,
-          bar: 36,
-          title: 'localhost:4280',
-          pad: '40px',
-          shadow:
-            scheme === 'light'
-              ? '0 10px 24px rgba(31,35,40,.12), 0 2px 6px rgba(31,35,40,.08)'
-              : '0 10px 24px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.12)',
-          light: scheme === 'light',
-        }),
-        file,
       );
     }
     await render(

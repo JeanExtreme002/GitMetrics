@@ -4,7 +4,6 @@ import {
   Button,
   Center,
   Collapse,
-  CopyButton,
   Divider,
   Group,
   Loader,
@@ -13,10 +12,9 @@ import {
   Stack,
   Text,
   Title,
-  Tooltip,
   UnstyledButton,
 } from '@mantine/core';
-import { IconCheck, IconChevronDown, IconCopy, IconExternalLink } from '@tabler/icons-react';
+import { IconCheck, IconChevronDown } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -31,33 +29,31 @@ const TOKEN_URL =
   'https://github.com/settings/tokens/new?scopes=repo,read:user,read:org&description=GitMetrics';
 
 function DeviceCode({ flow, onCancel }: { flow: DeviceStart; onCancel: () => void }) {
+  const [copied, setCopied] = useState(false);
+  // One click does both: GitHub opens first, while the click still allows a new tab, then the copy,
+  // so the code is ready to paste there.
+  const copyAndOpen = () => {
+    window.open(flow.verificationUri, '_blank', 'noreferrer');
+    navigator.clipboard?.writeText(flow.userCode).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  };
   return (
     <Stack gap="md" align="center" ta="center">
       <Text size="sm" c="dimmed">
         Enter this code on GitHub to authorize GitMetrics
       </Text>
-      <Group gap="xs">
-        <Text className="user-code">{flow.userCode}</Text>
-        <CopyButton value={flow.userCode}>
-          {({ copied, copy }) => (
-            <Tooltip label={copied ? 'Copied' : 'Copy code'}>
-              <Button variant="subtle" color={copied ? 'green' : 'gray'} px={8} onClick={copy}>
-                {copied ? <IconCheck size={18} /> : <IconCopy size={18} />}
-              </Button>
-            </Tooltip>
-          )}
-        </CopyButton>
-      </Group>
+      <Text className="user-code">{flow.userCode}</Text>
       <Button
-        component="a"
-        href={flow.verificationUri}
-        target="_blank"
-        rel="noreferrer"
-        fullWidth
         size="md"
-        rightSection={<IconExternalLink size={16} />}
+        fullWidth
+        className="login-github"
+        leftSection={copied ? <IconCheck size={16} /> : <MarkGithubIcon size={16} />}
+        onClick={copyAndOpen}
       >
-        Open github.com/login/device
+        {/* The same words before and after: a check, once copied, says the code is ready to paste. */}
+        Copy code and open GitHub
       </Button>
       <Group gap="xs" c="dimmed">
         <Loader size={14} />
@@ -152,6 +148,22 @@ export function Login() {
 
   const methods = data?.methods ?? { device: false, gh: false };
   const tokenOpen = showToken || (!methods.device && !methods.gh);
+  // The GitHub CLI signed in on this computer: one click, nothing to leave the app for.
+  const cli = methods.gh;
+  // GitHub in the browser in its own look, apart from the GitHub CLI's, wherever it sits: filled,
+  // black on the light screen and white on the dark one, so it reads as a button on both.
+  const githubButton = () => (
+    <Button
+      size="md"
+      fullWidth
+      className="login-github"
+      leftSection={<MarkGithubIcon size={18} />}
+      onClick={startDevice}
+      loading={busy === 'device'}
+    >
+      Sign in with GitHub
+    </Button>
+  );
 
   return (
     <Center className="login-page" p="md">
@@ -170,18 +182,9 @@ export function Login() {
             <DeviceCode flow={flow} onCancel={() => setFlow(null)} />
           ) : (
             <Stack gap="sm">
-              {methods.device && (
-                <Button
-                  size="md"
-                  color="dark"
-                  leftSection={<MarkGithubIcon size={18} />}
-                  onClick={startDevice}
-                  loading={busy === 'device'}
-                >
-                  Sign in with GitHub
-                </Button>
-              )}
-              {methods.gh && (
+              {/* One way in up front, the quickest there is: the GitHub CLI's session when it has one,
+                  GitHub in the browser otherwise. The others wait a click away. */}
+              {cli ? (
                 <Button
                   size="md"
                   variant="default"
@@ -191,6 +194,8 @@ export function Login() {
                 >
                   Continue with GitHub CLI
                 </Button>
+              ) : (
+                methods.device && githubButton()
               )}
 
               {(methods.device || methods.gh) && (
@@ -198,10 +203,10 @@ export function Login() {
                   my="xs"
                   labelPosition="center"
                   label={
-                    <UnstyledButton onClick={() => setShowToken((v) => !v)}>
+                    <UnstyledButton onClick={() => setShowToken((v) => !v)} aria-expanded={tokenOpen}>
                       <Group gap={4}>
                         <Text size="xs" c="dimmed">
-                          Use a personal access token
+                          {cli && methods.device ? 'Other ways to sign in' : 'Use a personal access token'}
                         </Text>
                         <IconChevronDown
                           size={14}
@@ -217,6 +222,8 @@ export function Login() {
               )}
 
               <Collapse expanded={tokenOpen}>
+                {/* With the CLI up front, GitHub in the browser is here: for another account than the CLI's. */}
+                {cli && methods.device && <Box mb="md">{githubButton()}</Box>}
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();

@@ -38,7 +38,7 @@ Options
 
 Environment
   GITMETRICS_HOME       Where GitMetrics keeps its data (default: ~/.gitmetrics)
-  GITMETRICS_CLIENT_ID  Use your own GitHub OAuth App for "Sign in with GitHub"
+  GITMETRICS_CLIENT_ID  Your own GitHub OAuth App for "Sign in with GitHub", instead of GitMetrics' own
   GITMETRICS_NO_UPDATE_CHECK=1  Don't check npm for a newer version
 `;
 
