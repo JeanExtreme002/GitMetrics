@@ -30,11 +30,13 @@ const TOKEN_URL =
 
 function DeviceCode({ flow, onCancel }: { flow: DeviceStart; onCancel: () => void }) {
   const [copied, setCopied] = useState(false);
-  // One click does both: GitHub opens first, while the click still allows a new tab, then the copy,
-  // so the code is ready to paste there.
+  // One click does both, so the code is ready to paste on GitHub. The copy starts first, not waited
+  // on: opening a tab uses up the click, and Safari only copies within one. The tab opens right after,
+  // in the same click.
   const copyAndOpen = () => {
+    const copying = navigator.clipboard?.writeText(flow.userCode);
     window.open(flow.verificationUri, '_blank', 'noreferrer');
-    navigator.clipboard?.writeText(flow.userCode).then(
+    copying?.then(
       () => setCopied(true),
       () => setCopied(false),
     );
