@@ -356,11 +356,16 @@ export function Home() {
     others.flatMap((o) => accountAhead(o.login)),
   );
 
-  // Your own repositories come first, in a moment; every organization's join them once read. The
-  // page shows from the first, and the full list takes over, the same where both have them.
-  const own = useOwnRepos(!repos.data);
+  // Your own repositories and pins come first, in a moment; every organization's join them once
+  // read. Both are kept together rather than one replacing the other: the full list leaves out pins
+  // outside your accounts, and may stop short of every one of yours, so nothing shown goes away.
+  const own = useOwnRepos(true);
   const list = repos.data ?? own.data;
-  const all = useMemo(() => list?.repos ?? [], [list]);
+  const all = useMemo(() => {
+    const byId = new Map<number, RepoSummary>();
+    for (const repo of [...(own.data?.repos ?? []), ...(repos.data?.repos ?? [])]) byId.set(repo.id, repo);
+    return [...byId.values()];
+  }, [own.data, repos.data]);
   const mine = useMemo(() => all.filter((r) => r.owner.toLowerCase() === login), [all, login]);
   const sources = useMemo(() => mine.filter((r) => !r.fork).sort((a, b) => b.stars - a.stars), [mine]);
 
@@ -394,7 +399,7 @@ export function Home() {
           value={loaded ? num(mine.length) : null}
           hint={
             repos.data
-              ? `${num(all.length - mine.length)} more in your organizations`
+              ? `${num(repos.data.repos.filter((r) => r.owner.toLowerCase() !== login).length)} more in your organizations`
               : 'Counting the ones in your organizations…'
           }
         />

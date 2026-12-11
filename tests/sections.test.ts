@@ -1281,6 +1281,8 @@ describe('repository pages, end to end', () => {
                   { login: 'empty', avatarUrl: '', repositories: { totalCount: 0 } },
                   { login: 'small', avatarUrl: 's.png', repositories: { totalCount: 2 } },
                   { login: 'acme', avatarUrl: 'a.png', repositories: { totalCount: 40 } },
+                  // More than the full list reads: counted as it counts them.
+                  { login: 'huge', avatarUrl: 'h.png', repositories: { totalCount: 1500 } },
                 ],
               },
             },
@@ -1297,6 +1299,7 @@ describe('repository pages, end to end', () => {
     };
     expect(owners.owners).toEqual([
       { login: 'octo', avatarUrl: 'me.png', count: 3 },
+      { login: 'huge', avatarUrl: 'h.png', count: 1000 },
       { login: 'acme', avatarUrl: 'a.png', count: 40 },
       { login: 'small', avatarUrl: 's.png', count: 2 },
     ]);

@@ -128,35 +128,60 @@ export function useSection<T>(section: Section, params: Record<string, string> =
 export const isPinned = (favorites: readonly string[], fullName: string) =>
   favorites.some((f) => f.toLowerCase() === fullName.toLowerCase());
 
+/** Your pins, kept on this computer: known at once, without asking GitHub. */
+export const useSavedFavorites = () =>
+  useQuery({
+    queryKey: ['favorites'],
+    queryFn: () => api<{ favorites: string[] }>('/favorites'),
+    staleTime: Infinity,
+  });
+
 export function useFavorites() {
   const client = useQueryClient();
-  const { data } = useRepos();
-  const favorites = data?.favorites ?? [];
+  // The pins as this computer keeps them, which every list that carries them agrees with: never the
+  // empty list of one still loading, which a click would then save over the rest.
+  const saved = useSavedFavorites();
+  const favorites = saved.data?.favorites ?? null;
 
+  // Every list that carries the pins, kept the same.
+  const store = (next: string[]) => {
+    client.setQueryData<{ favorites: string[] }>(['favorites'], { favorites: next });
+    for (const key of [['repos'], ['repos-own']]) {
+      client.setQueryData<ReposResponse>(key, (old) => (old ? { ...old, favorites: next } : old));
+    }
+  };
   const mutation = useMutation({
     mutationFn: (next: string[]) => put<{ favorites: string[] }>('/favorites', { favorites: next }),
-    onMutate: (next) => {
-      client.setQueryData<ReposResponse>(['repos'], (old) => (old ? { ...old, favorites: next } : old));
-    },
-    onSuccess: ({ favorites: saved }) => {
-      client.setQueryData<ReposResponse>(['repos'], (old) => (old ? { ...old, favorites: saved } : old));
+    onMutate: store,
+    onSuccess: ({ favorites: kept }) => {
+      store(kept);
+      // A pin from elsewhere is read with your own repositories: read them again to show it.
+      void client.invalidateQueries({ queryKey: ['repos-own'] });
     },
   });
 
-  const toggle = (fullName: string) =>
+  // Until the pins are known, a click would save over them: it does nothing.
+  const toggle = (fullName: string) => {
+    if (!favorites) return;
     mutation.mutate(
       isPinned(favorites, fullName)
         ? favorites.filter((f) => f.toLowerCase() !== fullName.toLowerCase())
         : [...favorites, fullName],
     );
+  };
 
-  return { favorites, isFavorite: (fullName: string) => isPinned(favorites, fullName), toggle };
+  return {
+    favorites: favorites ?? [],
+    isFavorite: (fullName: string) => isPinned(favorites ?? [], fullName),
+    toggle,
+  };
 }
 
 /**
  * Every account that owns at least one of the repositories, the signed-in user first. Until every
  * repository has been read (seconds, for someone in large organizations), your accounts and
- * organizations come from one quick query instead, with the same counts, so they show at once.
+ * organizations come from one quick query instead, counted as that list counts them, so they show
+ * at once.
  */
 export function useOwners() {
   const { data: auth } = useAuth();

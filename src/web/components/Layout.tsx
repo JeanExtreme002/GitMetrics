@@ -80,6 +80,7 @@ import {
   useAuth,
   useMyPulls,
   useOwners,
+  useSavedFavorites,
   useRateLimit,
   useRepos,
 } from '../lib/queries';
@@ -457,12 +458,7 @@ function MainNavigation({ onNavigate }: { onNavigate: () => void }) {
   const onRepositories = location.pathname === '/repositories';
   const pinned = (data?.repos ?? []).filter((r) => isPinned(data?.favorites ?? [], r.fullName));
   // Which are pinned is kept on this computer: known at once, before your repositories are read.
-  const savedPins = useQuery({
-    queryKey: ['favorites'],
-    queryFn: () => api<{ favorites: string[] }>('/favorites'),
-    enabled: !data,
-    staleTime: Infinity,
-  });
+  const savedPins = useSavedFavorites();
   // How many pull requests wait for your review, next to the link that lists them.
   const reviews = useMyPulls('open').data?.counts.review;
 

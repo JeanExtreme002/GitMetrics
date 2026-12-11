@@ -161,13 +161,20 @@ export async function listOwners(gh: GitHubClient): Promise<OwnerSummary[]> {
     }
   }`);
   const viewer = data.viewer;
+  // Counted as the full list reads them, at most a thousand an account: the number doesn't drop when
+  // that list takes over.
+  const capped = (total: number) => Math.min(total, MAX_LIST_PAGES * 100);
   const orgs = viewer.organizations.nodes
     .filter((org): org is NonNullable<typeof org> => Boolean(org))
-    .map((org) => ({ login: org.login, avatarUrl: org.avatarUrl, count: org.repositories.totalCount }))
+    .map((org) => ({
+      login: org.login,
+      avatarUrl: org.avatarUrl,
+      count: capped(org.repositories.totalCount),
+    }))
     .filter((org) => org.count > 0)
     .sort((a, b) => b.count - a.count);
   return [
-    { login: viewer.login, avatarUrl: viewer.avatarUrl, count: viewer.repositories.totalCount },
+    { login: viewer.login, avatarUrl: viewer.avatarUrl, count: capped(viewer.repositories.totalCount) },
     ...orgs,
   ];
 }
