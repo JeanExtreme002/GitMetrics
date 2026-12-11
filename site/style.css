@@ -303,6 +303,17 @@ img {
   pointer-events: none;
 }
 
+/*
+ * Not on a phone: drifting moves every star by repainting the whole sky each frame, which a phone
+ * can't spare while it scrolls (the top stuttered under a finger). Barely seen there anyway, at a few
+ * pixels a second; the stars still twinkle, which costs nothing.
+ */
+@media (max-width: 640px), (pointer: coarse) {
+  .dots {
+    animation: none;
+  }
+}
+
 /* Each layer moves by one of its own tiles, the nearest the farthest: they drift at different paces. */
 @keyframes stars-drift {
   to {
