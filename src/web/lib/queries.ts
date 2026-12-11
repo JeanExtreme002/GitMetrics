@@ -42,13 +42,18 @@ export const useRepos = () =>
  * Your own repositories and your pins, from one quick list: what the home page shows, while every
  * organization's repositories are still being read. Only asked for until those are here.
  */
-export const useOwnRepos = (enabled: boolean) =>
-  useQuery({
-    queryKey: ['repos-own'],
+export function useOwnRepos(enabled: boolean) {
+  // It carries your pins, so it's asked for again whenever they change, here or in another tab:
+  // keyed by them, the last answer kept on screen meanwhile.
+  const pins = useSavedFavorites().data?.favorites;
+  return useQuery({
+    queryKey: ['repos-own', (pins ?? []).join(',').toLowerCase()],
     queryFn: () => api<ReposResponse>('/repos/own'),
-    enabled,
+    enabled: enabled && pins !== undefined,
     staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
   });
+}
 
 export const useRateLimit = () =>
   useQuery({
@@ -148,9 +153,10 @@ export function useFavorites() {
   // Every list that carries the pins, kept the same.
   const store = (next: string[]) => {
     client.setQueryData<{ favorites: string[] }>(['favorites'], { favorites: next });
-    for (const key of [['repos'], ['repos-own']]) {
-      client.setQueryData<ReposResponse>(key, (old) => (old ? { ...old, favorites: next } : old));
-    }
+    client.setQueryData<ReposResponse>(['repos'], (old) => (old ? { ...old, favorites: next } : old));
+    client.setQueriesData<ReposResponse>({ queryKey: ['repos-own'] }, (old) =>
+      old ? { ...old, favorites: next } : old,
+    );
   };
   // What was clicked, pin or unpin, as it showed: not a flip of whatever is saved now, which another
   // tab may have changed meanwhile.
@@ -176,8 +182,9 @@ export function useFavorites() {
     },
     onSuccess: ({ favorites: kept }) => {
       store(kept);
-      // A pin from elsewhere is read with your own repositories: read them again to show it.
-      void client.invalidateQueries({ queryKey: ['repos-own'] });
+      // Answers can come back out of order: read the pins again, so what shows is what's saved.
+      // Your own repositories with them are asked for again as they change (keyed by them).
+      void client.invalidateQueries({ queryKey: ['favorites'] });
     },
   });
 
