@@ -716,9 +716,9 @@ h1 {
   opacity: 1;
 }
 
-/* The pointer going through the hero: it glides, presses, and a ring spreads from where it clicked.
-   Placed by main.ts, in hundredths of the picture, so it leans with it. */
-.hero-cursor {
+/* The pointer going through the hero and Radar: it glides, presses, and a ring spreads from where
+   it clicked. Placed by main.ts, in hundredths of the picture, so it leans with it in the hero. */
+.tour-cursor {
   position: absolute;
   z-index: 3;
   width: 2%;
@@ -731,11 +731,11 @@ h1 {
     opacity 400ms ease;
 }
 
-.hero-cursor.is-on {
+.tour-cursor.is-on {
   opacity: 1;
 }
 
-.hero-cursor svg {
+.tour-cursor svg {
   display: block;
   width: 100%;
   height: auto;
@@ -744,11 +744,11 @@ h1 {
   transition: transform 160ms ease;
 }
 
-.hero-cursor.is-pressing svg {
+.tour-cursor.is-pressing svg {
   transform: scale(0.82);
 }
 
-.hero-click {
+.tour-click {
   position: absolute;
   top: 0;
   left: 0;
@@ -761,11 +761,11 @@ h1 {
   scale: 0.2;
 }
 
-.hero-cursor.is-pressing .hero-click {
-  animation: hero-click 650ms ease-out;
+.tour-cursor.is-pressing .tour-click {
+  animation: tour-click 650ms ease-out;
 }
 
-@keyframes hero-click {
+@keyframes tour-click {
   from {
     opacity: 0.9;
     scale: 0.2;
@@ -1204,6 +1204,7 @@ section h2 {
 
 /* Radar's four tabs, one at a time, fading into each other in place. */
 .radar-frames {
+  position: relative;
   display: grid;
 }
 
@@ -1888,8 +1889,9 @@ code {
     display: block;
   }
 
-  /* On the crop of the app, a pointer that reads at its size (main.ts places it on the crop). */
-  .hero-cursor {
+  /* On a phone's narrow pictures, a pointer that reads at their size: the hero's crop of the app
+     (main.ts places it on the crop) and Radar's whole window. */
+  .tour-cursor {
     width: 5%;
   }
 

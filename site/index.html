@@ -217,7 +217,7 @@
               />
             </picture>
             <!-- A pointer going through the app: to a chart, then to the next page in the sidebar. -->
-            <div class="hero-cursor" data-hero-cursor aria-hidden="true">
+            <div class="tour-cursor" data-tour-cursor aria-hidden="true">
               <svg viewBox="0 0 24 24" width="24" height="24">
                 <path
                   d="M4 2.5v17.2l4.6-4.4 3 6.6 3-1.4-3-6.5h6.3z"
@@ -227,7 +227,7 @@
                   stroke-linejoin="round"
                 />
               </svg>
-              <span class="hero-click"></span>
+              <span class="tour-click"></span>
             </div>
           </div>
         </div>
@@ -511,7 +511,7 @@
               </svg>
             </button>
             <div class="radar-frames">
-              <picture class="radar-frame is-active" data-radar-frame>
+              <picture class="radar-frame is-active" data-radar-frame data-tab="22.0,52.7" data-look="34,64">
                 <source
                   type="image/webp"
                   srcset="
@@ -530,7 +530,13 @@
                   loading="lazy"
                 />
               </picture>
-              <picture class="radar-frame" data-radar-frame aria-hidden="true">
+              <picture
+                class="radar-frame"
+                data-radar-frame
+                data-tab="29.4,52.7"
+                data-look="55,72"
+                aria-hidden="true"
+              >
                 <source
                   type="image/webp"
                   srcset="
@@ -549,7 +555,13 @@
                   loading="lazy"
                 />
               </picture>
-              <picture class="radar-frame" data-radar-frame aria-hidden="true">
+              <picture
+                class="radar-frame"
+                data-radar-frame
+                data-tab="39.7,52.7"
+                data-look="45,70"
+                aria-hidden="true"
+              >
                 <source
                   type="image/webp"
                   srcset="
@@ -568,7 +580,13 @@
                   loading="lazy"
                 />
               </picture>
-              <picture class="radar-frame" data-radar-frame aria-hidden="true">
+              <picture
+                class="radar-frame"
+                data-radar-frame
+                data-tab="49.2,52.7"
+                data-look="40,66"
+                aria-hidden="true"
+              >
                 <source
                   type="image/webp"
                   srcset="
@@ -587,6 +605,19 @@
                   loading="lazy"
                 />
               </picture>
+              <!-- A pointer clicking each tab in the picture just before it opens (main.ts). -->
+              <div class="tour-cursor" data-tour-cursor aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24">
+                  <path
+                    d="M4 2.5v17.2l4.6-4.4 3 6.6 3-1.4-3-6.5h6.3z"
+                    fill="#fff"
+                    stroke="#0b0e13"
+                    stroke-width="1.4"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span class="tour-click"></span>
+              </div>
             </div>
           </div>
           <div class="radar-tabs" role="tablist" aria-label="Radar's tabs">
