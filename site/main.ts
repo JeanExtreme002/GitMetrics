@@ -245,6 +245,35 @@ function setUpLean() {
 /** Where the horizon runs, in pixels below the top of the app's picture: its glow rises behind it. */
 const HORIZON_IN_THE_PICTURE = 36;
 
+/** A place in the picture, "x,y" in hundredths of it. */
+const place = (value: string | undefined) => {
+  const [x = 50, y = 50] = (value ?? '').split(',').map(Number);
+  return { x, y };
+};
+
+/** Glides a tour's pointer to a place in its picture: as long as its transition in style.css. */
+const GLIDE = 1100;
+const pointAt = (cursor: HTMLElement, where: string | undefined) => {
+  const { x, y } = place(where);
+  cursor.style.left = `${x}%`;
+  cursor.style.top = `${y}%`;
+};
+/** Puts it somewhere without gliding there, and shows it. */
+const bringIn = (cursor: HTMLElement, where: string | undefined) => {
+  cursor.style.transition = 'none';
+  pointAt(cursor, where);
+  void cursor.offsetWidth;
+  cursor.style.transition = '';
+  cursor.classList.add('is-on');
+};
+/** A click: it presses, and a ring spreads from it. */
+const press = (cursor: HTMLElement) => {
+  cursor.classList.remove('is-pressing');
+  void cursor.offsetWidth;
+  cursor.classList.add('is-pressing');
+  window.setTimeout(() => cursor.classList.remove('is-pressing'), 650);
+};
+
 /** How long each of Radar's tabs stays before the next one comes. */
 const RADAR_STEP = 6500;
 /** How long one picture takes to come in over the last, as in style.css. */
@@ -263,6 +292,10 @@ function setUpRadarTour() {
   const tabs = [...section.querySelectorAll<HTMLButtonElement>('[data-radar-tab]')];
   if (!frames.length || frames.length !== tabs.length) return;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // A pointer in the picture: it looks around the tab on screen, then clicks the next one in the
+  // picture just before it opens. Never for those who prefer less motion.
+  const cursor = still ? null : tour.querySelector<HTMLElement>('[data-tour-cursor]');
+  let beats: number[] = [];
   section.style.setProperty('--radar-step', `${RADAR_STEP}ms`);
   section.classList.toggle('radar-tour-still', still);
 
@@ -303,8 +336,19 @@ function setUpRadarTour() {
   // The next one after the time this one gets; nothing while it isn't going on its own.
   const schedule = () => {
     window.clearTimeout(timer);
+    for (const beat of beats) window.clearTimeout(beat);
+    beats = [];
     section.classList.toggle('radar-tour-still', !playing());
     if (!playing()) return;
+    if (cursor) {
+      // It comes in on the tab on screen, as if it had just opened it.
+      if (!cursor.classList.contains('is-on')) bringIn(cursor, frames[at]?.dataset.tab);
+      const next = frames[(at + 1) % frames.length];
+      const beat = (ms: number, run: () => void) => beats.push(window.setTimeout(run, ms));
+      beat(300, () => pointAt(cursor, frames[at]?.dataset.look));
+      beat(RADAR_STEP - GLIDE - 500, () => pointAt(cursor, next?.dataset.tab));
+      beat(RADAR_STEP - 350, () => press(cursor));
+    }
     timer = window.setTimeout(() => {
       show((at + 1) % frames.length);
       schedule();
@@ -405,12 +449,6 @@ const HERO_PRESS = 3900;
 const HERO_NEXT = 4150;
 const HERO_FADE = 900;
 
-/** A place in the picture, "x,y" in hundredths of it. */
-const place = (value: string | undefined) => {
-  const [x = 50, y = 50] = (value ?? '').split(',').map(Number);
-  return { x, y };
-};
-
 /**
  * The hero goes through a repository's pages, a pointer showing the way: to each page's chart, then
  * to the next page in the sidebar, which it clicks. Its first picture, the overview, is in the page
@@ -421,7 +459,7 @@ const place = (value: string | undefined) => {
 function setUpHeroTour() {
   const stack = document.querySelector<HTMLElement>('[data-hero-tour]');
   const frames = [...(stack?.querySelectorAll<HTMLElement>('[data-hero-frame]') ?? [])];
-  const cursor = stack?.querySelector<HTMLElement>('[data-hero-cursor]');
+  const cursor = stack?.querySelector<HTMLElement>('[data-tour-cursor]');
   if (!stack || frames.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const ready = new Map<HTMLElement, Promise<boolean>>();
@@ -461,13 +499,6 @@ function setUpHeroTour() {
     cursor.style.left = `${x}%`;
     cursor.style.top = `${y}%`;
   };
-  const press = () => {
-    if (!cursor) return;
-    cursor.classList.remove('is-pressing');
-    void cursor.offsetWidth;
-    cursor.classList.add('is-pressing');
-    window.setTimeout(() => cursor.classList.remove('is-pressing'), 650);
-  };
 
   let at = 0;
   let leaving = 0;
@@ -505,7 +536,7 @@ function setUpHeroTour() {
     const beat = (ms: number, run: () => void) => beats.push(window.setTimeout(run, ms));
     beat(HERO_LOOK, () => pointTo(frames[at]!, 'look'));
     beat(HERO_TO_LINK, () => pointTo(frames[next]!, 'link'));
-    beat(HERO_PRESS, press);
+    beat(HERO_PRESS, () => cursor && press(cursor));
     beat(HERO_NEXT, async () => {
       // Not there yet: the pointer waits on the link until it is; one that can't load ends the tour.
       if (!(await fetchFrame(frames[next]!))) return;
