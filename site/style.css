@@ -1889,7 +1889,8 @@ code {
     display: block;
   }
 
-  /* On the crop of the app, a pointer that reads at its size (main.ts places it on the crop). */
+  /* On a phone's narrow pictures, a pointer that reads at their size: the hero's crop of the app
+     (main.ts places it on the crop) and Radar's whole window. */
   .tour-cursor {
     width: 5%;
   }
