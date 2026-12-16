@@ -1,0 +1,58 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import type { AuthStatus } from '../../shared/types';
+import { api, put } from './api';
+import { useAuth } from './queries';
+
+/** One account the home page can be about: you, or an organization you belong to. */
+export interface HomeChoice {
+  login: string;
+  avatarUrl: string;
+  you: boolean;
+}
+
+/**
+ * You and the organizations you belong to, in the order the sidebar lists them: you first. Read
+ * from the quick list of accounts, which answers in a moment.
+ */
+export function useHomeChoices(): { ready: boolean; accounts: HomeChoice[] } {
+  const { data: auth } = useAuth();
+  const owners = useQuery({
+    queryKey: ['owners'],
+    queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
+    staleTime: 10 * 60_000,
+  });
+  return useMemo(() => {
+    const viewer = auth?.viewer;
+    if (!viewer || !owners.data) return { ready: false, accounts: [] };
+    const login = viewer.login.toLowerCase();
+    const orgs = owners.data.owners
+      .filter((o) => o.login.toLowerCase() !== login)
+      .map((o) => ({ login: o.login, avatarUrl: o.avatarUrl, you: false }));
+    // You always, with no repository of your own too: it's where everything else is.
+    return {
+      ready: true,
+      accounts: [{ login: viewer.login, avatarUrl: viewer.avatarUrl, you: true }, ...orgs],
+    };
+  }, [auth, owners.data]);
+}
+
+/** Whose work the home page is about, saved: the page follows at once. */
+export function useSetHome() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (focus: string) => put<{ home: string }>('/home', { focus }),
+    onSuccess: ({ home }) => {
+      client.setQueryData<AuthStatus>(['auth'], (auth) => (auth ? { ...auth, home } : auth));
+    },
+  });
+}
+
+/** The organization the home page is about, or null when it's about you. */
+export function useHomeFocus(): string | null {
+  const { data: auth } = useAuth();
+  const home = auth?.home;
+  const login = auth?.viewer?.login;
+  if (!home || !login || home.toLowerCase() === login.toLowerCase()) return null;
+  return home;
+}

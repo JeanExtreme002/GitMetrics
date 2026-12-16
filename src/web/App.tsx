@@ -6,6 +6,7 @@ import { ErrorState, FullPageLoader } from './components/ui';
 import { authCheckFailed } from './lib/api';
 import { useAuth } from './lib/queries';
 import { useStopped, useUpdating } from './lib/stopped';
+import { ChooseHome } from './pages/ChooseHome';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { MyPulls, PersonPulls } from './pages/MyPulls';
@@ -43,6 +44,9 @@ function RequireAuth() {
     );
   }
   if (!data?.authenticated) return <Navigate to="/login" replace />;
+  // The first time after signing in, before the app itself (and its offer to open like one): whose
+  // work the home page is about. Asked once.
+  if (data.home === null) return <ChooseHome />;
   return <Outlet />;
 }
 

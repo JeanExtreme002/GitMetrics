@@ -289,6 +289,7 @@ export function createApp(options: AppOptions = {}) {
       viewer: user.viewer,
       scopes: user.scopes,
       source: config.auth!.source,
+      home: config.homeFor(config.auth!.login),
     } satisfies AuthStatus);
   });
 
@@ -793,6 +794,28 @@ export function createApp(options: AppOptions = {}) {
     const gh = github()!;
     const login = config.auth!.login;
     const mode = c.req.param('mode');
+    // An organization's, for a home page about it: its repositories rather than yours.
+    const org = c.req.query('owner');
+    if (org !== undefined) {
+      if (!ACCOUNT.test(org)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
+      const key = `${login}:ranking:${mode}:org:${org.toLowerCase()}`;
+      if (mode === 'activity') {
+        return c.json(await memory.wrap(key, 30 * MINUTE, () => getActivityRanking(gh, new Date(), org)));
+      }
+      if (mode === 'traffic') {
+        return c.json(
+          await memory.wrap(key, 30 * MINUTE, async () => {
+            const { repos } = await getAccountRepos(gh, org, true);
+            return getTrafficRanking(
+              gh,
+              traffic,
+              repos.filter((r) => !r.fork),
+            );
+          }),
+        );
+      }
+      return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
+    }
     if (mode === 'activity') {
       return c.json(
         await memory.wrap(`${login}:ranking:activity`, 30 * MINUTE, () => getActivityRanking(gh)),
@@ -809,6 +832,18 @@ export function createApp(options: AppOptions = {}) {
       );
     }
     return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
+  });
+
+  // Whose work the home page is about: yours, or one of your organizations'. Chosen once, the
+  // first time after signing in, and changed in Settings.
+  app.put('/api/home', async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    const focus = (body as { focus?: unknown } | null)?.focus;
+    if (typeof focus !== 'string' || !ACCOUNT.test(focus)) {
+      return c.json({ error: 'Invalid home.', status: 400 }, 400);
+    }
+    config.setHome(config.auth!.login, focus);
+    return c.json({ home: focus });
   });
 
   // Your pinned repositories, from this computer alone: the sidebar lists them at once, before

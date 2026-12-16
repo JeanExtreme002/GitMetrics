@@ -1,0 +1,137 @@
+/* The first choice after signing in, as a streaming service asks who's watching: round pictures,
+   a name under each, little else. */
+.choose-home {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  padding: 72px 24px;
+  place-items: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 42%, rgba(229, 56, 59, 0.07), transparent 70%),
+    var(--mantine-color-body);
+}
+
+.choose-home-inner {
+  width: 100%;
+  max-width: 980px;
+}
+
+.choose-home-title {
+  font-size: clamp(30px, 4.4vw, 46px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.choose-home-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 36px 40px;
+  justify-content: center;
+  margin-top: 56px;
+}
+
+.choose-home-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 168px;
+  padding: 6px;
+  border-radius: 24px;
+  text-align: center;
+  animation: choose-home-in 420ms ease-out both;
+}
+
+.choose-home-tile .choose-home-avatar {
+  outline: 3px solid transparent;
+  outline-offset: 5px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  transition:
+    transform 200ms ease,
+    outline-color 200ms ease;
+}
+
+.choose-home-name {
+  max-width: 100%;
+  margin-top: 20px;
+  /* A long name wraps, on two lines at most, rather than being cut short. */
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  color: var(--mantine-color-dimmed);
+  font-size: 17px;
+  font-weight: 500;
+  transition: color 200ms ease;
+}
+
+/* Pointed at, or reached with the keyboard: it comes forward, ringed, its name lit. */
+.choose-home-tile:hover .choose-home-avatar,
+.choose-home-tile:focus-visible .choose-home-avatar {
+  outline-color: var(--mantine-color-text);
+  transform: scale(1.06);
+}
+
+.choose-home-tile:hover .choose-home-name,
+.choose-home-tile:focus-visible .choose-home-name {
+  color: var(--mantine-color-text);
+}
+
+.choose-home-tile:focus-visible {
+  outline: none;
+}
+
+.choose-home-hint {
+  position: absolute;
+  bottom: 32px;
+  left: 0;
+  right: 0;
+  color: var(--mantine-color-dimmed);
+  font-size: 13px;
+  text-align: center;
+}
+
+@keyframes choose-home-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choose-home-tile {
+    animation: none;
+  }
+
+  .choose-home-tile .choose-home-avatar,
+  .choose-home-name {
+    transition: none;
+  }
+
+  .choose-home-tile:hover .choose-home-avatar,
+  .choose-home-tile:focus-visible .choose-home-avatar {
+    transform: none;
+  }
+}
+
+/* On a phone, two a row, a little smaller. */
+@media (max-width: 30em) {
+  .choose-home-grid {
+    gap: 28px 20px;
+    margin-top: 40px;
+  }
+
+  .choose-home-tile {
+    width: 132px;
+  }
+
+  .choose-home-tile .choose-home-avatar {
+    width: 112px;
+    min-width: 112px;
+    height: 112px;
+  }
+}

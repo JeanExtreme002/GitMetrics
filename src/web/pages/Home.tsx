@@ -14,7 +14,16 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core';
-import { IconArrowRight, IconBook2, IconGitFork, IconStar, IconUsers } from '@tabler/icons-react';
+import {
+  IconArrowRight,
+  IconBook2,
+  IconChecklist,
+  IconShieldCheck,
+  IconUsersGroup,
+  IconGitFork,
+  IconStar,
+  IconUsers,
+} from '@tabler/icons-react';
 import { useLocalStorage } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -27,7 +36,16 @@ import { EmptyState, ErrorState, MiniStat } from '../components/ui';
 import { compact, num, percent } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
-import { useAuth, useOwnRepos, useOwners, useRepos, useSavedFavorites } from '../lib/queries';
+import { useHomeFocus } from '../lib/home';
+import {
+  useAccount,
+  useAccountRepos,
+  useAuth,
+  useOwnRepos,
+  useOwners,
+  useRepos,
+  useSavedFavorites,
+} from '../lib/queries';
 import '../styles/home.css';
 
 function greeting() {
@@ -60,11 +78,26 @@ const TOP_MODES: Record<TopMode, { caption: string; page: string; fill: string; 
   },
 };
 
-const rankingQuery = (mode: 'activity' | 'traffic') => ({
-  queryKey: ['ranking', mode],
-  queryFn: () => api<RankingResponse>(`/rankings/${mode}`),
+/** Yours, or an organization's when the home page is about one. */
+const rankingQuery = (mode: 'activity' | 'traffic', owner?: string) => ({
+  queryKey: owner ? ['ranking', mode, owner.toLowerCase()] : ['ranking', mode],
+  queryFn: () =>
+    api<RankingResponse>(`/rankings/${mode}${owner ? `?owner=${encodeURIComponent(owner)}` : ''}`),
   staleTime: 10 * 60_000,
 });
+
+/** The ranking's words for an organization's repositories rather than yours. */
+const ORG_TOP_MODES: Record<TopMode, { caption: string; secondary: string }> = {
+  stars: { caption: 'Its original repositories with the most stars', secondary: 'Share of all its stars' },
+  activity: {
+    caption: 'Commits on the default branch in the last 90 days',
+    secondary: 'Share of all its recent commits',
+  },
+  traffic: {
+    caption: 'Unique visitors in the last 14 days, with total page views on the right',
+    secondary: 'Total page views in the last 14 days',
+  },
+};
 
 /** The ranking opens on a few rows; each "Show more" adds this many. */
 const RANK_FIRST = 5;
@@ -155,13 +188,13 @@ function RankRows({ entries, mode }: { entries: RankingEntry[]; mode: TopMode })
  * A leaderboard of your repositories, ranked by stars, recent commits or traffic.
  * Stars come with the repository list; the other two are fetched when first needed.
  */
-function TopRepositories({ repos }: { repos: RepoSummary[] }) {
+function TopRepositories({ repos, owner }: { repos: RepoSummary[]; owner?: string }) {
   const [mode, setMode] = useLocalStorage<TopMode>({ key: 'gitmetrics:top-mode', defaultValue: 'stars' });
   const ranking = useQuery({
-    ...rankingQuery(mode === 'stars' ? 'activity' : mode),
+    ...rankingQuery(mode === 'stars' ? 'activity' : mode, owner),
     enabled: mode !== 'stars',
   });
-  const config = TOP_MODES[mode];
+  const config = owner ? { ...TOP_MODES[mode], ...ORG_TOP_MODES[mode] } : TOP_MODES[mode];
 
   const entries: RankingEntry[] =
     mode === 'stars'
@@ -229,7 +262,7 @@ const OTHER_COLOR = '#8c959f';
  * Your repositories by primary language: a donut of the main ones and Other, and a legend of the
  * main ones whose fold opens every other language on its own row.
  */
-function Languages({ repos, owned }: { repos: RepoSummary[]; owned: number }) {
+function Languages({ repos, owned, owner }: { repos: RepoSummary[]; owned: number; owner?: string }) {
   const [active, setActive] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const counts = new Map<string, number>();
@@ -277,8 +310,8 @@ function Languages({ repos, owned }: { repos: RepoSummary[]; owned: number }) {
   return (
     <Box>
       <SectionTitle
-        title="Languages you build with"
-        caption={`${num(total)} of your ${num(owned)} repositories, leaving out forks and those without code`}
+        title={owner ? 'Languages it builds with' : 'Languages you build with'}
+        caption={`${num(total)} of ${owner ? 'its' : 'your'} ${num(owned)} repositories, leaving out forks and those without code`}
       />
       {/* Centered beside its legend, as on the other pages: not pressed under the caption. */}
       <Group gap="xl" wrap="nowrap" align="center" mt="lg" className="donut-split home-languages">
@@ -336,7 +369,229 @@ function Languages({ repos, owned }: { repos: RepoSummary[]; owned: number }) {
 /** Accounts whose overview is loaded ahead from the home page: enough for most, never dozens. */
 const OWNERS_AHEAD = 5;
 
+/** The home page: about your own work, or about the organization chosen for it. */
 export function Home() {
+  const focus = useHomeFocus();
+  return focus ? <OrganizationHome org={focus} /> : <PersonalHome />;
+}
+
+/**
+ * The home page about an organization, for those who use GitMetrics for work: the same page as
+ * yours, made from its repositories, greeting you with its picture.
+ */
+function OrganizationHome({ org }: { org: string }) {
+  const { data: auth } = useAuth();
+  const viewer = auth?.viewer;
+  const account = useAccount(org);
+  const list = useAccountRepos(org, true, true);
+  const saved = useSavedFavorites();
+  const repos = useMemo(() => list.data?.repos ?? [], [list.data]);
+  const sources = useMemo(() => repos.filter((r) => !r.fork).sort((a, b) => b.stars - a.stars), [repos]);
+  const name = account.data?.name ?? org;
+  // Shown together, as on yours: the four numbers come in at once.
+  const loaded = Boolean(list.data && account.data);
+  const total = account.data?.repositories.total ?? repos.length;
+
+  const header = (
+    <Group justify="space-between" align="center" mb={44} gap="xl">
+      <Group gap="lg" wrap="nowrap">
+        {/* Its picture leads to its page too, as the button under the greeting does. */}
+        <Link to={`/a/${org}`} aria-label={`Open ${name}'s page`} className="home-avatar-link">
+          <Avatar src={account.data?.avatarUrl} name={org} size={64} radius="md" className="home-avatar" />
+        </Link>
+        <Box>
+          <Title order={1} fz={30} fw={650} lts={-0.5}>
+            {greeting()}, {viewer?.name?.split(' ')[0] ?? viewer?.login}
+          </Title>
+          <Text c="dimmed" mt={2}>
+            Here is how {name} is doing today.
+          </Text>
+        </Box>
+      </Group>
+      <Group gap={0} wrap="nowrap" className="mini-stats">
+        <MiniStat
+          label="Members"
+          icon={IconUsers}
+          value={loaded && account.data?.members != null ? num(account.data.members) : loaded ? '—' : null}
+          hint={account.data?.teams ? `In ${num(account.data.teams)} teams` : 'The members you can see'}
+        />
+        <MiniStat
+          label="Repositories"
+          icon={IconBook2}
+          value={loaded ? num(total) : null}
+          hint={
+            account.data?.repositories.private
+              ? `${num(account.data.repositories.private)} private`
+              : 'All public'
+          }
+        />
+        <MiniStat
+          label="Stars"
+          icon={IconStar}
+          value={loaded ? compact(repos.reduce((s, r) => s + r.stars, 0)) : null}
+          hint="Across its repositories"
+        />
+        <MiniStat
+          label="Forks"
+          icon={IconGitFork}
+          value={loaded ? compact(repos.reduce((s, r) => s + r.forks, 0)) : null}
+          hint="People building on its work"
+        />
+      </Group>
+    </Group>
+  );
+
+  // Its own pages, a step away: what the organization's page has beyond its repositories.
+  const explore = <OrganizationExplore org={org} name={name} teams={account.data?.teams ?? 0} />;
+
+  if (!list.data && list.isLoading) {
+    return (
+      <>
+        {header}
+        {explore}
+        <Stack gap="md" aria-busy="true">
+          <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }}>
+            {[0, 1, 2, 3].map((n) => (
+              <Skeleton key={n} h={110} radius="lg" />
+            ))}
+          </SimpleGrid>
+          <Skeleton h={340} radius="lg" />
+        </Stack>
+      </>
+    );
+  }
+  if (!list.data) return <ErrorState error={list.error} onRetry={() => list.refetch()} />;
+
+  // Your pins in it first, then its most starred: four cards, as on yours.
+  const pinned = (saved.data?.favorites ?? [])
+    .map((pin) => repos.find((r) => r.fullName.toLowerCase() === pin.toLowerCase()))
+    .filter((r): r is RepoSummary => r !== undefined);
+  const highlighted = [...pinned, ...sources.filter((r) => !pinned.includes(r))].slice(0, 4);
+  const title = !pinned.length
+    ? 'Its repositories'
+    : pinned.length >= highlighted.length
+      ? 'Pinned'
+      : 'Pinned and top repositories';
+
+  return (
+    <>
+      {header}
+      {explore}
+
+      <Grid gap="md">
+        <Grid.Col span={{ base: 12, lg: 8 }}>
+          <SectionTitle
+            title={title}
+            caption={
+              !pinned.length
+                ? 'Its most starred. Pin any repository to keep it here'
+                : pinned.length >= highlighted.length
+                  ? 'The repositories you pinned'
+                  : 'Your pins first, then its most starred'
+            }
+            action={
+              <Button
+                component={Link}
+                to={`/a/${org}/repositories`}
+                variant="subtle"
+                size="compact-sm"
+                rightSection={<IconArrowRight size={14} />}
+              >
+                All {num(total)} repositories
+              </Button>
+            }
+          />
+          {highlighted.length ? (
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              {highlighted.map((repo) => (
+                <RepoCard key={repo.id} repo={repo} />
+              ))}
+            </SimpleGrid>
+          ) : (
+            <EmptyState icon={<IconBook2 size={28} />} title="No repositories yet" />
+          )}
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, lg: 4 }}>
+          <Box className="activity-col">
+            <SectionTitle title="Recent activity" caption="Its repositories with the latest pushes" />
+            <Box className="activity-body">
+              <RecentActivity repos={repos} />
+            </Box>
+          </Box>
+        </Grid.Col>
+      </Grid>
+
+      <Grid gap="md" mt={56} className="home-second">
+        <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
+          <TopRepositories repos={sources} owner={org} />
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="lines-between">
+          <Languages repos={sources} owned={repos.length} owner={org} />
+        </Grid.Col>
+      </Grid>
+    </>
+  );
+}
+
+/**
+ * The organization's own pages, as the repository's overview maps its own: each with the question
+ * it answers, in a row under the greeting, for whoever wants more than its repositories.
+ */
+function OrganizationExplore({ org, name, teams }: { org: string; name: string; teams: number }) {
+  const pages = [
+    { to: 'people', label: 'People', icon: IconUsers, question: 'Its members and their roles' },
+    ...(teams
+      ? [
+          {
+            to: 'teams',
+            label: 'Teams',
+            icon: IconUsersGroup,
+            question: 'Its teams and who is in them',
+          },
+        ]
+      : []),
+    {
+      to: 'quality',
+      label: 'Quality',
+      icon: IconChecklist,
+      question: 'Health of its repositories',
+    },
+    {
+      to: 'security',
+      label: 'Security',
+      icon: IconShieldCheck,
+      question: 'Its Dependabot alerts',
+    },
+  ];
+  return (
+    <Box component="section" className="explore home-explore" aria-label={`Explore ${name}`}>
+      <Text fw={600} size="sm">
+        Explore {name}
+      </Text>
+      <div className="explore-groups">
+        {pages.map((page) => (
+          <Link key={page.to} to={`/a/${org}/${page.to}`} className="explore-link">
+            <span className="explore-icon">
+              <page.icon size={16} stroke={1.7} />
+            </span>
+            <span className="explore-text">
+              <span className="explore-name">
+                {page.label}
+                <IconArrowRight size={13} stroke={1.8} className="explore-arrow" />
+              </span>
+              <span className="explore-question" title={page.question}>
+                {page.question}
+              </span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </Box>
+  );
+}
+
+/** The home page about your own work. */
+function PersonalHome() {
   const { data: auth } = useAuth();
   const repos = useRepos();
   const client = useQueryClient();

@@ -27,6 +27,7 @@ import { useAuth, useRateLimit } from '../lib/queries';
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 import { NotificationSettings } from '../components/monitor';
+import { type HomeChoice, useHomeChoices, useSetHome } from '../lib/home';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
@@ -60,6 +61,41 @@ function TimeZoneSetting() {
       // About as wide as a long zone's name, not the whole column; the full width on a phone.
       w={{ base: '100%', sm: 300 }}
       comboboxProps={{ withinPortal: true }}
+    />
+  );
+}
+
+/** Whose work the home page is about: yours, or one of your organizations'. */
+function HomeSetting() {
+  const { data: auth } = useAuth();
+  const choices = useHomeChoices();
+  const choose = useSetHome();
+  const current = auth?.home ?? auth?.viewer?.login ?? null;
+  const picked = choices.accounts.find((a) => a.login.toLowerCase() === current?.toLowerCase());
+  const label = (a: HomeChoice) => (a.you ? `${a.login} (you)` : a.login);
+  return (
+    <Select
+      aria-label="Home page"
+      data={choices.accounts.map((a) => ({ value: a.login, label: label(a) }))}
+      value={picked?.login ?? null}
+      onChange={(value) => value && value !== picked?.login && choose.mutate(value)}
+      allowDeselect={false}
+      checkIconPosition="right"
+      disabled={!choices.ready || choose.isPending}
+      placeholder={choices.ready ? undefined : 'Loading…'}
+      leftSection={picked ? <Avatar src={picked.avatarUrl} size={18} radius="sm" /> : null}
+      renderOption={({ option }) => {
+        const a = choices.accounts.find((x) => x.login === option.value);
+        return (
+          <Group gap={8} wrap="nowrap">
+            {a && <Avatar src={a.avatarUrl} size={18} radius="sm" />}
+            <Text size="sm">{option.label}</Text>
+          </Group>
+        );
+      }}
+      w={{ base: '100%', sm: 300 }}
+      comboboxProps={{ withinPortal: true }}
+      error={choose.error?.message}
     />
   );
 }
@@ -195,6 +231,13 @@ export function Settings() {
       )}
 
       <div className="settings-list">
+        <Row
+          title="Home page"
+          description="Whose work your home page is about: your own, or one of your organizations'."
+        >
+          <HomeSetting />
+        </Row>
+
         <Row title="Appearance" description="Follow your system, or pick a theme.">
           <SegmentedControl
             value={colorScheme}

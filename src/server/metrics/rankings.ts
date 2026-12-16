@@ -21,6 +21,21 @@ query ($cursor: String, $since: GitTimestamp!) {
   }
 }`;
 
+/** The same for an organization's repositories, for a home page about it. */
+const ORG_ACTIVITY_QUERY = `
+query ($cursor: String, $since: GitTimestamp!, $org: String!) {
+  organization(login: $org) {
+    repositories(first: 100, after: $cursor, isFork: false) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        name
+        nameWithOwner
+        defaultBranchRef { target { ... on Commit { history(since: $since) { totalCount } } } }
+      }
+    }
+  }
+}`;
+
 export interface ActivityNode {
   name: string;
   nameWithOwner: string;
@@ -42,19 +57,27 @@ export function buildActivityRanking(nodes: ActivityNode[]): RankingEntry[] {
 }
 
 /** Commits on each repository's default branch in the last 90 days, in one GraphQL query per 100 repos. */
-export async function getActivityRanking(gh: GitHubClient, now: Date = new Date()): Promise<RankingResponse> {
+export async function getActivityRanking(
+  gh: GitHubClient,
+  now: Date = new Date(),
+  /** An organization's repositories rather than your own. */
+  org?: string,
+): Promise<RankingResponse> {
   const since = daysAgo(ACTIVITY_WINDOW_DAYS, now).toISOString();
   const nodes: ActivityNode[] = [];
   let cursor: string | null = null;
+  type Page = {
+    repositories: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ActivityNode[] };
+  };
   for (let page = 0; page < 5; page++) {
-    const data: {
-      viewer: {
-        repositories: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ActivityNode[] };
-      };
-    } = await gh.graphql(ACTIVITY_QUERY, { cursor, since });
-    nodes.push(...data.viewer.repositories.nodes);
-    if (!data.viewer.repositories.pageInfo.hasNextPage) break;
-    cursor = data.viewer.repositories.pageInfo.endCursor;
+    const data: { viewer?: Page; organization?: Page | null } = org
+      ? await gh.graphql(ORG_ACTIVITY_QUERY, { cursor, since, org })
+      : await gh.graphql(ACTIVITY_QUERY, { cursor, since });
+    const owner = org ? data.organization : data.viewer;
+    if (!owner) break;
+    nodes.push(...owner.repositories.nodes);
+    if (!owner.repositories.pageInfo.hasNextPage) break;
+    cursor = owner.repositories.pageInfo.endCursor;
   }
   return { mode: 'activity', windowDays: ACTIVITY_WINDOW_DAYS, entries: buildActivityRanking(nodes) };
 }

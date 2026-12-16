@@ -1,0 +1,78 @@
+import { Avatar, Box, Loader, Skeleton, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import { useEffect } from 'react';
+import { useHomeChoices, useSetHome } from '../lib/home';
+import { useAuth } from '../lib/queries';
+import '../styles/choose-home.css';
+
+/*
+ * The first time after signing in, before anything else: whose work the home page is about. Your
+ * own account, or one of your organizations', each a tile to pick, as a streaming service asks who's
+ * watching. Asked once; Settings changes it after.
+ */
+export function ChooseHome() {
+  const { data: auth } = useAuth();
+  const choices = useHomeChoices();
+  const choose = useSetHome();
+  const viewer = auth?.viewer;
+
+  // No organization to choose from: your own, without asking.
+  const onlyYou = choices.ready && choices.accounts.length === 1;
+  useEffect(() => {
+    if (onlyYou && viewer && !choose.isPending && !choose.isSuccess) choose.mutate(viewer.login);
+  }, [onlyYou, viewer, choose]);
+
+  if (!viewer || onlyYou) {
+    return (
+      <Box className="choose-home">
+        <Loader color="gray" size="sm" aria-label="Loading" />
+      </Box>
+    );
+  }
+
+  return (
+    <Box className="choose-home">
+      <Stack align="center" gap={0} className="choose-home-inner">
+        <Title order={1} className="choose-home-title">
+          Where are you working today?
+        </Title>
+        <Box className="choose-home-grid" role="list" aria-busy={!choices.ready}>
+          {choices.ready
+            ? choices.accounts.map((account, i) => (
+                <UnstyledButton
+                  key={account.login}
+                  role="listitem"
+                  className="choose-home-tile"
+                  style={{ animationDelay: `${i * 70}ms` }}
+                  disabled={choose.isPending}
+                  onClick={() => choose.mutate(account.login)}
+                  aria-label={account.you ? `You, ${account.login}` : `The ${account.login} organization`}
+                >
+                  <Avatar
+                    src={account.avatarUrl}
+                    name={account.login}
+                    size={144}
+                    radius="50%"
+                    className="choose-home-avatar"
+                  />
+                  <Text className="choose-home-name" lineClamp={2}>
+                    {account.you ? (viewer.name?.split(' ')[0] ?? account.login) : account.login}
+                  </Text>
+                </UnstyledButton>
+              ))
+            : [0, 1, 2].map((n) => (
+                <Box key={n} className="choose-home-tile" aria-hidden>
+                  <Skeleton w={144} h={144} circle />
+                  <Skeleton h={14} w={80} mt={20} radius="xl" />
+                </Box>
+              ))}
+        </Box>
+        {choose.error && (
+          <Text c="red.6" size="sm" mt="xl">
+            {choose.error.message}
+          </Text>
+        )}
+      </Stack>
+      <Text className="choose-home-hint">You can change this anytime in Settings.</Text>
+    </Box>
+  );
+}

@@ -13,3 +13,44 @@
     margin-top: 40px;
   }
 }
+
+/* An organization's picture on its home page: a way to its page, lifted a touch when pointed at. */
+.home-avatar-link {
+  display: block;
+  flex: none;
+  border-radius: var(--mantine-radius-md);
+  transition: transform 160ms ease;
+}
+
+.home-avatar-link:hover {
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-avatar-link {
+    transition: none;
+  }
+
+  .home-avatar-link:hover {
+    transform: none;
+  }
+}
+
+/* Its pages under the greeting: the overview's map of pages, without its line above, as the start
+   of the page rather than its end. */
+.home-explore.explore {
+  margin: -12px 0 48px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.home-explore .explore-groups {
+  margin-top: 10px;
+}
+
+/* One line each, so the row stays level: short enough to fit, and cut with an ellipsis if not. */
+.home-explore .explore-question {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

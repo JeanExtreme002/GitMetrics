@@ -23,6 +23,8 @@ interface StoredConfig {
    * times, and when last), or settled, by a choice made in the offer or in Settings.
    */
   launchOffer?: { declined: number; at: string | null; settled: boolean };
+  /** Whose work each account's home page is about (by its login, lower case): its own or an organization's. */
+  homes?: Record<string, string>;
   /** Before launchOffer: that it was offered, however it was answered. */
   launchOffered?: boolean;
 }
@@ -124,6 +126,15 @@ export class ConfigStore {
 
   setFavorites(favorites: string[]) {
     this.update({ favorites: [...new Set(favorites)] });
+  }
+
+  /** Whose work this account's home page is about; null before it's chosen. */
+  homeFor(login: string): string | null {
+    return this.read().homes?.[login.toLowerCase()] ?? null;
+  }
+
+  setHome(login: string, focus: string) {
+    this.update({ homes: { ...this.read().homes, [login.toLowerCase()]: focus } });
   }
 }
 
