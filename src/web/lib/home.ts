@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { AuthStatus } from '../../shared/types';
 import { api, put } from './api';
 import { useAuth } from './queries';
@@ -48,11 +48,25 @@ export function useSetHome() {
   });
 }
 
-/** The organization the home page is about, or null when it's about you. */
+/**
+ * The organization the home page is about, or null when it's about you. One you no longer belong
+ * to (left, or no longer reachable) is let go of: the home page is about you again, and that's
+ * kept as the choice, so Settings says it too.
+ */
 export function useHomeFocus(): string | null {
   const { data: auth } = useAuth();
+  const choices = useHomeChoices();
+  const setHome = useSetHome();
   const home = auth?.home;
   const login = auth?.viewer?.login;
-  if (!home || !login || home.toLowerCase() === login.toLowerCase()) return null;
-  return home;
+  const chosen = home && login && home.toLowerCase() !== login.toLowerCase() ? home : null;
+  // Known only once your organizations are read; until then, as chosen.
+  const gone =
+    Boolean(chosen) &&
+    choices.ready &&
+    !choices.accounts.some((a) => a.login.toLowerCase() === chosen!.toLowerCase());
+  useEffect(() => {
+    if (gone && login && !setHome.isPending) setHome.mutate(login);
+  }, [gone, login, setHome]);
+  return gone ? null : chosen;
 }

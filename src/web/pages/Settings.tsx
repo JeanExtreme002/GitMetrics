@@ -142,10 +142,7 @@ export function Settings() {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const viewer = data?.viewer;
   const homeChoices = useHomeChoices();
-  const homeChoosable =
-    homeChoices.ready &&
-    (homeChoices.accounts.length > 1 ||
-      Boolean(data?.home && viewer && data.home.toLowerCase() !== viewer.login.toLowerCase()));
+  const homeChoosable = homeChoices.ready && homeChoices.accounts.length > 1;
   // Come from the bell's Settings: its part of the page in view.
   const { hash } = useLocation();
   useEffect(() => {
@@ -236,7 +233,7 @@ export function Settings() {
       )}
 
       <div className="settings-list">
-        {/* Only with something to choose: an organization, or a home page still about one you've left. */}
+        {/* Only with something to choose: an organization of yours. */}
         {homeChoosable && (
           <Row
             title="Home page"
