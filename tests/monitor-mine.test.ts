@@ -38,8 +38,17 @@ const was = (overrides: Partial<PullState> = {}): Record<string, PullState> => (
     decision: 'REVIEW_REQUIRED',
     conflicts: false,
     checks: 'success',
+    reviews: [],
     ...overrides,
   },
+});
+
+/** A review on it: an approval or a request for changes, by someone, at a moment. */
+const review = (state: 'APPROVED' | 'CHANGES_REQUESTED', login: string, at: string) => ({
+  state,
+  submittedAt: at,
+  url: `https://r/${login}`,
+  author: { login, avatarUrl: `https://a/${login}` },
 });
 
 describe('what is left before it can be merged', () => {
@@ -51,22 +60,16 @@ describe('what is left before it can be merged', () => {
     expect(whatIsLeft({ decision: 'APPROVED', conflicts: false, checks: 'pending' })).toBe(
       'still checks running',
     );
+    // Where reviews aren't required, GitHub gives no decision: nothing left on that side.
+    expect(whatIsLeft({ decision: null, conflicts: false, checks: 'success' })).toBe('ready to merge');
   });
 });
 
 describe('your pull requests', () => {
+  const at = ago(0.01);
   const approved = pull({
     reviewDecision: 'APPROVED',
-    latestOpinionatedReviews: {
-      nodes: [
-        {
-          state: 'APPROVED',
-          submittedAt: ago(0.01),
-          url: 'https://r/1',
-          author: { login: 'ana', avatarUrl: 'https://a/ana' },
-        },
-      ],
-    },
+    latestOpinionatedReviews: { nodes: [review('APPROVED', 'ana', at)] },
   });
 
   it('only learnt the first time it is seen', () => {
@@ -78,30 +81,57 @@ describe('your pull requests', () => {
       NOW,
     );
     expect(found).toEqual([]);
-    expect(state).toEqual(was({ decision: 'APPROVED' }));
+    expect(state).toEqual(was({ decision: 'APPROVED', reviews: [`ana:${at}`] }));
   });
 
-  it('approved: by whom, and what is left', () => {
-    const { found } = buildFromMine('me', { authored: [approved], asked: [] }, was(), DEFAULT_MINE, NOW);
+  it('approved: by whom, and what is left; not again the next time', () => {
+    const { found, state } = buildFromMine(
+      'me',
+      { authored: [approved], asked: [] },
+      was(),
+      DEFAULT_MINE,
+      NOW,
+    );
     expect(found).toEqual([
       expect.objectContaining({
         kind: 'mine-approved',
         login: 'ana',
         avatarUrl: 'https://a/ana',
-        url: 'https://r/1',
+        url: 'https://r/ana',
         detail: 'ready to merge',
       }),
     ]);
-    // Still approved the next time: nothing new.
-    expect(
-      buildFromMine(
-        'me',
-        { authored: [approved], asked: [] },
-        was({ decision: 'APPROVED' }),
-        DEFAULT_MINE,
-        NOW,
-      ).found,
-    ).toEqual([]);
+    expect(buildFromMine('me', { authored: [approved], asked: [] }, state, DEFAULT_MINE, NOW).found).toEqual(
+      [],
+    );
+  });
+
+  it('approved where reviews are not required, so GitHub gives no decision', () => {
+    const open = pull({
+      reviewDecision: null,
+      latestOpinionatedReviews: { nodes: [review('APPROVED', 'ana', at)] },
+    });
+    const { found } = buildFromMine(
+      'me',
+      { authored: [open], asked: [] },
+      was({ decision: null }),
+      DEFAULT_MINE,
+      NOW,
+    );
+    expect(found).toEqual([
+      expect.objectContaining({ kind: 'mine-approved', login: 'ana', detail: 'ready to merge' }),
+    ]);
+  });
+
+  it('a second approval, or the same reviewer approving again, is told; your own review is not', () => {
+    const before = was({ reviews: [`ana:${ago(1)}`] });
+    const again = pull({
+      latestOpinionatedReviews: {
+        nodes: [review('APPROVED', 'ana', at), review('APPROVED', 'bo', at), review('APPROVED', 'me', at)],
+      },
+    });
+    const { found } = buildFromMine('me', { authored: [again], asked: [] }, before, DEFAULT_MINE, NOW);
+    expect(found.map((f) => f.login)).toEqual(['ana', 'bo']);
   });
 
   it('changes requested, a conflict and checks starting to fail', () => {
@@ -109,12 +139,27 @@ describe('your pull requests', () => {
       reviewDecision: 'CHANGES_REQUESTED',
       mergeable: 'CONFLICTING',
       commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] },
+      latestOpinionatedReviews: { nodes: [review('CHANGES_REQUESTED', 'bo', at)] },
     });
-    const { found } = buildFromMine('me', { authored: [broken], asked: [] }, was(), DEFAULT_MINE, NOW);
+    const { found, state } = buildFromMine('me', { authored: [broken], asked: [] }, was(), DEFAULT_MINE, NOW);
     expect(found.map((f) => f.kind)).toEqual(['mine-changes', 'mine-conflicts', 'mine-checks']);
     // Already so the last time: not told again.
-    const same = was({ decision: 'CHANGES_REQUESTED', conflicts: true, checks: 'failure' });
-    expect(buildFromMine('me', { authored: [broken], asked: [] }, same, DEFAULT_MINE, NOW).found).toEqual([]);
+    expect(buildFromMine('me', { authored: [broken], asked: [] }, state, DEFAULT_MINE, NOW).found).toEqual(
+      [],
+    );
+  });
+
+  it('a state kept before reviews were only learns them', () => {
+    const older = {
+      'https://github.com/octo/app/pull/7': {
+        decision: 'APPROVED',
+        conflicts: false,
+        checks: 'success' as const,
+      },
+    };
+    expect(buildFromMine('me', { authored: [approved], asked: [] }, older, DEFAULT_MINE, NOW).found).toEqual(
+      [],
+    );
   });
 
   it('a conflict found once GitHub works it out is not news: it may have been there all along', () => {
@@ -183,7 +228,7 @@ describe('checking your pull requests', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it('the first look learns; a change after is told once; nothing is asked when all is off', async () => {
-    let decision = 'REVIEW_REQUIRED';
+    let reviews: ReturnType<typeof review>[] = [];
     let calls = 0;
     const waiting = pull({
       url: 'https://github.com/octo/app/pull/9',
@@ -196,7 +241,10 @@ describe('checking your pull requests', () => {
     const fetchImpl = (async () => {
       calls++;
       return Response.json({
-        data: { authored: { nodes: [pull({ reviewDecision: decision })] }, asked: { nodes: [waiting] } },
+        data: {
+          authored: { nodes: [pull({ latestOpinionatedReviews: { nodes: reviews } })] },
+          asked: { nodes: [waiting] },
+        },
       });
     }) as typeof fetch;
     const gh = new GitHubClient('token', fetchImpl);
@@ -206,7 +254,7 @@ describe('checking your pull requests', () => {
     await checkMonitored(gh, store, NOW);
     expect(store.view().notifications).toEqual([]);
 
-    decision = 'CHANGES_REQUESTED';
+    reviews = [review('CHANGES_REQUESTED', 'bo', ago(0.001))];
     await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
     await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
     expect(store.view().notifications.map((n) => n.kind)).toEqual(['mine-changes']);
@@ -217,11 +265,49 @@ describe('checking your pull requests', () => {
     expect(calls).toBe(before);
 
     // Approved while it was all off: turned on again, that's learnt, not told as news.
-    decision = 'APPROVED';
+    reviews = [review('APPROVED', 'bo', ago(0.0005))];
     store.setMine(DEFAULT_MINE);
     await checkMonitored(gh, store, new Date(NOW.getTime() + 240_000));
     await checkMonitored(gh, store, new Date(NOW.getTime() + 300_000));
     expect(store.view().notifications.map((n) => n.kind)).toEqual(['mine-changes']);
+  });
+
+  it('turning on waiting reviews later tells only those that come to wait from then on', async () => {
+    let asked = [
+      pull({
+        url: 'https://github.com/octo/app/pull/9',
+        number: 9,
+        timelineItems: {
+          nodes: [{ createdAt: ago(4), requestedReviewer: { __typename: 'User', login: 'octo' } }],
+        },
+      }),
+    ];
+    const fetchImpl = (async () =>
+      Response.json({ data: { authored: { nodes: [] }, asked: { nodes: asked } } })) as typeof fetch;
+    const gh = new GitHubClient('token', fetchImpl);
+    const store = new MonitorStore(dir, 'octo');
+    // Off, as at first: two checks, the second no longer the very first look.
+    await checkMonitored(gh, store, NOW);
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
+
+    store.setMine({ ...DEFAULT_MINE, kinds: [...DEFAULT_MINE.kinds, 'review-waiting'] });
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
+    // The one waiting all along isn't told at once.
+    expect(store.view().notifications).toEqual([]);
+
+    // One asked of you later, once it has waited, is.
+    asked = [
+      ...asked,
+      pull({
+        url: 'https://github.com/octo/app/pull/10',
+        number: 10,
+        timelineItems: {
+          nodes: [{ createdAt: ago(3), requestedReviewer: { __typename: 'User', login: 'octo' } }],
+        },
+      }),
+    ];
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
+    expect(store.view().notifications.map((n) => n.number)).toEqual([10]);
   });
 });
 

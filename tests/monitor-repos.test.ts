@@ -252,8 +252,9 @@ describe('what comes into a repository', () => {
     ]);
   });
 
-  it('a workflow told when it starts failing, not on every failed run after', () => {
+  describe('a workflow failing', () => {
     const run = (id: number, workflow: number, conclusion: string) => ({
+      id,
       name: `Workflow ${workflow}`,
       html_url: `https://runs/${id}`,
       workflow_id: workflow,
@@ -263,16 +264,52 @@ describe('what comes into a repository', () => {
       updated_at: SINCE,
       head_commit: { message: 'Bump\n\nmore' },
     });
-    // Newest first: workflow 1 failed twice after a success; workflow 2 broke on its latest run.
-    const found = buildFromRuns([
-      run(5, 1, 'failure'),
-      run(4, 2, 'failure'),
-      run(3, 1, 'failure'),
-      run(2, 1, 'success'),
-      run(1, 2, 'success'),
-    ]);
-    expect(found.map((f) => f.url)).toEqual(['https://runs/4', 'https://runs/3']);
-    expect(found[0]).toMatchObject({ title: 'Workflow 2', detail: 'main · Bump' });
+
+    it('is only learnt the first time, from its latest run', () => {
+      const first = buildFromRuns([run(3, 1, 'failure'), run(2, 1, 'success')], undefined);
+      expect(first.found).toEqual([]);
+      expect(first.workflows).toEqual({ '1': { run: 3, failing: true } });
+    });
+
+    it('told when one known not to be failing fails, once, however many failed runs follow', () => {
+      const known = { '1': { run: 2, failing: false }, '2': { run: 1, failing: false } };
+      // Newest first: workflow 1 failed twice after its success; workflow 2 broke on its latest run.
+      const { found, workflows } = buildFromRuns(
+        [
+          run(5, 1, 'failure'),
+          run(4, 2, 'failure'),
+          run(3, 1, 'failure'),
+          run(2, 1, 'success'),
+          run(1, 2, 'success'),
+        ],
+        known,
+      );
+      expect(found.map((f) => f.url)).toEqual(['https://runs/3', 'https://runs/4']);
+      expect(found[1]).toMatchObject({ title: 'Workflow 2', detail: 'main · Bump' });
+      expect(workflows).toEqual({ '1': { run: 5, failing: true }, '2': { run: 4, failing: true } });
+    });
+
+    it('a long failure is not told again as the window of runs read moves on', () => {
+      // Failing for a long while: each check reads the latest few, none of them a success.
+      let known = buildFromRuns([run(10, 1, 'failure'), run(9, 1, 'failure')], undefined).workflows;
+      for (const latest of [11, 12, 13]) {
+        const next = buildFromRuns([run(latest, 1, 'failure'), run(latest - 1, 1, 'failure')], known);
+        expect(next.found).toEqual([]);
+        known = next.workflows;
+      }
+      // Fixed, then broken again: told again.
+      known = buildFromRuns([run(14, 1, 'success')], known).workflows;
+      expect(buildFromRuns([run(15, 1, 'failure'), run(14, 1, 'success')], known).found).toHaveLength(1);
+    });
+
+    it('a cancelled run neither breaks nor fixes it', () => {
+      const known = { '1': { run: 1, failing: false } };
+      const next = buildFromRuns([run(3, 1, 'failure'), run(2, 1, 'cancelled')], known);
+      expect(next.found).toHaveLength(1);
+      expect(buildFromRuns([run(2, 1, 'cancelled')], { '1': { run: 1, failing: true } }).workflows).toEqual({
+        '1': { run: 2, failing: true },
+      });
+    });
   });
 
   it('notifications only of kinds asked for, since monitoring began, each once', () => {
@@ -367,6 +404,7 @@ describe('checking every repository monitored', () => {
             workflow_runs: [
               {
                 name: 'CI',
+                id: 1,
                 html_url: 'https://runs/1',
                 workflow_id: 1,
                 conclusion: 'failure',
@@ -396,13 +434,13 @@ describe('checking every repository monitored', () => {
     );
 
     await checkMonitored(gh, store, NOW);
-    // The first look learns the sites; the release and the failing workflow are news, the old star isn't.
+    // The first look learns the sites and the workflow, already failing; the release is news, the old star isn't.
     expect(
       store
         .view()
         .notifications.map((n) => n.kind)
         .sort(),
-    ).toEqual(['actions-failed', 'repo-release']);
+    ).toEqual(['repo-release']);
 
     stargazers.push({
       starredAt: '2026-03-10T12:00:30Z',
@@ -410,11 +448,7 @@ describe('checking every repository monitored', () => {
     });
     await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
     const view = store.view();
-    expect(view.notifications.map((n) => n.kind).sort()).toEqual([
-      'actions-failed',
-      'new-star',
-      'repo-release',
-    ]);
+    expect(view.notifications.map((n) => n.kind).sort()).toEqual(['new-star', 'repo-release']);
     expect(view.notifications.find((n) => n.kind === 'new-star')).toMatchObject({
       login: 'ana',
       avatarUrl: 'https://a/ana',

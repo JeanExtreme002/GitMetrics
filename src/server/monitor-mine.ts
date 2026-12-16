@@ -29,6 +29,11 @@ export interface PullState {
   /** Null while GitHub hasn't worked it out: only a known "no" turning to "yes" is a new conflict. */
   conflicts: boolean | null;
   checks: 'success' | 'failure' | 'pending' | null;
+  /**
+   * The approvals and requests for changes it had, each as who and when: one not among them is new.
+   * GitHub's decision alone can't tell, as it's only given where reviews are required.
+   */
+  reviews?: string[];
 }
 
 /** Something that changed on a pull request, before it's a notification. */
@@ -106,11 +111,16 @@ export function whatIsLeft(state: PullState): string {
   return left.length ? `still ${left.join(', ')}` : 'ready to merge';
 }
 
-/** The latest review of a kind (APPROVED or CHANGES_REQUESTED): who gave it, and when. */
-const latestReview = (pull: RawMinePull, state: string) =>
-  (pull.latestOpinionatedReviews?.nodes ?? [])
-    .filter((r) => r.state === state && r.submittedAt)
-    .sort((a, b) => Date.parse(b.submittedAt!) - Date.parse(a.submittedAt!))[0];
+/** Its approvals and requests for changes, each reviewer's latest, by others than you. */
+const verdicts = (pull: RawMinePull, viewer: string) =>
+  (pull.latestOpinionatedReviews?.nodes ?? []).filter(
+    (r) =>
+      (r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED') &&
+      r.submittedAt &&
+      r.author?.login.toLowerCase() !== viewer.toLowerCase(),
+  );
+const verdictKey = (r: { author: { login: string } | null; submittedAt: string | null }) =>
+  `${r.author?.login.toLowerCase() ?? ''}:${r.submittedAt}`;
 
 /**
  * What changed on your pull requests since the last look, and the reviews asked of you that have
@@ -137,7 +147,13 @@ export function buildFromMine(
         : pull.mergeable === 'MERGEABLE'
           ? false
           : (was?.conflicts ?? null);
-    const current: PullState = { decision: pull.reviewDecision ?? null, conflicts, checks: checksOf(pull) };
+    const reviews = verdicts(pull, viewer);
+    const current: PullState = {
+      decision: pull.reviewDecision ?? null,
+      conflicts,
+      checks: checksOf(pull),
+      reviews: reviews.map(verdictKey),
+    };
     state[pull.url] = current;
     if (!was || pull.isDraft) continue;
     const base = {
@@ -147,22 +163,21 @@ export function buildFromMine(
       url: pull.url,
     };
     const owner = pull.repository.owner.avatarUrl;
-    for (const [decision, kind] of [
-      ['APPROVED', 'mine-approved'],
-      ['CHANGES_REQUESTED', 'mine-changes'],
-    ] as const) {
-      if (current.decision !== decision || was.decision === decision) continue;
-      const review = latestReview(pull, decision);
+    // Each approval or request for changes not there the last time; none learnt yet (a state kept
+    // before reviews were), only learnt.
+    for (const review of was.reviews ? reviews : []) {
+      if (was.reviews!.includes(verdictKey(review))) continue;
+      const kind = review.state === 'APPROVED' ? 'mine-approved' : 'mine-changes';
       found.push({
         ...base,
         kind,
-        id: `${kind}:${pull.url}:${review?.submittedAt ?? at}`,
-        login: review?.author?.login ?? '',
-        avatarUrl: review?.author?.avatarUrl ?? owner,
-        url: review?.url ?? pull.url,
+        id: `${kind}:${pull.url}:${verdictKey(review)}`,
+        login: review.author?.login ?? '',
+        avatarUrl: review.author?.avatarUrl ?? owner,
+        url: review.url,
         // An approval says what's left before it can be merged.
         detail: kind === 'mine-approved' ? whatIsLeft(current) : null,
-        at: review?.submittedAt ?? at,
+        at: review.submittedAt!,
       });
     }
     if (current.conflicts && was.conflicts === false) {

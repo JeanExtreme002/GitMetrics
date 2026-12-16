@@ -540,14 +540,15 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
   const seen = new Set(fresh.seen[MINE_SEEN] ?? []);
   const first = !fresh.mineState;
   const notifications: MonitorNotification[] = [];
+  // Each found is remembered, of a kind that's off too: turned on later, what was already so (a
+  // review already waiting) isn't told all at once.
   for (const item of result.found) {
-    if (!settings.kinds.includes(item.kind)) continue;
     if (seen.delete(item.id)) {
       seen.add(item.id);
       continue;
     }
     seen.add(item.id);
-    if (!first) notifications.push({ ...item, read: false });
+    if (!first && settings.kinds.includes(item.kind)) notifications.push({ ...item, read: false });
   }
   const all = [...notifications, ...fresh.notifications].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   store.write({

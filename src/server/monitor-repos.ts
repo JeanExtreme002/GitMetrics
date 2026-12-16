@@ -35,6 +35,12 @@ export interface RepoState {
   referrers?: string[];
   /** When its traffic was last read. */
   trafficAt?: string;
+  /**
+   * Each workflow on its default branch, by id: its latest run read, and whether it was failing
+   * then (null after one that neither passed nor failed, as cancelled). Only a workflow known not to
+   * be failing that fails is told: the runs read are a window, which a long failure outlasts.
+   */
+  workflows?: Record<string, { run: number; failing: boolean | null }>;
 }
 
 /** Something that happened to a repository, before it's a notification. */
@@ -368,6 +374,7 @@ export function buildFromTraffic(
 }
 
 export interface RawRun {
+  id: number;
   name: string | null;
   html_url: string;
   workflow_id: number;
@@ -380,15 +387,28 @@ export interface RawRun {
 }
 
 /**
- * Its default branch's runs, newest first: each workflow told when it starts failing, not on every
- * failed run after, which a broken workflow can have many of.
+ * Its default branch's runs (newest first, as GitHub lists them), against what each workflow was
+ * the last time: a workflow is told when it starts failing, once, however many failed runs follow.
+ * One seen for the first time is only learnt, from its latest run.
  */
-export function buildFromRuns(runs: RawRun[]): RepoFound[] {
+export function buildFromRuns(
+  runs: RawRun[],
+  known: RepoState['workflows'],
+): { found: RepoFound[]; workflows: NonNullable<RepoState['workflows']> } {
   const found: RepoFound[] = [];
-  runs.forEach((run, i) => {
-    if (run.conclusion !== 'failure') return;
-    const before = runs.slice(i + 1).find((r) => r.workflow_id === run.workflow_id);
-    if (before?.conclusion === 'failure') return;
+  const workflows = { ...known };
+  const verdict = (run: RawRun) =>
+    run.conclusion === 'failure' ? true : run.conclusion === 'success' ? false : null;
+  // Oldest first, so each run is weighed against the one before it.
+  for (const run of [...runs].sort((a, b) => a.id - b.id)) {
+    const id = String(run.workflow_id);
+    // First seen now: learnt below, from its latest run.
+    if (!known?.[id]) continue;
+    const was = workflows[id];
+    if (was && run.id <= was.run) continue;
+    const failing = verdict(run);
+    workflows[id] = { run: run.id, failing: failing ?? was?.failing ?? null };
+    if (!was || failing !== true || was.failing !== false) continue;
     const commit = run.head_commit?.message.split('\n')[0];
     found.push({
       kind: 'actions-failed',
@@ -400,8 +420,15 @@ export function buildFromRuns(runs: RawRun[]): RepoFound[] {
       detail: [run.head_branch, commit].filter(Boolean).join(' · ') || null,
       at: run.created_at,
     });
-  });
-  return found;
+  }
+  // A workflow first seen now: learnt from its latest run alone, whatever came before it.
+  for (const run of runs) {
+    const id = String(run.workflow_id);
+    if (known?.[id]) continue;
+    const latest = runs.filter((r) => r.workflow_id === run.workflow_id).sort((a, b) => b.id - a.id)[0]!;
+    workflows[id] = { run: latest.id, failing: verdict(latest) };
+  }
+  return { found, workflows };
 }
 
 /** What a check found for each repository, and what it learnt of it. */
@@ -471,7 +498,11 @@ export async function readRepos(
             },
           );
           if (page.etag) check.etag = page.etag;
-          if (page.status !== 304) check.found.push(...buildFromRuns(page.data?.workflow_runs ?? []));
+          if (page.status !== 304) {
+            const runs = buildFromRuns(page.data?.workflow_runs ?? [], check.state.workflows);
+            check.found.push(...runs.found);
+            check.state.workflows = runs.workflows;
+          }
         } catch {
           check.complete = false;
         }
