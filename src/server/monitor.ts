@@ -14,7 +14,14 @@ import type {
 import type { GitHubClient } from './github.js';
 import { qualifier } from './metrics/activity.js';
 import { DEFAULT_MINE, MINE_QUERY, type PullState, type RawMinePull, buildFromMine } from './monitor-mine.js';
-import { type RepoFound, type RepoState, actionsKey, readRepos, repoKey } from './monitor-repos.js';
+import {
+  STARS_READ,
+  type RepoFound,
+  type RepoState,
+  actionsKey,
+  readRepos,
+  repoKey,
+} from './monitor-repos.js';
 import { readJson, writePrivate } from './store.js';
 import { mapLimit } from './util.js';
 
@@ -741,10 +748,12 @@ export function newRepoNotifications(
   if (stars.length > STARS_ONE_BY_ONE) {
     const latest = stars.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a));
     const others = stars.length - 1;
+    // Every star read is new: there may be more before them.
+    const more = stars.length >= STARS_READ ? '+' : '';
     notifications.push({
       ...latest,
       url: `https://github.com/${watched.repo}/stargazers`,
-      detail: `and ${others.toLocaleString('en-US')} others`,
+      detail: `and ${others.toLocaleString('en-US')}${more} others`,
     });
   } else {
     notifications.push(...stars);

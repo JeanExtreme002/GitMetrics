@@ -10,6 +10,7 @@ import {
   buildFromRuns,
   buildFromStars,
   PER_WINDOW,
+  STARS_READ,
   newReferrers,
   repoQuery,
   repoSearches,
@@ -51,6 +52,15 @@ describe('new stars', () => {
         avatarUrl: 'https://a/ana',
       }),
       expect.objectContaining({ kind: 'new-star', login: 'bo', id: 'new-star:octo/app:bo' }),
+    ]);
+  });
+
+  it('every star read new: there may be more, and it says so', () => {
+    const w = watched({ since: ago(30) });
+    const edges = Array.from({ length: STARS_READ }, (_, i) => edge(`p${i}`, ago(1 - i / 1000)));
+    const found = buildFromStars(w, { stargazerCount: 5000, stargazers: { edges } }, NOW);
+    expect(newRepoNotifications(w, found, new Set()).notifications).toEqual([
+      expect.objectContaining({ kind: 'new-star', detail: 'and 99+ others' }),
     ]);
   });
 
@@ -328,6 +338,16 @@ describe('what comes into a repository', () => {
       expect(buildFromRuns([again(5, 2, 'success')], known).found).toEqual([]);
       // Its next failure is told.
       expect(buildFromRuns([again(6, 1, 'failure'), again(5, 2, 'success')], known).found).toHaveLength(1);
+    });
+
+    it('timing out or failing to start is failing too', () => {
+      for (const conclusion of ['timed_out', 'startup_failure']) {
+        const told = buildFromRuns([run(2, 1, conclusion)], { '1': { run: 1, failing: false } });
+        expect(told.found).toHaveLength(1);
+      }
+      expect(
+        buildFromRuns([run(2, 1, 'action_required')], { '1': { run: 1, failing: false } }).found,
+      ).toEqual([]);
     });
 
     it('a cancelled run neither breaks nor fixes it', () => {

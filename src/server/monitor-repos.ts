@@ -11,7 +11,7 @@ import { mapLimit } from './util.js';
  */
 
 /** The newest stars read, with when each was given: GitHub's most in one page. */
-const STARS_READ = 100;
+export const STARS_READ = 100;
 /** A burst: at least this many in a day, and this many times what's usual. */
 const BURST_STARS = 10;
 const BURST_VIEWS = 50;
@@ -174,7 +174,7 @@ export function repoQuery(part: { watched: WatchedRepo; since: string }[]): {
     const repoFields = [
       'nameWithOwner stargazerCount createdAt',
       has('new-star') || has('stars-burst')
-        ? `stargazers(last: ${STARS_READ}) { edges { starredAt node { login avatarUrl } } }`
+        ? `stargazers(last: ${STARS_READ}, orderBy: { field: STARRED_AT, direction: ASC }) { edges { starredAt node { login avatarUrl } } }`
         : '',
       has('actions-failed') ? 'defaultBranchRef { name }' : '',
       has('repo-release')
@@ -381,6 +381,9 @@ export function buildFromTraffic(
   return { found, referrers: sites.known };
 }
 
+/** A run's conclusions that are a failure. */
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+
 export interface RawRun {
   id: number;
   /** Run again, a run keeps its id and counts its attempts. */
@@ -407,8 +410,10 @@ export function buildFromRuns(
 ): { found: RepoFound[]; workflows: NonNullable<RepoState['workflows']> } {
   const found: RepoFound[] = [];
   const workflows = { ...known };
+  // Failing: failed, timed out or couldn't start. Passing: succeeded. Anything else (cancelled,
+  // skipped, waiting for approval) says neither.
   const verdict = (run: RawRun) =>
-    run.conclusion === 'failure' ? true : run.conclusion === 'success' ? false : null;
+    FAILED.has(run.conclusion ?? '') ? true : run.conclusion === 'success' ? false : null;
   // Oldest first, so each run is weighed against the one before it.
   for (const run of [...runs].sort((a, b) => a.id - b.id)) {
     const id = String(run.workflow_id);
