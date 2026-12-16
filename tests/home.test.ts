@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
+import { GitHubClient } from '../src/server/github';
+import { MAX_TRAFFIC_REPOS, getPushableRepos } from '../src/server/metrics/accounts';
 import { ConfigStore } from '../src/server/store';
 
 describe('whose work the home page is about', () => {
@@ -51,5 +53,44 @@ describe('whose work the home page is about', () => {
     expect((await choose('not an account')).status).toBe(400);
     expect((await choose(7)).status).toBe(400);
     expect(await status()).toBe('octo');
+  });
+});
+
+describe("an organization's traffic ranking", () => {
+  it('reads only its original repositories you can push to, and not hundreds', async () => {
+    const repo = (n: number, push: boolean, fork = false) => ({
+      id: n,
+      name: `r${n}`,
+      full_name: `acme/r${n}`,
+      owner: { login: 'acme', avatar_url: '' },
+      description: null,
+      private: false,
+      fork,
+      archived: false,
+      stargazers_count: 0,
+      forks_count: 0,
+      watchers_count: 0,
+      open_issues_count: 0,
+      language: null,
+      pushed_at: null,
+      created_at: '2020-01-01T00:00:00Z',
+      html_url: '',
+      default_branch: 'main',
+      license: null,
+      homepage: null,
+      size: 0,
+      permissions: { push },
+    });
+    const all = [
+      repo(1, true),
+      repo(2, false),
+      repo(3, true, true),
+      ...Array.from({ length: 150 }, (_, i) => repo(10 + i, true)),
+    ];
+    const fetchImpl = (async () => Response.json(all)) as typeof fetch;
+    const repos = await getPushableRepos(new GitHubClient('token', fetchImpl), 'acme');
+    expect(repos[0]?.fullName).toBe('acme/r1');
+    expect(repos.some((r) => r.fullName === 'acme/r2' || r.fullName === 'acme/r3')).toBe(false);
+    expect(repos).toHaveLength(MAX_TRAFFIC_REPOS);
   });
 });

@@ -285,6 +285,23 @@ export async function getAccountRepos(
   return { repos: repos.map(toSummary), complete: repos.length < MAX_SOURCES };
 }
 
+/** An organization's repositories whose traffic is read for its ranking, at most. */
+export const MAX_TRAFFIC_REPOS = 100;
+
+/**
+ * An organization's original repositories you can push to, the most recently pushed first, as
+ * many as its traffic ranking reads: GitHub shows traffic only to those who can push, and reading
+ * it is one request a repository.
+ */
+export async function getPushableRepos(gh: GitHubClient, org: string): Promise<RepoSummary[]> {
+  const pages = await gh.pages<RawRepo[]>(`/orgs/${org}/repos`, { type: 'all', sort: 'pushed' });
+  return pages
+    .flat()
+    .filter((r) => !r.fork && r.permissions?.push)
+    .slice(0, MAX_TRAFFIC_REPOS)
+    .map(toSummary);
+}
+
 /** Accounts whose login matches, for the quick search; people alone when `users` is set. */
 export async function searchAccounts(
   gh: GitHubClient,

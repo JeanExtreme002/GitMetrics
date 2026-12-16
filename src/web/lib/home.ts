@@ -15,16 +15,18 @@ export interface HomeChoice {
  * You and the organizations you belong to, in the order the sidebar lists them: you first. Read
  * from the quick list of accounts, which answers in a moment.
  */
-export function useHomeChoices(): { ready: boolean; accounts: HomeChoice[] } {
+export function useHomeChoices(): { ready: boolean; failed: boolean; accounts: HomeChoice[] } {
   const { data: auth } = useAuth();
   const owners = useQuery({
     queryKey: ['owners'],
     queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
     staleTime: 10 * 60_000,
+    // Asked once more if it fails, not three times: the first screen waits on it.
+    retry: 1,
   });
   return useMemo(() => {
     const viewer = auth?.viewer;
-    if (!viewer || !owners.data) return { ready: false, accounts: [] };
+    if (!viewer || !owners.data) return { ready: false, failed: owners.isError, accounts: [] };
     const login = viewer.login.toLowerCase();
     const orgs = owners.data.owners
       .filter((o) => o.login.toLowerCase() !== login)
@@ -32,9 +34,10 @@ export function useHomeChoices(): { ready: boolean; accounts: HomeChoice[] } {
     // You always, with no repository of your own too: it's where everything else is.
     return {
       ready: true,
+      failed: false,
       accounts: [{ login: viewer.login, avatarUrl: viewer.avatarUrl, you: true }, ...orgs],
     };
-  }, [auth, owners.data]);
+  }, [auth, owners.data, owners.isError]);
 }
 
 /** Whose work the home page is about, saved: the page follows at once. */

@@ -25,6 +25,7 @@ import { GitHubClient, GitHubError } from './github.js';
 import {
   getAccount,
   getAccountRepos,
+  getPushableRepos,
   getAccountTotals,
   getApp,
   ownOrganizations,
@@ -805,12 +806,8 @@ export function createApp(options: AppOptions = {}) {
       if (mode === 'traffic') {
         return c.json(
           await memory.wrap(key, 30 * MINUTE, async () => {
-            const { repos } = await getAccountRepos(gh, org, true);
-            return getTrafficRanking(
-              gh,
-              traffic,
-              repos.filter((r) => !r.fork),
-            );
+            // Only where it can be read, and not hundreds: one request each.
+            return getTrafficRanking(gh, traffic, await getPushableRepos(gh, org));
           }),
         );
       }

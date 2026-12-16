@@ -462,7 +462,7 @@ function OrganizationHome({ org }: { org: string }) {
   const header = (
     <Group justify="space-between" align="center" mb={44} gap="xl">
       <Group gap="lg" wrap="nowrap">
-        {/* Its picture leads to its page too, as the button under the greeting does. */}
+        {/* Its picture leads to its page too, as the row of its pages under the greeting does. */}
         <Link to={`/a/${org}`} aria-label={`Open ${name}'s page`} className="home-avatar-link">
           <Avatar
             src={picture ?? account.data?.avatarUrl}

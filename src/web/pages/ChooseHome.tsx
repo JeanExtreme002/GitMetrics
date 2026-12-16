@@ -15,8 +15,9 @@ export function ChooseHome() {
   const choose = useSetHome();
   const viewer = auth?.viewer;
 
-  // No organization to choose from: your own, without asking.
-  const onlyYou = choices.ready && choices.accounts.length === 1;
+  // No organization to choose from, or your accounts can't be read now: your own, without asking,
+  // rather than holding the app back; Settings can change it after.
+  const onlyYou = (choices.ready && choices.accounts.length === 1) || choices.failed;
   useEffect(() => {
     if (onlyYou && viewer && !choose.isPending && !choose.isSuccess) choose.mutate(viewer.login);
   }, [onlyYou, viewer, choose]);
@@ -35,12 +36,11 @@ export function ChooseHome() {
         <Title order={1} className="choose-home-title">
           Where are you working today?
         </Title>
-        <Box className="choose-home-grid" role="list" aria-busy={!choices.ready}>
+        <Box className="choose-home-grid" role="group" aria-label="Your accounts" aria-busy={!choices.ready}>
           {choices.ready
             ? choices.accounts.map((account, i) => (
                 <UnstyledButton
                   key={account.login}
-                  role="listitem"
                   className="choose-home-tile"
                   style={{ animationDelay: `${i * 70}ms` }}
                   disabled={choose.isPending}
