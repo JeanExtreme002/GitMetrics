@@ -501,6 +501,82 @@ describe('a kind turned off and on again', () => {
   });
 });
 
+describe('a kind turned on after monitoring began', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'gitmetrics-monitor-repos-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('counts from when it was turned on: an older release is not told, a later one is', () => {
+    const store = new MonitorStore(dir, 'octo');
+    const choice = (kinds: WatchedRepo['kinds']) => ({
+      repo: 'octo/app',
+      avatarUrl: 'https://avatars/octo',
+      kinds,
+      labels: [],
+    });
+    store.watchRepo(choice(['new-star']), new Date('2026-03-01T00:00:00Z'));
+    store.watchRepo(choice(['new-star', 'repo-release']), new Date('2026-03-20T00:00:00Z'));
+    const w = store.read().repos[0]!;
+    expect(w.since).toBe('2026-03-01T00:00:00.000Z');
+    expect(w.kindsSince).toEqual({ 'repo-release': '2026-03-20T00:00:00.000Z' });
+    const release = (at: string) => ({
+      kind: 'repo-release' as const,
+      login: '',
+      title: at,
+      number: null,
+      url: `https://r/${at}`,
+      detail: null,
+      at,
+    });
+    const star = {
+      kind: 'new-star' as const,
+      id: 'new-star:octo/app:ana',
+      login: 'ana',
+      title: '',
+      number: null,
+      url: 'https://github.com/ana',
+      detail: null,
+      at: '2026-03-10T00:00:00Z',
+    };
+    const told = newRepoNotifications(
+      w,
+      [release('2026-03-10T00:00:00Z'), release('2026-03-21T00:00:00Z'), star],
+      new Set(),
+    );
+    // The star counts from the start; the release only from when releases were turned on.
+    expect(told.notifications.map((n) => (n.kind === 'new-star' ? 'star' : n.title)).sort()).toEqual([
+      '2026-03-21T00:00:00Z',
+      'star',
+    ]);
+    // Kept as it changes again; let go of once the kind is off.
+    store.watchRepo(choice(['new-star', 'repo-release', 'repo-issue']), new Date('2026-03-25T00:00:00Z'));
+    expect(store.read().repos[0]!.kindsSince).toEqual({
+      'repo-release': '2026-03-20T00:00:00.000Z',
+      'repo-issue': '2026-03-25T00:00:00.000Z',
+    });
+    store.watchRepo(choice(['new-star']), new Date('2026-03-26T00:00:00Z'));
+    expect(store.read().repos[0]!.kindsSince).toBeUndefined();
+  });
+
+  it('a search GitHub failed leaves the repository unchecked, so its window is read again', async () => {
+    const fetchImpl = (async () =>
+      Response.json({
+        data: { r0: { stargazerCount: 1, createdAt: SINCE }, p0: null },
+        errors: [{ message: 'Something went wrong' }],
+      })) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      { repo: 'octo/app', avatarUrl: 'https://avatars/octo', kinds: ['first-contribution'], labels: [] },
+      NOW,
+    );
+    await checkMonitored(new GitHubClient('token', fetchImpl), store, NOW);
+    expect(store.read().checkedAt['repo:octo/app']).toBeUndefined();
+  });
+});
+
 describe('the repository monitoring routes', () => {
   let dir: string;
   beforeEach(() => {

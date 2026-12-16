@@ -93,6 +93,30 @@ const isMineKind = (kind: unknown): kind is MineKind => (MINE_KINDS as readonly 
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
+ * When each kind now chosen was turned on, for those turned on after monitoring began: a kind
+ * already on keeps its own, and one added now starts now. A kind on from the start needs none.
+ */
+function kindsSinceFor<K extends string>(
+  kinds: K[],
+  existing: { kinds: K[]; since: string; kindsSince?: Partial<Record<K, string>> } | undefined,
+  now: Date,
+): Partial<Record<K, string>> | undefined {
+  if (!existing) return undefined;
+  const since: Partial<Record<K, string>> = {};
+  for (const kind of kinds) {
+    if (!existing.kinds.includes(kind)) since[kind] = now.toISOString();
+    else if (existing.kindsSince?.[kind]) since[kind] = existing.kindsSince[kind];
+  }
+  return Object.keys(since).length ? since : undefined;
+}
+
+/** From when a kind counts: when it was turned on, or else when monitoring began. */
+const kindStart = <K extends string>(
+  w: { since: string; kindsSince?: Partial<Record<K, string>> },
+  kind: K,
+) => Date.parse(w.kindsSince?.[kind] ?? w.since);
+
+/**
  * Who you monitor and what they did, in ~/.gitmetrics/monitor/<you>.json: one file per GitHub
  * account, so signing in as another never shows what this one was told about its private
  * repositories, nor whom it monitors.
@@ -155,7 +179,12 @@ export class MonitorStore {
     // Changing where starts over: what they did elsewhere before doesn't come in now.
     const sameScope = existing && JSON.stringify(existing.scope) === JSON.stringify(person.scope);
     const since = sameScope ? existing.since : now.toISOString();
-    this.write({ ...stored, watched: [...others, { ...person, since }] });
+    // A kind turned on now counts from now, not from when monitoring began.
+    const kindsSince = kindsSinceFor(person.kinds, sameScope ? existing : undefined, now);
+    this.write({
+      ...stored,
+      watched: [...others, { ...person, since, ...(kindsSince ? { kindsSince } : {}) }],
+    });
   }
 
   unwatch(login: string) {
@@ -183,7 +212,15 @@ export class MonitorStore {
     const stored = this.read();
     const existing = stored.repos.find((r) => sameRepo(r.repo, repo.repo));
     const others = stored.repos.filter((r) => !sameRepo(r.repo, repo.repo));
-    this.write({ ...stored, repos: [...others, { ...repo, since: existing?.since ?? now.toISOString() }] });
+    // A kind turned on now counts from now, not from when monitoring began.
+    const kindsSince = kindsSinceFor(repo.kinds, existing, now);
+    this.write({
+      ...stored,
+      repos: [
+        ...others,
+        { ...repo, since: existing?.since ?? now.toISOString(), ...(kindsSince ? { kindsSince } : {}) },
+      ],
+    });
   }
 
   unwatchRepo(repo: string) {
@@ -459,11 +496,10 @@ export function newNotifications(
   found: Found[],
   seen: Set<string>,
 ): { notifications: MonitorNotification[]; seen: string[] } {
-  const since = Date.parse(person.since);
   const notifications: MonitorNotification[] = [];
   const pushes = new Map<string, Found[]>();
   for (const item of found) {
-    if (!person.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
+    if (!person.kinds.includes(item.kind) || Date.parse(item.at) < kindStart(person, item.kind)) continue;
     const id = `${item.kind}:${item.url}:${item.at}`;
     // Found again: told already, and remembered afresh, so what's still around is the last to go.
     if (seen.delete(id)) {
@@ -564,7 +600,7 @@ async function checkPeople(gh: GitHubClient, store: MonitorStore, now: Date) {
   const stored = store.read();
   if (!stored.watched.length) return;
   // What each person was checked for: changed or stopped meanwhile, what was found is let go of.
-  const asked = (w: Watched) => JSON.stringify([w.scope, w.kinds, w.since]);
+  const asked = (w: Watched) => JSON.stringify([w.scope, w.kinds, w.since, w.kindsSince]);
   const checkedFor = new Map(stored.watched.map((w) => [key(w.login), asked(w)]));
   const sinceFor = (w: Watched) => {
     const checked = stored.checkedAt[key(w.login)];
@@ -669,11 +705,10 @@ export function newRepoNotifications(
   found: RepoFound[],
   seen: Set<string>,
 ): { notifications: MonitorNotification[]; seen: string[] } {
-  const since = Date.parse(watched.since);
   const notifications: MonitorNotification[] = [];
   const stars: MonitorNotification[] = [];
   for (const item of found) {
-    if (!watched.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
+    if (!watched.kinds.includes(item.kind) || Date.parse(item.at) < kindStart(watched, item.kind)) continue;
     const id = item.id ?? `${item.kind}:${item.url}:${item.at}`;
     if (seen.delete(id)) {
       seen.add(id);
@@ -713,7 +748,7 @@ export function newRepoNotifications(
 async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
   const stored = store.read();
   if (!stored.repos.length) return;
-  const asked = (r: WatchedRepo) => JSON.stringify([r.kinds, r.labels, r.since]);
+  const asked = (r: WatchedRepo) => JSON.stringify([r.kinds, r.labels, r.since, r.kindsSince]);
   const checkedFor = new Map(stored.repos.map((r) => [repoKey(r.repo), asked(r)]));
   const sinceFor = (r: WatchedRepo) => {
     const checked = stored.checkedAt[repoKey(r.repo)];

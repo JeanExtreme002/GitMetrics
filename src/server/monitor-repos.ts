@@ -475,6 +475,10 @@ export async function readRepos(
           check.complete = false;
           return;
         }
+        const searches = repoSearches(r.watched, r.since);
+        // A search GitHub failed comes back empty beside the others: the repository isn't marked
+        // checked, so the window it missed is read again next time.
+        if ((searches.pulls && !data[`p${i}`]) || (searches.issues && !data[`i${i}`])) check.complete = false;
         const nodes = (alias: string) =>
           ((data[alias] as { nodes: RawRepoItem[] } | null)?.nodes ?? []) as RawRepoItem[];
         check.found.push(...buildFromRepo({ repo: raw, pulls: nodes(`p${i}`), issues: nodes(`i${i}`) }));

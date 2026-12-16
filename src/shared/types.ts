@@ -1077,6 +1077,8 @@ export interface Watched {
   kinds: MonitorKind[];
   /** When you started: nothing they did before counts. */
   since: string;
+  /** When each kind was turned on, for those turned on later: nothing of it before counts. */
+  kindsSince?: Partial<Record<MonitorKind, string>>;
 }
 
 /**
@@ -1129,6 +1131,8 @@ export interface WatchedRepo {
   labels: string[];
   /** When you started: nothing that came in before counts. */
   since: string;
+  /** When each kind was turned on, for those turned on later: nothing of it before counts. */
+  kindsSince?: Partial<Record<RepoMonitorKind, string>>;
 }
 
 /**

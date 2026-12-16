@@ -303,6 +303,47 @@ describe('turning findings into notifications', () => {
   });
 });
 
+describe('a kind turned on for someone already monitored', () => {
+  it('counts from when it was turned on, not from when monitoring began', () => {
+    const later = '2026-03-05T00:00:00.000Z';
+    const person = watched({ kinds: ['pr-opened', 'released'], kindsSince: { released: later } });
+    const found = [
+      {
+        login: 'jane',
+        kind: 'released' as const,
+        title: 'v1',
+        repo: 'octo/app',
+        number: null,
+        url: 'https://r/1',
+        detail: 'v1',
+        at: '2026-03-02T00:00:00Z',
+      },
+      {
+        login: 'jane',
+        kind: 'released' as const,
+        title: 'v2',
+        repo: 'octo/app',
+        number: null,
+        url: 'https://r/2',
+        detail: 'v2',
+        at: '2026-03-06T00:00:00Z',
+      },
+      {
+        login: 'jane',
+        kind: 'pr-opened' as const,
+        title: 'Add search',
+        repo: 'octo/app',
+        number: 7,
+        url: 'https://p/7',
+        detail: null,
+        at: AFTER,
+      },
+    ];
+    const { notifications } = newNotifications(person, found, new Set());
+    expect(notifications.map((n) => n.title).sort()).toEqual(['Add search', 'v2']);
+  });
+});
+
 describe('the store', () => {
   let dir: string;
   beforeEach(() => {
@@ -320,7 +361,15 @@ describe('the store', () => {
     };
     store.watch(person, new Date(SINCE));
     store.watch({ ...person, kinds: ['pr-merged'] }, new Date('2026-03-02T00:00:00Z'));
-    expect(store.view().watched).toEqual([{ ...person, kinds: ['pr-merged'], since: SINCE }]);
+    // Monitoring's start is kept; merges, turned on now, count from now.
+    expect(store.view().watched).toEqual([
+      {
+        ...person,
+        kinds: ['pr-merged'],
+        since: SINCE,
+        kindsSince: { 'pr-merged': '2026-03-02T00:00:00.000Z' },
+      },
+    ]);
     store.watch({ ...person, scope: { kind: 'account', name: 'octo' } }, new Date('2026-03-03T00:00:00Z'));
     expect(store.view().watched[0]?.since).toBe('2026-03-03T00:00:00.000Z');
   });
