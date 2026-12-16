@@ -393,6 +393,12 @@ describe('what comes into a repository', () => {
       expect(told).toEqual([1, 0, 1]);
     });
 
+    it('a run run again counts from when its attempt started, not when the run was made', () => {
+      const again = { ...run(5, 1, 'failure'), run_attempt: 2, run_started_at: '2026-03-09T00:00:00Z' };
+      const { found } = buildFromRuns([again], { '1': { run: 5, attempt: 1, failing: false } });
+      expect(found[0]?.at).toBe('2026-03-09T00:00:00Z');
+    });
+
     it('a cancelled run neither breaks nor fixes it', () => {
       const known = { '1': { run: 1, failing: false } };
       const next = buildFromRuns([run(3, 1, 'failure'), run(2, 1, 'cancelled')], known);
@@ -766,6 +772,89 @@ describe('a kind turned on after monitoring began', () => {
     await checkMonitored(new GitHubClient('token', fetchImpl), store, new Date(NOW.getTime() + 60_000));
     expect(store.view().notifications.map((n) => n.kind)).toEqual(['first-contribution']);
     expect(store.read().checkedAt['repo:octo/app']).toBeDefined();
+  });
+
+  it("runs it can't read (no access to Actions) don't hold new pull requests and issues back", async () => {
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/graphql'))
+        return Response.json({
+          data: {
+            r0: { stargazerCount: 1, createdAt: SINCE, defaultBranchRef: { name: 'main' } },
+            p0: { nodes: [] },
+          },
+        });
+      return Response.json({ message: 'Resource not accessible by personal access token' }, { status: 403 });
+    }) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      {
+        repo: 'octo/app',
+        avatarUrl: 'https://avatars/octo',
+        kinds: ['first-contribution', 'actions-failed'],
+        labels: [],
+      },
+      NOW,
+    );
+    await checkMonitored(new GitHubClient('token', fetchImpl), store, NOW);
+    expect(store.read().checkedAt['repo:octo/app']).toBe(NOW.toISOString());
+  });
+
+  it('a page full of results, one of them null, still counts as full', async () => {
+    const page = [
+      null,
+      ...Array.from({ length: PER_WINDOW - 1 }, (_, i) => ({
+        title: `PR ${i}`,
+        number: i,
+        url: `https://p/${i}`,
+        createdAt: new Date(NOW.getTime() + i * 60_000).toISOString(),
+        authorAssociation: 'MEMBER',
+        author: { login: 'bot', avatarUrl: '' },
+      })),
+    ];
+    const fetchImpl = (async () =>
+      Response.json({
+        data: { r0: { stargazerCount: 1, createdAt: SINCE }, p0: { nodes: page } },
+      })) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      { repo: 'octo/app', avatarUrl: 'https://avatars/octo', kinds: ['first-contribution'], labels: [] },
+      NOW,
+    );
+    const at = new Date(NOW.getTime() + 2 * 60 * 60_000);
+    await checkMonitored(new GitHubClient('token', fetchImpl), store, at);
+    // Read as far as its last, not up to now.
+    expect(Date.parse(store.read().checkedAt['repo:octo/app']!)).toBeLessThan(at.getTime());
+  });
+
+  it('renamed, what was told stays told: its stars are not told again under the new name', async () => {
+    let name = 'octo/app';
+    const stargazers = [
+      { starredAt: new Date(NOW.getTime() + 1000).toISOString(), node: { login: 'ana', avatarUrl: '' } },
+    ];
+    const fetchImpl = (async () =>
+      Response.json({
+        data: {
+          r0: { nameWithOwner: name, stargazerCount: 1, createdAt: SINCE, stargazers: { edges: stargazers } },
+        },
+      })) as typeof fetch;
+    const gh = new GitHubClient('token', fetchImpl);
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      { repo: 'octo/app', avatarUrl: 'https://avatars/octo', kinds: ['new-star'], labels: [] },
+      NOW,
+    );
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
+    expect(store.view().notifications).toHaveLength(1);
+    name = 'acme/App2';
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
+    expect(store.read().repos.map((r) => r.repo)).toEqual(['acme/App2']);
+    expect(store.view().notifications).toHaveLength(1);
+    expect(store.read().seen['repo:acme/app2']).toContain('new-star:acme/app2:ana');
   });
 
   it('a search GitHub failed leaves the repository unchecked, so its window is read again', async () => {

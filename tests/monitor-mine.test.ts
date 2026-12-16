@@ -247,6 +247,24 @@ describe('reviews asked of you', () => {
       },
     });
 
+  it('your request, once seen, is kept when others asked after it push it out of what is read', () => {
+    const mine = asked(3);
+    const first = buildFromMine('me', { authored: [], asked: [mine] }, {}, DEFAULT_MINE, NOW);
+    expect(first.asked).toEqual({ 'https://github.com/octo/app/pull/7': ago(3) });
+    // A bot asked ten others since: your request is no longer among the events read.
+    const crowded = pull({
+      author: { login: 'bo', avatarUrl: 'https://a/bo' },
+      timelineItems: {
+        nodes: Array.from({ length: 10 }, () => ({
+          createdAt: ago(1),
+          requestedReviewer: { __typename: 'User', login: 'bot' },
+        })),
+      },
+    });
+    const next = buildFromMine('me', { authored: [], asked: [crowded] }, {}, DEFAULT_MINE, NOW, first.asked);
+    expect(next.found.map((f) => [f.id, f.detail])).toEqual([[first.found[0]!.id, 'asked 3 days ago']]);
+  });
+
   it('told once it has waited the days chosen, once per request', () => {
     expect(buildFromMine('me', { authored: [], asked: [asked(1)] }, {}, DEFAULT_MINE, NOW).found).toEqual([]);
     const { found } = buildFromMine('me', { authored: [], asked: [asked(3)] }, {}, DEFAULT_MINE, NOW);

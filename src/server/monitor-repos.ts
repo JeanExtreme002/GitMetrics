@@ -418,6 +418,8 @@ export interface RawRun {
   id: number;
   /** Run again, a run keeps its id and counts its attempts. */
   run_attempt?: number;
+  /** When its latest attempt started. */
+  run_started_at?: string;
   name: string | null;
   html_url: string;
   workflow_id: number;
@@ -467,7 +469,8 @@ export function buildFromRuns(
       number: null,
       url: run.html_url,
       detail: [run.head_branch, commit].filter(Boolean).join(' · ') || null,
-      at: run.created_at,
+      // A run run again keeps its creation: its attempt counts from when it started.
+      at: run.run_started_at ?? run.updated_at ?? run.created_at,
     });
   }
   // A workflow first seen now: learnt from its latest run alone, whatever came before it.
@@ -484,7 +487,11 @@ export function buildFromRuns(
 export interface RepoCheck {
   found: RepoFound[];
   state: RepoState;
-  /** Whether everything its kinds need was read: if not, it's not marked checked. */
+  /**
+   * Whether its searches read their whole window: if not, it isn't marked checked, so the window is
+   * read again. Only the searches use it: runs and traffic keep their own state, and failing to
+   * read them (no access to Actions, say) mustn't hold new pull requests and issues back.
+   */
   complete: boolean;
   /** Its runs' ETag, when they were read. */
   etag?: string;
@@ -519,8 +526,7 @@ export async function readRepos(
     repos.slice(i * PER_QUERY, (i + 1) * PER_QUERY),
   );
   const branches = new Map<string, string>();
-  // Those GitHub answered for: one with no default branch (empty) has no runs to read.
-  const answered = new Set<string>();
+
   await mapLimit(parts, 3, async (part) => {
     try {
       const { query, variables } = repoQuery(part);
@@ -539,12 +545,12 @@ export async function readRepos(
         if ((searches.pulls && !data[`p${i}`]) || (searches.issues && !data[`i${i}`])) check.complete = false;
         const nodes = (alias: string, by: 'createdAt' | 'updatedAt' = 'createdAt') => {
           // Null nodes beside partial data (an organization the token isn't authorized for) are left out.
-          const read = ((data[alias] as { nodes: (RawRepoItem | null)[] } | null)?.nodes ?? []).filter(
-            (n): n is RawRepoItem => n != null,
-          );
-          // Full: there may be more after its last, read on from there next time.
+          const raw = (data[alias] as { nodes: (RawRepoItem | null)[] } | null)?.nodes ?? [];
+          const read = raw.filter((n): n is RawRepoItem => n != null);
+          // Full, by what came back, nulls and all: there may be more after its last, read on from
+          // there next time.
           const last = read.at(-1)?.[by];
-          if (read.length >= PER_WINDOW && last && (!check.searchedTo || last < check.searchedTo))
+          if (raw.length >= PER_WINDOW && last && (!check.searchedTo || last < check.searchedTo))
             check.searchedTo = last;
           return read;
         };
@@ -556,7 +562,6 @@ export async function readRepos(
           ),
         );
         check.found.push(...buildFromStars(r.watched, raw, now));
-        answered.add(repoKey(r.watched.repo));
         if (raw.defaultBranchRef?.name) branches.set(repoKey(r.watched.repo), raw.defaultBranchRef.name);
         // Renamed or moved: its searches, by the old name, found nothing; read again by the new one.
         if (raw.nameWithOwner && raw.nameWithOwner.toLowerCase() !== r.watched.repo.toLowerCase()) {
@@ -575,28 +580,22 @@ export async function readRepos(
     const has = (kind: RepoMonitorKind) => r.watched.kinds.includes(kind);
     // Runs: its default branch's, finished, unless unchanged since last time.
     const branch = branches.get(repoKey(r.watched.repo));
-    if (has('actions-failed')) {
-      // Not answered: asked again next time. Answered with no default branch: nothing to read.
-      if (!branch) {
-        if (!answered.has(repoKey(r.watched.repo))) check.complete = false;
-      } else {
-        try {
-          const page = await gh.request<{ workflow_runs: RawRun[] }>(
-            `/repos/${r.watched.repo}/actions/runs`,
-            {
-              query: { branch, status: 'completed', per_page: 20, exclude_pull_requests: 'true' },
-              etag: r.etag,
-            },
-          );
-          if (page.etag) check.etag = page.etag;
-          if (page.status !== 304) {
-            const runs = buildFromRuns(page.data?.workflow_runs ?? [], check.state.workflows);
-            check.found.push(...runs.found);
-            check.state.workflows = runs.workflows;
-          }
-        } catch {
-          check.complete = false;
+    // Not answered, its searches failed too, and it's unchecked already. Answered with no default
+    // branch (empty): no runs to read.
+    if (has('actions-failed') && branch) {
+      try {
+        const page = await gh.request<{ workflow_runs: RawRun[] }>(`/repos/${r.watched.repo}/actions/runs`, {
+          query: { branch, status: 'completed', per_page: 20, exclude_pull_requests: 'true' },
+          etag: r.etag,
+        });
+        if (page.etag) check.etag = page.etag;
+        if (page.status !== 304) {
+          const runs = buildFromRuns(page.data?.workflow_runs ?? [], check.state.workflows);
+          check.found.push(...runs.found);
+          check.state.workflows = runs.workflows;
         }
+      } catch {
+        // Read again next time, from the same ETag and state; the searches' window goes on.
       }
     }
     // Traffic: once an hour, and only where it can be read.

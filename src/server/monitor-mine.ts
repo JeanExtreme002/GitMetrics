@@ -154,7 +154,12 @@ export function buildFromMine(
   known: Record<string, PullState> | undefined,
   settings: MineSettings,
   now: Date,
-): { found: MineFound[]; state: Record<string, PullState> } {
+  /**
+   * When your review was asked on each pull request asking it, as last seen: kept once your own
+   * request is out of the last events read (others asked after it), rather than falling back.
+   */
+  remembered: Record<string, string> = {},
+): { found: MineFound[]; state: Record<string, PullState>; asked: Record<string, string> } {
   const found: MineFound[] = [];
   const state: Record<string, PullState> = {};
   const at = now.toISOString();
@@ -236,9 +241,15 @@ export function buildFromMine(
     }
   }
   const wait = settings.reviewDays * DAY_MS;
+  const askedAt: Record<string, string> = {};
   for (const pull of raw.asked) {
     if (!pull.url || !pull.repository || pull.number == null || !pull.createdAt) continue;
-    const asked = reviewRequestedAt(pull as unknown as RawListPull, viewer, true);
+    // Yours if read; else as last seen; else a team's, or its opening.
+    const asked =
+      reviewRequestedAt(pull as unknown as RawListPull, viewer, false) ??
+      remembered[pull.url] ??
+      reviewRequestedAt(pull as unknown as RawListPull, viewer, true);
+    if (asked) askedAt[pull.url] = asked;
     if (!asked || now.getTime() - Date.parse(asked) < wait) continue;
     const days = Math.floor((now.getTime() - Date.parse(asked)) / DAY_MS);
     found.push({
@@ -260,5 +271,5 @@ export function buildFromMine(
     if (Object.keys(state).length >= MAX_PULLS) break;
     if (!state[url]) state[url] = kept;
   }
-  return { found, state };
+  return { found, state, asked: askedAt };
 }

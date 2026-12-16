@@ -87,6 +87,8 @@ interface StoredMonitor {
   mine?: MineSettings;
   /** What each of your open pull requests waited on the last time, by its link; unset before the first look. */
   mineState?: Record<string, PullState>;
+  /** When your review was asked, as last seen, by each pull request asking it. */
+  mineAsked?: Record<string, string>;
   /** The days a review asked of you could wait at the last look: changed, what then waits is learnt. */
   mineReviewDays?: number;
 }
@@ -592,6 +594,7 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
     stored.mineState,
     settings,
     now,
+    stored.mineAsked,
   );
   const fresh = store.read();
   // Changed meanwhile: what was found is let go of, and found again next time as it is then.
@@ -620,6 +623,7 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
     notifications: all.slice(0, MAX_NOTIFICATIONS),
     seen: { ...fresh.seen, [MINE_SEEN]: [...seen].slice(-MAX_SEEN) },
     mineState: result.state,
+    mineAsked: result.asked,
     mineReviewDays: settings.reviewDays,
   });
 }
@@ -835,6 +839,11 @@ async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
       delete record[from];
       if (kept !== undefined && !taken) record[into] = kept;
     };
+    // What was told is kept by ids that hold its name (and links holding it): said with the new one,
+    // so nothing is told again.
+    const old = new RegExp(r.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    const renamed = (id: string) => id.replace(old, (m) => (m === m.toLowerCase() ? to.toLowerCase() : to));
+    if (seen[repoKey(r.repo)]) seen[repoKey(r.repo)] = seen[repoKey(r.repo)]!.map(renamed);
     move(seen, repoKey(r.repo), repoKey(to));
     move(checkedAt, repoKey(r.repo), repoKey(to));
     move(repoState, repoKey(r.repo), repoKey(to));
