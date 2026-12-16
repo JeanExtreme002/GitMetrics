@@ -29,14 +29,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import type { RankingEntry, RankingResponse, RepoSummary } from '../../shared/types';
-import { api } from '../lib/api';
 import { RecentActivity, SectionTitle } from '../components/overview';
 import { RepoCard } from '../components/repo';
 import { EmptyState, ErrorState, MiniStat } from '../components/ui';
 import { compact, num, percent } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
-import { useHomeFocus } from '../lib/home';
+import { ApiError, api } from '../lib/api';
+import { useHomeFocus, useSetHome } from '../lib/home';
 import {
   useAccount,
   useAccountRepos,
@@ -388,6 +388,15 @@ function OrganizationHome({ org }: { org: string }) {
   const repos = useMemo(() => list.data?.repos ?? [], [list.data]);
   const sources = useMemo(() => repos.filter((r) => !r.fork).sort((a, b) => b.stars - a.stars), [repos]);
   const name = account.data?.name ?? org;
+  // GitHub refuses it to this sign-in (a token not authorized for its single sign-on, say) or can't
+  // find it: as if you'd left it, the home page is about you again, and that's kept as the choice.
+  const refused = [list.error, account.error].some(
+    (e) => e instanceof ApiError && (e.status === 403 || e.status === 404),
+  );
+  const setHome = useSetHome();
+  useEffect(() => {
+    if (refused && viewer && !setHome.isPending && !setHome.isSuccess) setHome.mutate(viewer.login);
+  }, [refused, viewer, setHome]);
   // Shown together, as on yours: the four numbers come in at once.
   const loaded = Boolean(list.data && account.data);
   const total = account.data?.repositories.total ?? repos.length;
@@ -443,6 +452,9 @@ function OrganizationHome({ org }: { org: string }) {
 
   // Its own pages, a step away: what the organization's page has beyond its repositories.
   const explore = <OrganizationExplore org={org} name={name} teams={account.data?.teams ?? 0} />;
+
+  // Going back to yours: nothing of it shown meanwhile, the refusal least of all.
+  if (refused) return null;
 
   if (!list.data && list.isLoading) {
     return (
