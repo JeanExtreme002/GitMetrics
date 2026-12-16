@@ -1053,7 +1053,11 @@ export function createApp(options: AppOptions = {}) {
       (REPO_MONITOR_KINDS as readonly unknown[]).includes(k);
     // No quotes or backslashes: each label is searched for in quotes, which they would end.
     const isLabel = (l: unknown): l is string =>
-      typeof l === 'string' && l.trim().length > 0 && l.length <= 50 && !/["\\\u0000-\u001f]/.test(l);
+      typeof l === 'string' &&
+      l.trim().length > 0 &&
+      l.length <= 50 &&
+      !/["\\]/.test(l) &&
+      [...l].every((ch) => ch.charCodeAt(0) >= 32);
     if (
       !ACCOUNT.test(owner) ||
       !NAME.test(name) ||
