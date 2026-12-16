@@ -381,7 +381,11 @@ export function Home() {
   const picture = focus
     ? choices.accounts.find((a) => a.login.toLowerCase() === focus.toLowerCase())?.avatarUrl
     : auth?.viewer?.avatarUrl;
-  const ready = useImageReady(picture, Boolean(focus) && !choices.ready);
+  // An organization's own details too (whether it has teams, say), so its row of pages comes in
+  // whole rather than one more turning up after.
+  const account = useAccount(focus ?? '');
+  const details = !focus || !account.isPending;
+  const ready = useImageReady(picture, (Boolean(focus) && !choices.ready) || !details);
   if (!ready) {
     return (
       <Center mih="60vh" aria-busy="true">
@@ -392,12 +396,13 @@ export function Home() {
   return focus ? <OrganizationHome org={focus} /> : <PersonalHome />;
 }
 
-/** How long a picture is waited for, at most: past it, the page shows all the same. */
+/** How long a picture (and an organization's details) is waited for, at most: past it, the page shows all the same. */
 const PICTURE_WAIT_MS = 3000;
 
 /**
  * Whether a picture has loaded (or failed, or taken too long), for a page to show only with it.
- * `pending` holds it back while what it is isn't known yet.
+ * `pending` holds it back while what it is isn't known yet, or something else shown with it is
+ * still on its way; the time limit holds for both.
  */
 function useImageReady(src: string | undefined, pending: boolean): boolean {
   const [done, setDone] = useState<string | null>(null);
