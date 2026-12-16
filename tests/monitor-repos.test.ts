@@ -9,6 +9,7 @@ import {
   buildFromRepo,
   buildFromRuns,
   buildFromStars,
+  PER_WINDOW,
   newReferrers,
   repoQuery,
   repoSearches,
@@ -144,6 +145,14 @@ describe('traffic', () => {
     expect(viewsBurst(days([2, 3, 500]))).toBeNull();
   });
 
+  it('a site seen with few views at first is told once it has enough', () => {
+    const first = newReferrers([], [{ referrer: 'small.example', count: 3 }]);
+    expect(first).toEqual({ fresh: [], known: [] });
+    expect(newReferrers(first.known, [{ referrer: 'small.example', count: 500 }]).fresh).toEqual([
+      { referrer: 'small.example', count: 500 },
+    ]);
+  });
+
   it('a site is new only once known sites were learnt, and only with enough views', () => {
     const first = newReferrers(undefined, [{ referrer: 'google.com', count: 300 }]);
     expect(first).toEqual({ fresh: [], known: ['google.com'] });
@@ -153,7 +162,8 @@ describe('traffic', () => {
       { referrer: 'tiny.example', count: 3 },
     ]);
     expect(next.fresh).toEqual([{ referrer: 'news.ycombinator.com', count: 1200 }]);
-    expect(next.known).toEqual(['Google.com', 'news.ycombinator.com', 'tiny.example']);
+    // A site with too few views isn't learnt: it's told once it has enough.
+    expect(next.known).toEqual(['Google.com', 'news.ycombinator.com']);
   });
 });
 
@@ -166,9 +176,9 @@ describe('what comes into a repository', () => {
         SINCE,
       ),
     ).toEqual({
-      pulls: 'is:pr repo:octo/app created:>=2026-03-01T12:00:00Z sort:created-desc',
+      pulls: 'is:pr repo:octo/app created:>=2026-03-01T12:00:00Z sort:created-asc',
       issues:
-        'is:issue repo:octo/app created:>=2026-03-01T12:00:00Z label:"bug","good first" sort:created-desc',
+        'is:issue repo:octo/app created:>=2026-03-01T12:00:00Z label:"bug","good first" sort:created-asc',
     });
   });
 
@@ -268,7 +278,7 @@ describe('what comes into a repository', () => {
     it('is only learnt the first time, from its latest run', () => {
       const first = buildFromRuns([run(3, 1, 'failure'), run(2, 1, 'success')], undefined);
       expect(first.found).toEqual([]);
-      expect(first.workflows).toEqual({ '1': { run: 3, failing: true } });
+      expect(first.workflows).toEqual({ '1': { run: 3, attempt: 1, failing: true } });
     });
 
     it('told when one known not to be failing fails, once, however many failed runs follow', () => {
@@ -286,7 +296,10 @@ describe('what comes into a repository', () => {
       );
       expect(found.map((f) => f.url)).toEqual(['https://runs/3', 'https://runs/4']);
       expect(found[1]).toMatchObject({ title: 'Workflow 2', detail: 'main · Bump' });
-      expect(workflows).toEqual({ '1': { run: 5, failing: true }, '2': { run: 4, failing: true } });
+      expect(workflows).toEqual({
+        '1': { run: 5, attempt: 1, failing: true },
+        '2': { run: 4, attempt: 1, failing: true },
+      });
     });
 
     it('a long failure is not told again as the window of runs read moves on', () => {
@@ -302,12 +315,27 @@ describe('what comes into a repository', () => {
       expect(buildFromRuns([run(15, 1, 'failure'), run(14, 1, 'success')], known).found).toHaveLength(1);
     });
 
+    it('a run run again counts: passing on its new attempt, its next failure is told', () => {
+      const again = (id: number, attempt: number, conclusion: string) => ({
+        ...run(id, 1, conclusion),
+        run_attempt: attempt,
+      });
+      let known = buildFromRuns([again(5, 1, 'failure')], undefined).workflows;
+      // The same run, run again, passes: it's no longer failing.
+      known = buildFromRuns([again(5, 2, 'success')], known).workflows;
+      expect(known).toEqual({ '1': { run: 5, attempt: 2, failing: false } });
+      // Read again unchanged: nothing.
+      expect(buildFromRuns([again(5, 2, 'success')], known).found).toEqual([]);
+      // Its next failure is told.
+      expect(buildFromRuns([again(6, 1, 'failure'), again(5, 2, 'success')], known).found).toHaveLength(1);
+    });
+
     it('a cancelled run neither breaks nor fixes it', () => {
       const known = { '1': { run: 1, failing: false } };
       const next = buildFromRuns([run(3, 1, 'failure'), run(2, 1, 'cancelled')], known);
       expect(next.found).toHaveLength(1);
       expect(buildFromRuns([run(2, 1, 'cancelled')], { '1': { run: 1, failing: true } }).workflows).toEqual({
-        '1': { run: 2, failing: true },
+        '1': { run: 2, attempt: 1, failing: true },
       });
     });
   });
@@ -592,6 +620,53 @@ describe('a kind turned on after monitoring began', () => {
     await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
     expect(queries[1]).toContain('repo:acme/app');
     expect(store.read().checkedAt['repo:acme/app']).toBe(new Date(NOW.getTime() + 120_000).toISOString());
+  });
+
+  it('a busy window is read whole, a page at a time, oldest first', async () => {
+    const asked: string[] = [];
+    // The first page is full: fifty pull requests, a minute apart, from the start.
+    const page = Array.from({ length: PER_WINDOW }, (_, i) => ({
+      title: `PR ${i}`,
+      number: i,
+      url: `https://p/${i}`,
+      createdAt: new Date(NOW.getTime() + i * 60_000).toISOString(),
+      authorAssociation: 'MEMBER',
+      author: { login: 'bot', avatarUrl: '' },
+    }));
+    const fetchImpl = (async (_: unknown, init: RequestInit = {}) => {
+      const { variables } = JSON.parse(String(init.body)) as { variables: Record<string, string> };
+      asked.push(variables.p0q ?? '');
+      return Response.json({
+        data: { r0: { stargazerCount: 1, createdAt: SINCE }, p0: { nodes: asked.length === 1 ? page : [] } },
+      });
+    }) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      { repo: 'octo/app', avatarUrl: 'https://avatars/octo', kinds: ['first-contribution'], labels: [] },
+      NOW,
+    );
+    const gh = new GitHubClient('token', fetchImpl);
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 2 * 60 * 60_000));
+    // Read as far as the page's last, not up to now: the next search starts from there.
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 2 * 60 * 60_000 + 60_000));
+    expect(asked[0]).toContain('sort:created-asc');
+    expect(asked[1]).toContain(`created:>=${page.at(-1)!.createdAt.slice(0, 19)}Z`);
+  });
+
+  it('an empty repository, with no default branch, is still marked checked', async () => {
+    const fetchImpl = (async () =>
+      Response.json({
+        data: { r0: { stargazerCount: 0, createdAt: SINCE, defaultBranchRef: null } },
+      })) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      { repo: 'octo/app', avatarUrl: 'https://avatars/octo', kinds: ['actions-failed'], labels: [] },
+      NOW,
+    );
+    await checkMonitored(new GitHubClient('token', fetchImpl), store, NOW);
+    expect(store.read().checkedAt['repo:octo/app']).toBe(NOW.toISOString());
   });
 
   it('a search GitHub failed leaves the repository unchecked, so its window is read again', async () => {

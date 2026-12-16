@@ -792,7 +792,12 @@ async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
     if (check.etag) etags[actionsKey(r.repo)] = check.etag;
     // Its runs' ETag goes with what they taught: asked again, they're read whole and learnt.
     if (!r.kinds.includes('actions-failed')) delete etags[actionsKey(r.repo)];
-    if (check.complete) checkedAt[k] = now.toISOString();
+    // Read whole: checked now. A search that came back full: read as far as its last, so the next
+    // window starts there.
+    if (check.complete)
+      checkedAt[k] = check.searchedTo
+        ? new Date(Math.min(now.getTime(), Date.parse(check.searchedTo) + OVERLAP_MS)).toISOString()
+        : now.toISOString();
   }
   // Renamed or moved: known by its new name from now on, with all it knew, so its searches find it.
   let repos = fresh.repos;

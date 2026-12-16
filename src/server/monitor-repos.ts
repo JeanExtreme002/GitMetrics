@@ -22,8 +22,14 @@ const REFERRER_VIEWS = 10;
 const MAX_REFERRERS = 100;
 /** How often traffic is read: GitHub updates it every hour or so. */
 const TRAFFIC_EVERY_MS = 60 * 60_000;
-/** The newest pull requests, issues and releases each check reads: a minute rarely brings more. */
+/** The newest releases each check reads: a minute rarely brings more. */
 const PER_SEARCH = 10;
+/**
+ * Pull requests and issues read per check, oldest first since the last: a page that comes back
+ * full is read on from its last the next time, so a busy window (a bot, GitMetrics closed for a
+ * day) is read whole, a page at a time.
+ */
+export const PER_WINDOW = 50;
 /** Repositories asked of GitHub in one query. */
 const PER_QUERY = 8;
 
@@ -40,7 +46,7 @@ export interface RepoState {
    * then (null after one that neither passed nor failed, as cancelled). Only a workflow known not to
    * be failing that fails is told: the runs read are a window, which a long failure outlasts.
    */
-  workflows?: Record<string, { run: number; failing: boolean | null }>;
+  workflows?: Record<string, { run: number; attempt?: number; failing: boolean | null }>;
 }
 
 /** Something that happened to a repository, before it's a notification. */
@@ -118,14 +124,14 @@ export function newReferrers(
   referrers: { referrer: string; count: number }[],
 ): { fresh: { referrer: string; count: number }[]; known: string[] } {
   const was = new Set((known ?? []).map((r) => r.toLowerCase()));
-  const fresh = known
-    ? referrers.filter((r) => !was.has(r.referrer.toLowerCase()) && r.count >= REFERRER_VIEWS)
-    : [];
-  // Each one in the list is known from now on, the newest last, so the oldest go first.
+  // Only a site with enough views counts: one with fewer isn't learnt, so it's told once it grows.
+  const counted = referrers.filter((r) => r.count >= REFERRER_VIEWS);
+  const fresh = known ? counted.filter((r) => !was.has(r.referrer.toLowerCase())) : [];
+  // Each one counted is known from now on, the newest last, so the oldest go first.
   const all = [
-    ...(known ?? []).filter((r) => !referrers.some((x) => x.referrer.toLowerCase() === r.toLowerCase())),
+    ...(known ?? []).filter((r) => !counted.some((x) => x.referrer.toLowerCase() === r.toLowerCase())),
   ];
-  for (const r of referrers) all.push(r.referrer);
+  for (const r of counted) all.push(r.referrer);
   return { fresh, known: all.slice(-MAX_REFERRERS) };
 }
 
@@ -137,10 +143,10 @@ export function repoSearches(watched: WatchedRepo, since: string): { pulls?: str
     : '';
   return {
     ...(watched.kinds.includes('first-contribution')
-      ? { pulls: `is:pr repo:${watched.repo} created:>=${at} sort:created-desc` }
+      ? { pulls: `is:pr repo:${watched.repo} created:>=${at} sort:created-asc` }
       : {}),
     ...(watched.kinds.includes('repo-issue')
-      ? { issues: `is:issue repo:${watched.repo} created:>=${at}${labels} sort:created-desc` }
+      ? { issues: `is:issue repo:${watched.repo} created:>=${at}${labels} sort:created-asc` }
       : {}),
   };
 }
@@ -185,7 +191,7 @@ export function repoQuery(part: { watched: WatchedRepo; since: string }[]): {
       variables[`${alias}${i}q`] = q;
       params.push(`$${alias}${i}q: String!`);
       fields.push(
-        `${alias}${i}: search(query: $${alias}${i}q, type: ISSUE, first: ${PER_SEARCH}) { nodes { ${item} } }`,
+        `${alias}${i}: search(query: $${alias}${i}q, type: ISSUE, first: ${PER_WINDOW}) { nodes { ${item} } }`,
       );
     }
   });
@@ -377,6 +383,8 @@ export function buildFromTraffic(
 
 export interface RawRun {
   id: number;
+  /** Run again, a run keeps its id and counts its attempts. */
+  run_attempt?: number;
   name: string | null;
   html_url: string;
   workflow_id: number;
@@ -407,9 +415,11 @@ export function buildFromRuns(
     // First seen now: learnt below, from its latest run.
     if (!known?.[id]) continue;
     const was = workflows[id];
-    if (was && run.id <= was.run) continue;
+    const attempt = run.run_attempt ?? 1;
+    // Read already: an older run, or this one at an attempt already read. A run again is newer.
+    if (was && (run.id < was.run || (run.id === was.run && attempt <= (was.attempt ?? 1)))) continue;
     const failing = verdict(run);
-    workflows[id] = { run: run.id, failing: failing ?? was?.failing ?? null };
+    workflows[id] = { run: run.id, attempt, failing: failing ?? was?.failing ?? null };
     if (!was || failing !== true || was.failing !== false) continue;
     const commit = run.head_commit?.message.split('\n')[0];
     found.push({
@@ -428,7 +438,7 @@ export function buildFromRuns(
     const id = String(run.workflow_id);
     if (known?.[id]) continue;
     const latest = runs.filter((r) => r.workflow_id === run.workflow_id).sort((a, b) => b.id - a.id)[0]!;
-    workflows[id] = { run: latest.id, failing: verdict(latest) };
+    workflows[id] = { run: latest.id, attempt: latest.run_attempt ?? 1, failing: verdict(latest) };
   }
   return { found, workflows };
 }
@@ -443,6 +453,11 @@ export interface RepoCheck {
   etag?: string;
   /** Its name now, when it was renamed or moved: searched for by that from then on. */
   renamed?: string;
+  /**
+   * When a search came back full: the moment of the last thing it read, as far as it got. The next
+   * check reads on from there rather than from now.
+   */
+  searchedTo?: string;
 }
 
 /**
@@ -467,6 +482,8 @@ export async function readRepos(
     repos.slice(i * PER_QUERY, (i + 1) * PER_QUERY),
   );
   const branches = new Map<string, string>();
+  // Those GitHub answered for: one with no default branch (empty) has no runs to read.
+  const answered = new Set<string>();
   await mapLimit(parts, 3, async (part) => {
     try {
       const { query, variables } = repoQuery(part);
@@ -483,10 +500,17 @@ export async function readRepos(
         // A search GitHub failed comes back empty beside the others: the repository isn't marked
         // checked, so the window it missed is read again next time.
         if ((searches.pulls && !data[`p${i}`]) || (searches.issues && !data[`i${i}`])) check.complete = false;
-        const nodes = (alias: string) =>
-          ((data[alias] as { nodes: RawRepoItem[] } | null)?.nodes ?? []) as RawRepoItem[];
+        const nodes = (alias: string) => {
+          const read = ((data[alias] as { nodes: RawRepoItem[] } | null)?.nodes ?? []) as RawRepoItem[];
+          // Full: there may be more after its last, read on from there next time.
+          const last = read.at(-1)?.createdAt;
+          if (read.length >= PER_WINDOW && last && (!check.searchedTo || last < check.searchedTo))
+            check.searchedTo = last;
+          return read;
+        };
         check.found.push(...buildFromRepo({ repo: raw, pulls: nodes(`p${i}`), issues: nodes(`i${i}`) }));
         check.found.push(...buildFromStars(r.watched, raw, now));
+        answered.add(repoKey(r.watched.repo));
         if (raw.defaultBranchRef?.name) branches.set(repoKey(r.watched.repo), raw.defaultBranchRef.name);
         // Renamed or moved: its searches, by the old name, found nothing; read again by the new one.
         if (raw.nameWithOwner && raw.nameWithOwner.toLowerCase() !== r.watched.repo.toLowerCase()) {
@@ -506,8 +530,10 @@ export async function readRepos(
     // Runs: its default branch's, finished, unless unchanged since last time.
     const branch = branches.get(repoKey(r.watched.repo));
     if (has('actions-failed')) {
-      if (!branch) check.complete = false;
-      else {
+      // Not answered: asked again next time. Answered with no default branch: nothing to read.
+      if (!branch) {
+        if (!answered.has(repoKey(r.watched.repo))) check.complete = false;
+      } else {
         try {
           const page = await gh.request<{ workflow_runs: RawRun[] }>(
             `/repos/${r.watched.repo}/actions/runs`,
