@@ -26,6 +26,8 @@ export interface RawRepo {
   size: number;
   subscribers_count?: number;
   visibility?: string;
+  /** Yours, on it: only when signed in. */
+  permissions?: { push?: boolean };
 }
 
 /** A repository's visibility as GitHub names it, from older answers too, which only say private. */
@@ -57,6 +59,7 @@ export const toSummary = (repo: RawRepo): RepoSummary => ({
 export const toDetails = (repo: RawRepo): RepoDetails => ({
   ...toSummary(repo),
   defaultBranch: repo.default_branch,
+  canPush: repo.permissions?.push ?? false,
   license:
     repo.license?.spdx_id && repo.license.spdx_id !== 'NOASSERTION'
       ? repo.license.spdx_id

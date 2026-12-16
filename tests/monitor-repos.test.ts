@@ -1,0 +1,485 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/server/app';
+import { GitHubClient } from '../src/server/github';
+import { MonitorStore, checkMonitored, newRepoNotifications } from '../src/server/monitor';
+import {
+  buildFromRepo,
+  buildFromRuns,
+  buildFromStars,
+  newReferrers,
+  repoQuery,
+  repoSearches,
+  starBurst,
+  viewsBurst,
+} from '../src/server/monitor-repos';
+import type { WatchedRepo } from '../src/shared/types';
+
+const SINCE = '2026-03-01T12:00:00.000Z';
+const NOW = new Date('2026-03-10T12:00:00Z');
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
+
+const watched = (overrides: Partial<WatchedRepo> = {}): WatchedRepo => ({
+  repo: 'octo/app',
+  avatarUrl: 'https://avatars/octo',
+  kinds: ['new-star'],
+  labels: [],
+  since: SINCE,
+  ...overrides,
+});
+
+describe('new stars', () => {
+  const edge = (login: string, starredAt: string) => ({
+    starredAt,
+    node: { login, avatarUrl: `https://a/${login}` },
+  });
+
+  it('each one, by who gave it, told once per person', () => {
+    const raw = {
+      stargazerCount: 12,
+      stargazers: { edges: [edge('ana', ago(0.01)), edge('bo', ago(0.02))] },
+    };
+    expect(buildFromStars(watched(), raw, NOW)).toEqual([
+      expect.objectContaining({
+        kind: 'new-star',
+        login: 'ana',
+        id: 'new-star:octo/app:ana',
+        avatarUrl: 'https://a/ana',
+      }),
+      expect.objectContaining({ kind: 'new-star', login: 'bo', id: 'new-star:octo/app:bo' }),
+    ]);
+  });
+
+  it('only those since monitoring began; a few one by one, many as one with how many others', () => {
+    const w = watched({ since: ago(1) });
+    const found = (logins: string[]) =>
+      buildFromStars(
+        w,
+        {
+          stargazerCount: 100,
+          stargazers: { edges: [edge('old', ago(2)), ...logins.map((l, i) => edge(l, ago(0.5 - i / 100)))] },
+        },
+        NOW,
+      );
+
+    const few = newRepoNotifications(w, found(['ana', 'bo']), new Set());
+    expect(few.notifications.map((n) => n.login)).toEqual(['ana', 'bo']);
+
+    // Those two already told; five more at once come as one, the latest named.
+    const many = newRepoNotifications(
+      w,
+      found(['ana', 'bo', 'cy', 'di', 'ed', 'fa', 'gu']),
+      new Set(few.seen),
+    );
+    expect(many.notifications).toEqual([
+      expect.objectContaining({
+        kind: 'new-star',
+        login: 'gu',
+        detail: 'and 4 others',
+        url: 'https://github.com/octo/app/stargazers',
+      }),
+    ]);
+    expect(newRepoNotifications(w, found(['ana', 'gu']), new Set(many.seen)).notifications).toEqual([]);
+  });
+});
+
+describe('a burst of stars', () => {
+  it('many more in the last day than it usually gets a day', () => {
+    // Two a day for ten days, then 30 in the last day.
+    const before = Array.from({ length: 20 }, (_, i) => ago(1.5 + i / 2));
+    const today = Array.from({ length: 30 }, (_, i) => ago(i / 40));
+    const burst = starBurst([...before, ...today], 500, '2020-01-01T00:00:00Z', NOW);
+    expect(burst).toEqual({ count: 30, more: false, usual: expect.closeTo(2, 0) });
+  });
+
+  it('not a busy repository on an ordinary day, nor a handful of stars', () => {
+    const steady = Array.from({ length: 100 }, (_, i) => ago(i / 20));
+    expect(starBurst(steady, 50_000, '2015-01-01T00:00:00Z', NOW)).toBeNull();
+    expect(starBurst([ago(0.1), ago(0.2), ago(0.3)], 3, ago(30), NOW)).toBeNull();
+  });
+
+  it('a hundred or more in a day, against all its stars when those read are all from today', () => {
+    const today = Array.from({ length: 100 }, (_, i) => ago(i / 200));
+    expect(starBurst(today, 400, ago(1000), NOW)).toEqual({
+      count: 100,
+      more: true,
+      usual: expect.any(Number),
+    });
+  });
+
+  it('told once a day, with what is usual', () => {
+    const today = Array.from({ length: 30 }, (_, i) => ago(i / 40));
+    const raw = {
+      stargazerCount: 60,
+      createdAt: ago(300),
+      stargazers: { edges: today.map((starredAt) => ({ starredAt })) },
+    };
+    const found = buildFromStars(watched({ kinds: ['stars-burst'] }), raw, NOW);
+    expect(found).toEqual([
+      expect.objectContaining({
+        kind: 'stars-burst',
+        id: 'stars-burst:octo/app:2026-03-10',
+        title: '30 stars in a day',
+        detail: 'usually less than one a day',
+      }),
+    ]);
+  });
+});
+
+describe('traffic', () => {
+  const days = (counts: number[]) =>
+    counts.map((count, i) => ({ timestamp: `2026-03-${String(i + 1).padStart(2, '0')}T00:00:00Z`, count }));
+
+  it('a burst of views is its latest day against the median of the days before', () => {
+    expect(viewsBurst(days([20, 25, 18, 400, 22, 19, 21, 24, 260]))).toEqual({
+      day: '2026-03-09',
+      count: 260,
+      usual: 21.5,
+    });
+    expect(viewsBurst(days([20, 25, 18, 22, 19, 21, 24, 40]))).toBeNull();
+    // Too few days before it to say what's usual.
+    expect(viewsBurst(days([2, 3, 500]))).toBeNull();
+  });
+
+  it('a site is new only once known sites were learnt, and only with enough views', () => {
+    const first = newReferrers(undefined, [{ referrer: 'google.com', count: 300 }]);
+    expect(first).toEqual({ fresh: [], known: ['google.com'] });
+    const next = newReferrers(first.known, [
+      { referrer: 'Google.com', count: 320 },
+      { referrer: 'news.ycombinator.com', count: 1200 },
+      { referrer: 'tiny.example', count: 3 },
+    ]);
+    expect(next.fresh).toEqual([{ referrer: 'news.ycombinator.com', count: 1200 }]);
+    expect(next.known).toEqual(['Google.com', 'news.ycombinator.com', 'tiny.example']);
+  });
+});
+
+describe('what comes into a repository', () => {
+  it('asks for pull requests and issues only when wanted, issues by any of the labels', () => {
+    expect(repoSearches(watched(), SINCE)).toEqual({});
+    expect(
+      repoSearches(
+        watched({ kinds: ['first-contribution', 'repo-issue'], labels: ['bug', 'good first'] }),
+        SINCE,
+      ),
+    ).toEqual({
+      pulls: 'is:pr repo:octo/app created:>=2026-03-01T12:00:00Z sort:created-desc',
+      issues:
+        'is:issue repo:octo/app created:>=2026-03-01T12:00:00Z label:"bug","good first" sort:created-desc',
+    });
+  });
+
+  it('puts several repositories in one query, each asking only for what its kinds need', () => {
+    const { query, variables } = repoQuery([
+      { watched: watched({ kinds: ['actions-failed'] }), since: SINCE },
+      { watched: watched({ repo: 'octo/web', kinds: ['repo-release', 'first-contribution'] }), since: SINCE },
+    ]);
+    expect(variables).toMatchObject({
+      o0: 'octo',
+      n0: 'app',
+      o1: 'octo',
+      n1: 'web',
+      p1q: expect.stringContaining('repo:octo/web'),
+    });
+    expect(query).toContain(
+      'r0: repository(owner: $o0, name: $n0) { stargazerCount createdAt defaultBranchRef { name } }',
+    );
+    expect(query).toContain('releases(first: 10');
+    expect(query).not.toContain('p0:');
+    expect(query).toContain('p1: search(query: $p1q');
+  });
+
+  it('first-time contributors only, published releases only, and issues with their labels', () => {
+    const found = buildFromRepo({
+      repo: {
+        releases: {
+          nodes: [
+            {
+              name: 'Spring',
+              tagName: 'v2.0',
+              url: 'https://r/2',
+              publishedAt: SINCE,
+              isDraft: false,
+              author: null,
+            },
+            {
+              name: null,
+              tagName: 'v2.1',
+              url: 'https://r/3',
+              publishedAt: null,
+              isDraft: true,
+              author: null,
+            },
+          ],
+        },
+      },
+      pulls: [
+        {
+          title: 'Fix typo',
+          number: 3,
+          url: 'https://p/3',
+          createdAt: SINCE,
+          authorAssociation: 'FIRST_TIME_CONTRIBUTOR',
+          author: { login: 'ana', avatarUrl: 'https://a/ana' },
+        },
+        {
+          title: 'Refactor',
+          number: 4,
+          url: 'https://p/4',
+          createdAt: SINCE,
+          authorAssociation: 'MEMBER',
+          author: { login: 'bo', avatarUrl: '' },
+        },
+      ],
+      issues: [
+        {
+          title: 'Crash',
+          number: 9,
+          url: 'https://i/9',
+          createdAt: SINCE,
+          author: { login: 'cy', avatarUrl: '' },
+          labels: { nodes: [{ name: 'bug' }] },
+        },
+      ],
+    });
+    expect(found.map((f) => [f.kind, f.title, f.detail])).toEqual([
+      ['repo-release', 'Spring', 'v2.0'],
+      ['first-contribution', 'Fix typo', null],
+      ['repo-issue', 'Crash', 'bug'],
+    ]);
+  });
+
+  it('a workflow told when it starts failing, not on every failed run after', () => {
+    const run = (id: number, workflow: number, conclusion: string) => ({
+      name: `Workflow ${workflow}`,
+      html_url: `https://runs/${id}`,
+      workflow_id: workflow,
+      conclusion,
+      head_branch: 'main',
+      created_at: SINCE,
+      updated_at: SINCE,
+      head_commit: { message: 'Bump\n\nmore' },
+    });
+    // Newest first: workflow 1 failed twice after a success; workflow 2 broke on its latest run.
+    const found = buildFromRuns([
+      run(5, 1, 'failure'),
+      run(4, 2, 'failure'),
+      run(3, 1, 'failure'),
+      run(2, 1, 'success'),
+      run(1, 2, 'success'),
+    ]);
+    expect(found.map((f) => f.url)).toEqual(['https://runs/4', 'https://runs/3']);
+    expect(found[0]).toMatchObject({ title: 'Workflow 2', detail: 'main · Bump' });
+  });
+
+  it('notifications only of kinds asked for, since monitoring began, each once', () => {
+    const w = watched({ kinds: ['repo-release'] });
+    const found = [
+      {
+        kind: 'repo-release' as const,
+        login: '',
+        title: 'v1',
+        number: null,
+        url: 'https://r/1',
+        detail: null,
+        at: '2026-03-02T00:00:00Z',
+      },
+      {
+        kind: 'repo-release' as const,
+        login: '',
+        title: 'v0',
+        number: null,
+        url: 'https://r/0',
+        detail: null,
+        at: '2026-02-01T00:00:00Z',
+      },
+      {
+        kind: 'repo-issue' as const,
+        login: 'cy',
+        title: 'Crash',
+        number: 9,
+        url: 'https://i/9',
+        detail: null,
+        at: '2026-03-02T00:00:00Z',
+      },
+    ];
+    const first = newRepoNotifications(w, found, new Set());
+    expect(first.notifications).toEqual([
+      expect.objectContaining({
+        kind: 'repo-release',
+        title: 'v1',
+        repo: 'octo/app',
+        avatarUrl: 'https://avatars/octo',
+      }),
+    ]);
+    expect(newRepoNotifications(w, found, new Set(first.seen)).notifications).toEqual([]);
+  });
+});
+
+describe('checking every repository monitored', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'gitmetrics-monitor-repos-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('stars, releases, runs and traffic, each told once, and traffic read once an hour', async () => {
+    // A star from before monitoring began; another comes in before the second check.
+    const stargazers = [
+      { starredAt: '2026-03-01T00:00:00Z', node: { login: 'old', avatarUrl: 'https://a/old' } },
+    ];
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith('/graphql')) {
+        return Response.json({
+          data: {
+            r0: {
+              stargazerCount: stargazers.length,
+              createdAt: '2020-01-01T00:00:00Z',
+              stargazers: { edges: stargazers },
+              defaultBranchRef: { name: 'main' },
+              releases: {
+                nodes: [
+                  {
+                    name: null,
+                    tagName: 'v3',
+                    url: 'https://r/3',
+                    publishedAt: '2026-03-10T11:59:00Z',
+                    isDraft: false,
+                    author: { login: 'octo', avatarUrl: 'https://a/octo' },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      }
+      if (url.includes('/actions/runs')) {
+        if ((init.headers as Record<string, string>)['If-None-Match'] === '"runs"')
+          return new Response(null, { status: 304 });
+        return Response.json(
+          {
+            workflow_runs: [
+              {
+                name: 'CI',
+                html_url: 'https://runs/1',
+                workflow_id: 1,
+                conclusion: 'failure',
+                head_branch: 'main',
+                created_at: '2026-03-10T11:58:00Z',
+                updated_at: '2026-03-10T11:59:00Z',
+              },
+            ],
+          },
+          { headers: { etag: '"runs"' } },
+        );
+      }
+      if (url.includes('/traffic/popular/referrers'))
+        return Response.json([{ referrer: 'google.com', count: 40 }]);
+      return Response.json({ message: 'Not Found' }, { status: 404 });
+    }) as typeof fetch;
+    const gh = new GitHubClient('token', fetchImpl);
+    const store = new MonitorStore(dir, 'octo');
+    store.watchRepo(
+      {
+        repo: 'octo/app',
+        avatarUrl: 'https://avatars/octo',
+        kinds: ['new-star', 'repo-release', 'actions-failed', 'new-referrer'],
+        labels: [],
+      },
+      new Date('2026-03-10T11:00:00Z'),
+    );
+
+    await checkMonitored(gh, store, NOW);
+    // The first look learns the sites; the release and the failing workflow are news, the old star isn't.
+    expect(
+      store
+        .view()
+        .notifications.map((n) => n.kind)
+        .sort(),
+    ).toEqual(['actions-failed', 'repo-release']);
+
+    stargazers.push({
+      starredAt: '2026-03-10T12:00:30Z',
+      node: { login: 'ana', avatarUrl: 'https://a/ana' },
+    });
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
+    const view = store.view();
+    expect(view.notifications.map((n) => n.kind).sort()).toEqual([
+      'actions-failed',
+      'new-star',
+      'repo-release',
+    ]);
+    expect(view.notifications.find((n) => n.kind === 'new-star')).toMatchObject({
+      login: 'ana',
+      avatarUrl: 'https://a/ana',
+    });
+    // Traffic once in the hour; runs asked again with their ETag.
+    expect(calls.filter((c) => c.includes('/traffic/'))).toHaveLength(1);
+    expect(calls.filter((c) => c.includes('/actions/runs'))).toHaveLength(2);
+  });
+});
+
+describe('the repository monitoring routes', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'gitmetrics-monitor-repos-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('starts, changes and stops monitoring a repository, and refuses what it cannot monitor', async () => {
+    const fetchImpl = (async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === '/user'
+        ? Response.json({ login: 'octo', name: 'octo', avatar_url: '', html_url: '', followers: 0 })
+        : Response.json({ message: 'Not Found' }, { status: 404 })) as typeof fetch;
+    const app = createApp({ dataDir: dir, fetchImpl, ghToken: async () => 'gho_cli', collectTraffic: false });
+    const send = (url: string, init: RequestInit = {}) =>
+      app.request(url, {
+        ...init,
+        headers: {
+          host: 'localhost:4280',
+          'x-gitmetrics': '1',
+          'content-type': 'application/json',
+          ...init.headers,
+        },
+      });
+    expect((await send('/api/auth/gh', { method: 'POST' })).status).toBe(200);
+    const put = (body: unknown, repo = 'octo/app') =>
+      send(`/api/monitor/repo/${repo}`, { method: 'PUT', body: JSON.stringify(body) });
+
+    const started = await (
+      await put({
+        avatarUrl: 'https://avatars/octo',
+        kinds: ['new-star', 'repo-issue'],
+        labels: [' bug ', 'bug'],
+      })
+    ).json();
+    expect(started.repos).toEqual([
+      expect.objectContaining({
+        repo: 'octo/app',
+        kinds: ['new-star', 'repo-issue'],
+        labels: ['bug'],
+      }),
+    ]);
+    expect(started.watched).toEqual([]);
+
+    const changed = await (await put({ avatarUrl: 'https://avatars/octo', kinds: ['repo-release'] })).json();
+    expect(changed.repos).toEqual([
+      expect.objectContaining({ kinds: ['repo-release'], since: started.repos[0].since }),
+    ]);
+
+    expect((await put({ avatarUrl: 'https://avatars/octo', kinds: ['pr-opened'] })).status).toBe(400);
+    expect((await put({ avatarUrl: 'http://avatars/octo', kinds: ['repo-release'] })).status).toBe(400);
+    expect(
+      (await put({ avatarUrl: 'https://avatars/octo', kinds: ['repo-release'], labels: [''] })).status,
+    ).toBe(400);
+
+    const stopped = await (await send('/api/monitor/repo/octo/app', { method: 'DELETE' })).json();
+    expect(stopped.repos).toEqual([]);
+  });
+});

@@ -504,7 +504,7 @@ describe('the monitoring routes', () => {
     expect((await (await send('/api/monitor')).json()).watched).toHaveLength(1);
 
     const stopped = await (await send('/api/monitor/jane', { method: 'DELETE' })).json();
-    expect(stopped).toEqual({ watched: [], notifications: [], unread: 0 });
+    expect(stopped).toEqual({ watched: [], repos: [], notifications: [], unread: 0 });
   });
 
   it("keeps each account's own: another signed in sees none of it", async () => {
@@ -513,7 +513,12 @@ describe('the monitoring routes', () => {
     await asOcto('/api/monitor/jane', { method: 'PUT', body: JSON.stringify(choice) });
 
     const asBo = await setup('bo');
-    expect(await (await asBo('/api/monitor')).json()).toEqual({ watched: [], notifications: [], unread: 0 });
+    expect(await (await asBo('/api/monitor')).json()).toEqual({
+      watched: [],
+      repos: [],
+      notifications: [],
+      unread: 0,
+    });
     expect(new MonitorStore(dir, 'octo').view().watched).toHaveLength(1);
   });
 

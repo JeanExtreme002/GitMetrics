@@ -39,6 +39,7 @@ import {
   IconWorld,
   type Icon,
 } from '@tabler/icons-react';
+import { RepoMonitorButton } from '../../components/monitor';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { CommitsResponse, OverviewResponse, StarsResponse } from '../../../shared/types';
@@ -497,6 +498,8 @@ export function Overview() {
               )}
             </Group>
             <Group gap="xs" wrap="nowrap">
+              {/* Told in the bell about its stars, traffic and what comes into it. */}
+              <RepoMonitorButton repo={repo} />
               <Tooltip label="Open on GitHub">
                 <ActionIcon
                   component="a"

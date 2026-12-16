@@ -51,8 +51,11 @@ export function Choice({
   onChange,
   sub,
   loading,
+  disabled,
 }: {
   label: string;
+  /** Not to be chosen here, as what it needs isn't there. */
+  disabled?: boolean;
   count?: number;
   /** Its count is still being found. */
   loading?: boolean;
@@ -69,6 +72,7 @@ export function Choice({
         radius="sm"
         label={label}
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.currentTarget.checked)}
       />
       {loading ? (

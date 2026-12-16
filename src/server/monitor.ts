@@ -1,14 +1,17 @@
 import path from 'node:path';
-import { MONITOR_KINDS } from '../shared/types.js';
+import { MONITOR_KINDS, REPO_MONITOR_KINDS } from '../shared/types.js';
 import type {
   ActivityScope,
   MonitorKind,
   MonitorNotification,
   MonitorResponse,
+  RepoMonitorKind,
   Watched,
+  WatchedRepo,
 } from '../shared/types.js';
 import type { GitHubClient } from './github.js';
 import { qualifier } from './metrics/activity.js';
+import { type RepoFound, type RepoState, actionsKey, readRepos, repoKey } from './monitor-repos.js';
 import { readJson, writePrivate } from './store.js';
 import { mapLimit } from './util.js';
 
@@ -61,14 +64,22 @@ const FROM_EVENTS: MonitorKind[] = ['created-ref', 'released'];
 
 interface StoredMonitor {
   watched: Watched[];
+  repos: WatchedRepo[];
   notifications: MonitorNotification[];
+  /** What was told already, by person (their login) or repository (repo:owner/name). */
   seen: Record<string, string[]>;
   checkedAt: Record<string, string>;
+  /** By person, for their events; and by repository (actions:owner/name), for its runs. */
   etags: Record<string, string>;
+  /** What each repository's checks learnt, by repo:owner/name. */
+  repoState: Record<string, RepoState>;
 }
 
 const key = (login: string) => login.toLowerCase();
 const isKind = (kind: unknown): kind is MonitorKind => (MONITOR_KINDS as readonly unknown[]).includes(kind);
+const isRepoKind = (kind: unknown): kind is RepoMonitorKind =>
+  (REPO_MONITOR_KINDS as readonly unknown[]).includes(kind);
+const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Who you monitor and what they did, in ~/.gitmetrics/monitor/<you>.json: one file per GitHub
@@ -85,17 +96,20 @@ export class MonitorStore {
   read(): StoredMonitor {
     const stored: StoredMonitor = {
       watched: [],
+      repos: [],
       notifications: [],
       seen: {},
       checkedAt: {},
       etags: {},
+      repoState: {},
       ...readJson<Partial<StoredMonitor>>(this.file, {}),
     };
     // A kind no longer offered is let go of, rather than shown as a choice that isn't there.
     return {
       ...stored,
       watched: stored.watched.map((w) => ({ ...w, kinds: w.kinds.filter(isKind) })),
-      notifications: stored.notifications.filter((n) => isKind(n.kind)),
+      repos: stored.repos.map((r) => ({ ...r, kinds: r.kinds.filter(isRepoKind) })),
+      notifications: stored.notifications.filter((n) => isKind(n.kind) || isRepoKind(n.kind)),
     };
   }
 
@@ -104,8 +118,8 @@ export class MonitorStore {
   }
 
   view(): MonitorResponse {
-    const { watched, notifications } = this.read();
-    return { watched, notifications, unread: notifications.filter((n) => !n.read).length };
+    const { watched, repos, notifications } = this.read();
+    return { watched, repos, notifications, unread: notifications.filter((n) => !n.read).length };
   }
 
   /** Starts monitoring someone, or changes what for; with no kinds, stops. */
@@ -131,6 +145,30 @@ export class MonitorStore {
       seen: without(stored.seen),
       checkedAt: without(stored.checkedAt),
       etags: without(stored.etags),
+    });
+  }
+
+  /** Starts monitoring a repository, or changes what for; with no kinds, stops. */
+  watchRepo(repo: Omit<WatchedRepo, 'since'>, now = new Date()) {
+    if (!repo.kinds.length) return this.unwatchRepo(repo.repo);
+    const stored = this.read();
+    const existing = stored.repos.find((r) => sameRepo(r.repo, repo.repo));
+    const others = stored.repos.filter((r) => !sameRepo(r.repo, repo.repo));
+    this.write({ ...stored, repos: [...others, { ...repo, since: existing?.since ?? now.toISOString() }] });
+  }
+
+  unwatchRepo(repo: string) {
+    const stored = this.read();
+    const keys = new Set([repoKey(repo), actionsKey(repo)]);
+    const without = <T>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([k]) => !keys.has(k)));
+    this.write({
+      ...stored,
+      repos: stored.repos.filter((r) => !sameRepo(r.repo, repo)),
+      seen: without(stored.seen),
+      checkedAt: without(stored.checkedAt),
+      etags: without(stored.etags),
+      repoState: without(stored.repoState),
     });
   }
 
@@ -432,8 +470,14 @@ export function newNotifications(
   };
 }
 
-/** Checks everyone monitored once: their searches in a few queries, and the events of those who need them. */
+/** Checks everyone and every repository monitored, once. */
 export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now = new Date()) {
+  await checkPeople(gh, store, now);
+  await checkRepos(gh, store, now);
+}
+
+/** Checks everyone monitored once: their searches in a few queries, and the events of those who need them. */
+async function checkPeople(gh: GitHubClient, store: MonitorStore, now: Date) {
   const stored = store.read();
   if (!stored.watched.length) return;
   // What each person was checked for: changed or stopped meanwhile, what was found is let go of.
@@ -526,5 +570,109 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
     seen,
     checkedAt,
     etags: freshEtags,
+  });
+}
+
+/** New stars told one by one up to this many in a check; more, as one: the latest, and how many others. */
+const STARS_ONE_BY_ONE = 3;
+
+/**
+ * Turns what was found for a repository into notifications: only of kinds asked for, since
+ * monitoring began, once; each with who did it, or else the repository's owner, pictured. Many new
+ * stars at once are told together.
+ */
+export function newRepoNotifications(
+  watched: WatchedRepo,
+  found: RepoFound[],
+  seen: Set<string>,
+): { notifications: MonitorNotification[]; seen: string[] } {
+  const since = Date.parse(watched.since);
+  const notifications: MonitorNotification[] = [];
+  const stars: MonitorNotification[] = [];
+  for (const item of found) {
+    if (!watched.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
+    const id = item.id ?? `${item.kind}:${item.url}:${item.at}`;
+    if (seen.delete(id)) {
+      seen.add(id);
+      continue;
+    }
+    seen.add(id);
+    const notification: MonitorNotification = {
+      id,
+      login: item.login,
+      avatarUrl: item.avatarUrl || watched.avatarUrl,
+      kind: item.kind,
+      title: item.title,
+      repo: watched.repo,
+      number: item.number,
+      url: item.url,
+      detail: item.detail,
+      at: item.at,
+      read: false,
+    };
+    (item.kind === 'new-star' ? stars : notifications).push(notification);
+  }
+  if (stars.length > STARS_ONE_BY_ONE) {
+    const latest = stars.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a));
+    const others = stars.length - 1;
+    notifications.push({
+      ...latest,
+      url: `https://github.com/${watched.repo}/stargazers`,
+      detail: `and ${others.toLocaleString('en-US')} others`,
+    });
+  } else {
+    notifications.push(...stars);
+  }
+  return { notifications, seen: [...seen].slice(-MAX_SEEN) };
+}
+
+/** Checks every repository monitored once, keeping what each told and learnt. */
+async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
+  const stored = store.read();
+  if (!stored.repos.length) return;
+  const asked = (r: WatchedRepo) => JSON.stringify([r.kinds, r.labels, r.since]);
+  const checkedFor = new Map(stored.repos.map((r) => [repoKey(r.repo), asked(r)]));
+  const sinceFor = (r: WatchedRepo) => {
+    const checked = stored.checkedAt[repoKey(r.repo)];
+    const from = checked ? Date.parse(checked) - OVERLAP_MS : Date.parse(r.since);
+    return new Date(Math.max(from, Date.parse(r.since))).toISOString();
+  };
+  const checks = await readRepos(
+    gh,
+    stored.repos.map((r) => ({
+      watched: r,
+      since: sinceFor(r),
+      state: stored.repoState[repoKey(r.repo)] ?? {},
+      etag: stored.etags[actionsKey(r.repo)],
+    })),
+    now,
+  );
+
+  // Kept as notifications, newest first; what was learnt kept for those unchanged meanwhile.
+  const fresh = store.read();
+  let notifications = fresh.notifications;
+  const seen = { ...fresh.seen };
+  const checkedAt = { ...fresh.checkedAt };
+  const etags = { ...fresh.etags };
+  const repoState = { ...fresh.repoState };
+  for (const r of fresh.repos) {
+    const k = repoKey(r.repo);
+    const check = checks.get(k);
+    if (!check || checkedFor.get(k) !== asked(r)) continue;
+    const result = newRepoNotifications(r, check.found, new Set(seen[k] ?? []));
+    seen[k] = result.seen;
+    notifications = [...result.notifications, ...notifications];
+    repoState[k] = check.state;
+    if (check.etag) etags[actionsKey(r.repo)] = check.etag;
+    if (check.complete) checkedAt[k] = now.toISOString();
+  }
+  notifications.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  store.write({
+    ...fresh,
+    notifications: notifications.slice(0, MAX_NOTIFICATIONS),
+    seen,
+    checkedAt,
+    etags,
+    repoState,
   });
 }

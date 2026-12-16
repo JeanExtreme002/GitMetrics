@@ -5,6 +5,7 @@ import type {
   LaunchStatus,
   ActivityScope,
   MonitorKind,
+  RepoMonitorKind,
   AuthStatus,
   KnownPerson,
   PeopleResponse,
@@ -16,7 +17,7 @@ import type {
   IssueSearchResponse,
   UpdateInfo,
 } from '../shared/types.js';
-import { MONITOR_KINDS } from '../shared/types.js';
+import { MONITOR_KINDS, REPO_MONITOR_KINDS } from '../shared/types.js';
 import { DeviceFlow, clientId, readGhToken, validateToken } from './auth.js';
 import { CollectionStore, TrafficCollector } from './collect.js';
 import { GitHubClient, GitHubError } from './github.js';
@@ -1025,6 +1026,44 @@ export function createApp(options: AppOptions = {}) {
     }
     const monitor = monitorOf();
     monitor.watch({ login, avatarUrl, scope, kinds: [...new Set(kinds)] });
+    return c.json(monitor.view());
+  });
+  // A repository: starts monitoring it, or changes what for; with no kinds, stops. Its path has
+  // three parts, so no login is ever taken for one.
+  app.put('/api/monitor/repo/:owner/:name', async (c) => {
+    const { owner, name } = c.req.param();
+    const body: unknown = await c.req.json().catch(() => null);
+    const { kinds, labels = [], avatarUrl } = (body ?? {}) as Record<string, unknown>;
+    const isKind = (k: unknown): k is RepoMonitorKind =>
+      (REPO_MONITOR_KINDS as readonly unknown[]).includes(k);
+    const isLabel = (l: unknown): l is string =>
+      typeof l === 'string' && l.trim().length > 0 && l.length <= 50;
+    if (
+      !ACCOUNT.test(owner) ||
+      !NAME.test(name) ||
+      !Array.isArray(kinds) ||
+      !kinds.every(isKind) ||
+      !Array.isArray(labels) ||
+      labels.length > 10 ||
+      !labels.every(isLabel) ||
+      typeof avatarUrl !== 'string' ||
+      !/^https:\/\//.test(avatarUrl)
+    ) {
+      return c.json({ error: 'Invalid monitoring.', status: 400 }, 400);
+    }
+    const monitor = monitorOf();
+    monitor.watchRepo({
+      repo: `${owner}/${name}`,
+      avatarUrl,
+      kinds: [...new Set(kinds)],
+      labels: [...new Set(labels.map((l) => l.trim()))],
+    });
+    return c.json(monitor.view());
+  });
+  app.delete('/api/monitor/repo/:owner/:name', (c) => {
+    const { owner, name } = c.req.param();
+    const monitor = monitorOf();
+    monitor.unwatchRepo(`${owner}/${name}`);
     return c.json(monitor.view());
   });
   app.delete('/api/monitor/:login', (c) => {

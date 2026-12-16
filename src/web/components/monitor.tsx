@@ -13,6 +13,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  TagsInput,
   Text,
   Tooltip,
   UnstyledButton,
@@ -28,16 +29,31 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { ActivityScope, MonitorKind, MonitorNotification, Watched } from '../../shared/types';
+import type {
+  ActivityScope,
+  MonitorKind,
+  MonitorNotification,
+  RepoMonitorKind,
+  Watched,
+  WatchedRepo,
+} from '../../shared/types';
 import { relative } from '../lib/format';
-import { KIND_GROUPS, KIND_VERB, useMonitor, useMonitorActions } from '../lib/monitor';
+import {
+  KIND_GROUPS,
+  REPO_KIND_GROUPS,
+  describe,
+  inAppPath,
+  useMonitor,
+  useMonitorActions,
+} from '../lib/monitor';
 import { useOwners } from '../lib/queries';
 import { Choice, Heading } from './report';
 import { PRIMARY_ACTION } from './ui';
 
 /*
- * Monitoring, from Radar: watch someone, be told in the bell what they do. The server checks every
- * minute while GitMetrics runs; this side only chooses and shows.
+ * Monitoring, from Radar, a profile or a repository's page: watch someone or a repository, be told
+ * in the bell what happens. The server checks every minute while GitMetrics runs; this side only
+ * chooses and shows.
  */
 
 /** What's offered ticked the first time: their pull requests, but not each push, which can be many. */
@@ -198,6 +214,170 @@ function MonitorChoice({ person, onClose }: { person: Person; onClose: () => voi
   );
 }
 
+/** What's offered ticked the first time for a repository: all but Actions and the bursts. */
+const FIRST_REPO_CHOICE: RepoMonitorKind[] = [
+  'first-contribution',
+  'repo-release',
+  'repo-issue',
+  'new-star',
+  'new-referrer',
+];
+const TRAFFIC_KINDS: RepoMonitorKind[] = ['views-burst', 'new-referrer'];
+
+/** The repository to monitor, as its page knows it. */
+interface Repo {
+  fullName: string;
+  ownerAvatarUrl: string;
+  defaultBranch: string;
+  canPush: boolean;
+}
+
+/** Monitor, on a repository's page: opens the choice of what to be told about, or changes it. */
+export function RepoMonitorButton({ repo }: { repo: Repo }) {
+  const { data: monitor } = useMonitor();
+  const watched = monitor?.repos.find((r) => r.repo.toLowerCase() === repo.fullName.toLowerCase());
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        variant="default"
+        leftSection={
+          watched ? <IconBellCheck size={16} stroke={1.7} /> : <IconBellPlus size={16} stroke={1.7} />
+        }
+        onClick={() => setOpen(true)}
+      >
+        {watched ? 'Monitoring' : 'Monitor'}
+      </Button>
+      {open && <RepoMonitorChoice repo={repo} watched={watched} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function RepoMonitorChoice({
+  repo,
+  watched,
+  onClose,
+}: {
+  repo: Repo;
+  watched: WatchedRepo | undefined;
+  onClose: () => void;
+}) {
+  const { watchRepo, unwatchRepo } = useMonitorActions();
+  // Traffic only where it can be read: not offered ticked, nor kept, without push access.
+  const offered = (kinds: RepoMonitorKind[]) =>
+    repo.canPush ? kinds : kinds.filter((k) => !TRAFFIC_KINDS.includes(k));
+  const [kinds, setKinds] = useState<RepoMonitorKind[]>(offered(watched?.kinds ?? FIRST_REPO_CHOICE));
+  const [labels, setLabels] = useState<string[]>(watched?.labels ?? []);
+  const toggle = (kind: RepoMonitorKind, on: boolean) =>
+    setKinds((current) => (on ? [...current, kind] : current.filter((k) => k !== kind)));
+  const name = repo.fullName.split('/').pop() ?? repo.fullName;
+  const save = () =>
+    watchRepo.mutate(
+      {
+        repo: repo.fullName,
+        avatarUrl: repo.ownerAvatarUrl,
+        kinds,
+        labels: kinds.includes('repo-issue') ? labels : [],
+      },
+      { onSuccess: onClose },
+    );
+  const error = watchRepo.error ?? unwatchRepo.error;
+  return (
+    <Modal
+      opened
+      onClose={onClose}
+      size={470}
+      radius="lg"
+      centered
+      padding={24}
+      yOffset="2dvh"
+      title={
+        <Text fw={650} size="lg" lh={1.2}>
+          Monitor {name}
+        </Text>
+      }
+    >
+      <Text size="sm" c="dimmed" mt={-4}>
+        Told in the bell when any of these happen, from now on.
+      </Text>
+      <Stack gap={20} mt={18}>
+        {REPO_KIND_GROUPS.map((group) => {
+          const locked = group.traffic && !repo.canPush;
+          return (
+            <Box key={group.title}>
+              <Heading>{group.title}</Heading>
+              <SimpleGrid cols={{ base: 1, xs: 2 }} spacing={16} verticalSpacing={0}>
+                {group.kinds.map(({ kind, label }) => (
+                  <Choice
+                    key={kind}
+                    label={kind === 'actions-failed' ? `Actions failing on ${repo.defaultBranch}` : label}
+                    checked={kinds.includes(kind)}
+                    disabled={locked}
+                    onChange={(on) => toggle(kind, on)}
+                  />
+                ))}
+              </SimpleGrid>
+              {group.traffic && (
+                <Text size="xs" c="dimmed" mt={4}>
+                  {locked
+                    ? 'GitHub shows traffic only to those who can push to the repository.'
+                    : 'Checked once an hour, as GitHub updates it.'}
+                </Text>
+              )}
+              {/* Which issues: only shown when they're asked for. */}
+              {group.kinds.some((k) => k.kind === 'repo-issue') && kinds.includes('repo-issue') && (
+                <TagsInput
+                  mt={10}
+                  size="sm"
+                  label="Only issues with one of these labels"
+                  description="Leave it empty for every new issue."
+                  placeholder={labels.length ? '' : 'For example, bug'}
+                  value={labels}
+                  onChange={(value) => setLabels(value.slice(0, 10))}
+                  maxTags={10}
+                  clearable
+                />
+              )}
+            </Box>
+          );
+        })}
+      </Stack>
+      {error && (
+        <Text size="sm" c="red.6" mt="lg">
+          {error.message}
+        </Text>
+      )}
+      <Group justify="space-between" mt={22}>
+        {watched ? (
+          <Anchor
+            component="button"
+            size="sm"
+            c="dimmed"
+            onClick={() => unwatchRepo.mutate(repo.fullName, { onSuccess: onClose })}
+          >
+            Stop monitoring
+          </Anchor>
+        ) : (
+          <Anchor component="button" size="sm" c="dimmed" onClick={onClose}>
+            Cancel
+          </Anchor>
+        )}
+        <Button
+          {...PRIMARY_ACTION}
+          leftSection={
+            watched ? <IconBellCheck size={16} stroke={1.7} /> : <IconBellPlus size={16} stroke={1.7} />
+          }
+          disabled={!kinds.length}
+          loading={watchRepo.isPending}
+          onClick={save}
+        >
+          {watched ? 'Save' : 'Start monitoring'}
+        </Button>
+      </Group>
+    </Modal>
+  );
+}
+
 interface Place {
   value: string;
   label: string;
@@ -232,8 +412,8 @@ function PlaceIcon({ place }: { place: Place }) {
 }
 
 /**
- * The bell in the top bar: how many are new, and the latest, a click away; and who you monitor, so
- * someone no longer needed can be let go of rather than forgotten.
+ * The bell in the top bar: how many are new, and the latest, a click away; and who and what you
+ * monitor, so one no longer needed can be let go of rather than forgotten.
  */
 export function MonitorBell() {
   const { data } = useMonitor();
@@ -242,6 +422,8 @@ export function MonitorBell() {
   const [view, setView] = useState<'notifications' | 'people'>('notifications');
   const unread = data?.unread ?? 0;
   const watched = data?.watched ?? [];
+  const repos = data?.repos ?? [];
+  const monitoring = watched.length + repos.length;
   // What the list showed while open: one that came in while it showed the people stays new.
   const shown = useRef(new Set<string>());
   useEffect(() => {
@@ -282,7 +464,7 @@ export function MonitorBell() {
     >
       <Popover.Target>
         <Indicator label={unread > 9 ? '9+' : unread} size={16} disabled={!unread} color="red.7" offset={4}>
-          <Tooltip label="Notifications from people you monitor" disabled={open}>
+          <Tooltip label="Notifications from what you monitor" disabled={open}>
             <ActionIcon
               variant="subtle"
               color="gray"
@@ -312,7 +494,7 @@ export function MonitorBell() {
                 Monitoring
               </Text>
             </Group>
-            {watched.length ? (
+            {monitoring ? (
               <ScrollArea.Autosize
                 mah={380}
                 type="scroll"
@@ -320,6 +502,9 @@ export function MonitorBell() {
                 classNames={{ content: 'monitor-scroll' }}
               >
                 <Box className="monitor-list">
+                  {repos.map((r) => (
+                    <WatchedRepoRow key={r.repo} repo={r} onOpen={close} />
+                  ))}
                   {watched.map((w) => (
                     <WatchedRow key={w.login} person={w} onOpen={close} />
                   ))}
@@ -327,7 +512,7 @@ export function MonitorBell() {
               </ScrollArea.Autosize>
             ) : (
               <Text size="sm" c="dimmed" px="md" pb="md">
-                You don’t monitor anyone now.
+                You don’t monitor anything now.
               </Text>
             )}
           </>
@@ -338,9 +523,9 @@ export function MonitorBell() {
                 Notifications
               </Text>
               <Group gap="md" wrap="nowrap">
-                {!!watched.length && (
+                {!!monitoring && (
                   <UnstyledButton className="group-action" onClick={() => setView('people')}>
-                    Monitoring ({watched.length})
+                    Monitoring ({monitoring})
                   </UnstyledButton>
                 )}
                 {!!data?.notifications.length && (
@@ -378,15 +563,15 @@ export function MonitorBell() {
               </ScrollArea.Autosize>
             ) : (
               <Text size="sm" c="dimmed" px="md" pb="md">
-                {watched.length ? (
-                  'Nothing new yet. You’ll be told here when someone you monitor does something.'
+                {monitoring ? (
+                  'Nothing new yet. You’ll be told here when something you monitor happens.'
                 ) : (
                   <>
                     Monitor someone from{' '}
                     <Anchor component={Link} to="/radar" size="sm" onClick={close}>
                       Radar
-                    </Anchor>{' '}
-                    to be told here what they do.
+                    </Anchor>
+                    , or a repository from its page, to be told here what happens.
                   </>
                 )}
               </Text>
@@ -429,7 +614,41 @@ function WatchedRow({ person, onOpen }: { person: Watched; onOpen: () => void })
   );
 }
 
-/** One thing someone did: who, what, on what, and when. Pull requests open in GitMetrics. */
+/** A repository you monitor: its page a click away, and a way to stop. */
+function WatchedRepoRow({ repo, onOpen }: { repo: WatchedRepo; onOpen: () => void }) {
+  const { unwatchRepo } = useMonitorActions();
+  const [owner, name] = repo.repo.split('/');
+  return (
+    <Group gap={10} wrap="nowrap" px="md" py={8} className="monitor-row">
+      <UnstyledButton component={Link} to={`/r/${repo.repo}`} onClick={onOpen} miw={0} style={{ flex: 1 }}>
+        <Group gap={10} wrap="nowrap">
+          <Avatar src={repo.avatarUrl} size={24} radius="sm" />
+          <Box miw={0}>
+            <Text size="sm" fw={600} truncate>
+              {name}
+            </Text>
+            <Text size="xs" c="dimmed" truncate>
+              {owner}
+            </Text>
+          </Box>
+        </Group>
+      </UnstyledButton>
+      <UnstyledButton
+        className="group-action"
+        onClick={() => unwatchRepo.mutate(repo.repo)}
+        disabled={unwatchRepo.isPending}
+        aria-label={`Stop monitoring ${repo.repo}`}
+      >
+        Stop
+      </UnstyledButton>
+    </Group>
+  );
+}
+
+/**
+ * One thing that happened: who or what, what, on what, and when. Those with a page in GitMetrics
+ * (a pull request, a repository's stars or traffic) open there; the rest on GitHub.
+ */
 function NotificationRow({
   notification: n,
   onOpen,
@@ -442,10 +661,16 @@ function NotificationRow({
 }) {
   const [leaving, setLeaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const inApp = n.kind.startsWith('pr-') && n.number != null;
+  const inApp = inAppPath(n);
+  const said = describe(n);
+  const sentence = [said.lead, said.verb, said.title].filter(Boolean).join(' ');
   // The repository's name without its owner, to leave room on the line; the whole of it on hover.
   const name = n.repo.split('/').pop() ?? n.repo;
   const where = n.number != null ? `${name}#${n.number}` : name;
+  // Not said twice: a repository's own news already names it.
+  const meta = [said.lead === name || said.title === name ? null : where, n.detail]
+    .filter(Boolean)
+    .join(' · ');
   const body = (
     <Group
       gap={10}
@@ -462,18 +687,18 @@ function NotificationRow({
       <Box miw={0} style={{ flex: 1 }}>
         <Text size="sm" lh={1.4} lineClamp={2}>
           <Text span fw={600}>
-            {n.login}
+            {said.lead}
           </Text>{' '}
-          {KIND_VERB[n.kind]} <Text span>{n.title}</Text>
+          {said.verb}
+          {said.title && <Text span>{` ${said.title}`}</Text>}
         </Text>
         {/* When stays whole: where and what give way first. */}
         <Group gap={0} wrap="nowrap">
           <Text size="xs" c="dimmed" truncate miw={0} title={n.repo}>
-            {where}
-            {n.detail ? ` · ${n.detail}` : ''}
+            {meta}
           </Text>
           <Text size="xs" c="dimmed" style={{ flex: 'none', whiteSpace: 'pre' }}>
-            {' · '}
+            {meta ? ' · ' : ''}
             {relative(n.at)}
           </Text>
         </Group>
@@ -481,13 +706,7 @@ function NotificationRow({
     </Group>
   );
   const link = inApp ? (
-    <UnstyledButton
-      component={Link}
-      to={`/r/${n.repo}/pull/${n.number}`}
-      onClick={onOpen}
-      display="block"
-      w="100%"
-    >
+    <UnstyledButton component={Link} to={inApp} onClick={onOpen} display="block" w="100%">
       {body}
     </UnstyledButton>
   ) : (
@@ -514,7 +733,7 @@ function NotificationRow({
           <CloseButton
             size="sm"
             className="monitor-dismiss"
-            aria-label={`Dismiss: ${n.login} ${KIND_VERB[n.kind]} ${n.title}`}
+            aria-label={`Dismiss: ${sentence}`}
             onClick={(event) => {
               const button = event.currentTarget;
               // Used from the keyboard, the focus goes on to the next one's X (or the one before,
