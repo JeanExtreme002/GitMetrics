@@ -525,14 +525,7 @@ function OrganizationHome({ org }: { org: string }) {
       <>
         {header}
         {explore}
-        <Stack gap="md" aria-busy="true">
-          <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }}>
-            {[0, 1, 2, 3].map((n) => (
-              <Skeleton key={n} h={110} radius="lg" />
-            ))}
-          </SimpleGrid>
-          <Skeleton h={340} radius="lg" />
-        </Stack>
+        <HomeBodySkeleton />
       </>
     );
   }
@@ -666,6 +659,96 @@ function OrganizationExplore({ org, name, teams }: { org: string; name: string; 
   );
 }
 
+/** A section's title and caption, still on their way: two lines of their size. */
+function TitleSkeleton({ width }: { width: number }) {
+  return (
+    <Box mb="sm" h={48} pt={5}>
+      <Skeleton h={18} w={width} radius="sm" />
+      <Skeleton h={10} w={width + 110} radius="sm" mt={11} />
+    </Box>
+  );
+}
+
+/**
+ * The home page's body while its repositories are read, shaped as it will be: four cards and the
+ * latest pushes beside them, then a ranking and the languages' donut, so nothing jumps once it's
+ * there.
+ */
+function HomeBodySkeleton() {
+  const pushes = [96, 140, 112, 80, 124];
+  const ranks = [124, 100, 146, 88, 112];
+  const languages = [92, 110, 72, 60];
+  return (
+    <Box aria-busy="true" aria-label="Loading">
+      <Grid gap="md">
+        <Grid.Col span={{ base: 12, lg: 8 }}>
+          <TitleSkeleton width={150} />
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            {[0, 1, 2, 3].map((n) => (
+              <Skeleton key={n} h={148} radius="lg" />
+            ))}
+          </SimpleGrid>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, lg: 4 }}>
+          <TitleSkeleton width={130} />
+          <Stack gap={0} pl={6} pt={18}>
+            {pushes.map((width, i) => (
+              <Group key={i} gap={16} align="flex-start" wrap="nowrap" h={59}>
+                <Skeleton circle h={9} w={9} mt={5} />
+                <Box>
+                  <Skeleton h={12} w={width} radius="sm" />
+                  <Skeleton h={9} w={86} radius="sm" mt={9} />
+                </Box>
+              </Group>
+            ))}
+          </Stack>
+        </Grid.Col>
+      </Grid>
+
+      <Grid gap="md" mt={56} className="home-second">
+        <Grid.Col span={{ base: 12, md: 7 }} pr={{ md: 'xl' }}>
+          <Group justify="space-between" align="flex-end" wrap="nowrap">
+            <TitleSkeleton width={170} />
+            <Skeleton h={30} w={210} radius="md" mb="sm" visibleFrom="sm" />
+          </Group>
+          <Stack gap={0}>
+            {ranks.map((width, i) => (
+              <Group key={i} h={43} gap="md" wrap="nowrap">
+                <Skeleton h={10} w={16} radius="sm" />
+                <Skeleton h={12} w={width} radius="sm" />
+                <Skeleton h={6} radius="xl" style={{ flex: 1 }} />
+                <Skeleton h={12} w={30} radius="sm" />
+              </Group>
+            ))}
+          </Stack>
+          {/* Its "Show more", under the rows. */}
+          <Group justify="center" h={40}>
+            <Skeleton h={12} w={110} radius="sm" />
+          </Group>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }}>
+          <TitleSkeleton width={190} />
+          <Group gap="xl" wrap="nowrap" align="center" mt="lg">
+            {/* A ring, as the donut it stands for, not a disc. */}
+            <Skeleton circle h={160} w={160} className="home-donut-skeleton" />
+            <Stack gap={16} style={{ flex: 1 }} miw={0}>
+              {languages.map((width, i) => (
+                <Box key={i}>
+                  <Group justify="space-between" wrap="nowrap">
+                    <Skeleton h={12} w={width} radius="sm" />
+                    <Skeleton h={12} w={48} radius="sm" />
+                  </Group>
+                  <Skeleton h={4} radius="xl" mt={9} />
+                </Box>
+              ))}
+            </Stack>
+          </Group>
+        </Grid.Col>
+      </Grid>
+    </Box>
+  );
+}
+
 /** The home page about your own work. */
 function PersonalHome() {
   const { data: auth } = useAuth();
@@ -755,14 +838,7 @@ function PersonalHome() {
     return (
       <>
         {header}
-        <Stack gap="md" aria-busy="true">
-          <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }}>
-            {[0, 1, 2, 3].map((n) => (
-              <Skeleton key={n} h={110} radius="lg" />
-            ))}
-          </SimpleGrid>
-          <Skeleton h={340} radius="lg" />
-        </Stack>
+        <HomeBodySkeleton />
       </>
     );
   }

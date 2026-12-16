@@ -54,3 +54,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The languages' donut while it's on its way: its ring, as thick as the donut's. */
+.home-donut-skeleton {
+  flex: none;
+  mask: radial-gradient(circle, transparent 67px, #000 68px);
+}
