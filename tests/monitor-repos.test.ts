@@ -17,6 +17,7 @@ import {
   starBurst,
   viewsBurst,
 } from '../src/server/monitor-repos';
+import type { RepoState } from '../src/server/monitor-repos';
 import type { WatchedRepo } from '../src/shared/types';
 
 const SINCE = '2026-03-01T12:00:00.000Z';
@@ -188,7 +189,7 @@ describe('what comes into a repository', () => {
     ).toEqual({
       pulls: 'is:pr repo:octo/app created:>=2026-03-01T12:00:00Z sort:created-asc',
       issues:
-        'is:issue repo:octo/app created:>=2026-03-01T12:00:00Z label:"bug","good first" sort:created-asc',
+        'is:issue repo:octo/app updated:>=2026-03-01T12:00:00Z label:"bug","good first" sort:updated-asc',
     });
   });
 
@@ -210,6 +211,27 @@ describe('what comes into a repository', () => {
     expect(query).toContain('releases(first: 10');
     expect(query).not.toContain('p0:');
     expect(query).toContain('p1: search(query: $p1q');
+  });
+
+  it('with labels, an issue counts from when one was put on, not from when it was opened', () => {
+    const issue = (n: number, labelledAt: string | null) => ({
+      title: `Issue ${n}`,
+      number: n,
+      url: `https://i/${n}`,
+      createdAt: ago(20),
+      updatedAt: ago(0.01),
+      author: { login: 'cy', avatarUrl: '' },
+      labels: { nodes: [{ name: 'bug' }] },
+      timelineItems: { nodes: labelledAt ? [{ createdAt: labelledAt, label: { name: 'Bug' } }] : [] },
+    });
+    const window = { labels: ['bug'], since: ago(0.1) };
+    // Opened weeks ago, labelled now: told. Labelled weeks ago and only commented on now: not.
+    const found = buildFromRepo(
+      { repo: null, pulls: [], issues: [issue(1, ago(0.02)), issue(2, ago(19))] },
+      window,
+    );
+    expect(found.map((f) => [f.title, f.at])).toEqual([['Issue 1', ago(0.02)]]);
+    expect(found[0]).toMatchObject({ id: 'repo-issue:https://i/1', detail: 'bug' });
   });
 
   it('first-time contributors only, published releases only, and issues with their labels', () => {
@@ -348,6 +370,27 @@ describe('what comes into a repository', () => {
       expect(
         buildFromRuns([run(2, 1, 'action_required')], { '1': { run: 1, failing: false } }).found,
       ).toEqual([]);
+    });
+
+    it('failing again on a later attempt, after one that passed, is told again', () => {
+      const again = (attempt: number, conclusion: string) => ({
+        ...run(5, 1, conclusion),
+        run_attempt: attempt,
+      });
+      const w = watched({ kinds: ['actions-failed'] });
+      const seen = new Set<string>();
+      let known: RepoState['workflows'] = { '1': { run: 4, attempt: 1, failing: false } };
+      const told: number[] = [];
+      for (const [attempt, conclusion] of [
+        [1, 'failure'],
+        [2, 'success'],
+        [3, 'failure'],
+      ] as const) {
+        const next = buildFromRuns([again(attempt, conclusion)], known);
+        told.push(newRepoNotifications(w, next.found, seen).notifications.length);
+        known = next.workflows;
+      }
+      expect(told).toEqual([1, 0, 1]);
     });
 
     it('a cancelled run neither breaks nor fixes it', () => {
@@ -687,6 +730,42 @@ describe('a kind turned on after monitoring began', () => {
     );
     await checkMonitored(new GitHubClient('token', fetchImpl), store, NOW);
     expect(store.read().checkedAt['repo:octo/app']).toBe(NOW.toISOString());
+  });
+
+  it('null results GitHub leaves beside the rest are passed over, the rest still read', async () => {
+    const fetchImpl = (async () =>
+      Response.json({
+        data: {
+          r0: { stargazerCount: 1, createdAt: SINCE, releases: { nodes: [null] } },
+          p0: {
+            nodes: [
+              null,
+              {
+                title: 'Fix',
+                number: 3,
+                url: 'https://p/3',
+                createdAt: new Date(NOW.getTime() + 1000).toISOString(),
+                authorAssociation: 'FIRST_TIME_CONTRIBUTOR',
+                author: { login: 'ana', avatarUrl: '' },
+              },
+            ],
+          },
+        },
+      })) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      {
+        repo: 'octo/app',
+        avatarUrl: 'https://avatars/octo',
+        kinds: ['first-contribution', 'repo-release'],
+        labels: [],
+      },
+      NOW,
+    );
+    await checkMonitored(new GitHubClient('token', fetchImpl), store, new Date(NOW.getTime() + 60_000));
+    expect(store.view().notifications.map((n) => n.kind)).toEqual(['first-contribution']);
+    expect(store.read().checkedAt['repo:octo/app']).toBeDefined();
   });
 
   it('a search GitHub failed leaves the repository unchecked, so its window is read again', async () => {

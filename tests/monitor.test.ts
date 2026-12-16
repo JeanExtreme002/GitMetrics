@@ -86,6 +86,10 @@ describe('what a search found', () => {
     expect(found.map((f) => f.number)).toEqual([7]);
   });
 
+  it('passes over a null result GitHub leaves beside the rest', () => {
+    expect(buildFromSearch('pr-opened', 'jane', [null, pull()])).toHaveLength(1);
+  });
+
   it('closed by them, from who closed it', () => {
     const items = [
       pull({ timelineItems: { nodes: [{ actor: { login: 'jane' }, createdAt: AFTER }] } }),

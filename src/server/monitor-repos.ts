@@ -145,14 +145,23 @@ export function repoSearches(watched: WatchedRepo, since: string): { pulls?: str
     ...(watched.kinds.includes('first-contribution')
       ? { pulls: `is:pr repo:${watched.repo} created:>=${at} sort:created-asc` }
       : {}),
+    // With labels, those updated since: a label put on later is an update, and when it was put on is
+    // what counts (buildFromRepo). Without, those opened since.
     ...(watched.kinds.includes('repo-issue')
-      ? { issues: `is:issue repo:${watched.repo} created:>=${at}${labels} sort:created-asc` }
+      ? {
+          issues: watched.labels.length
+            ? `is:issue repo:${watched.repo} updated:>=${at}${labels} sort:updated-asc`
+            : `is:issue repo:${watched.repo} created:>=${at} sort:created-asc`,
+        }
       : {}),
   };
 }
 
 const PULL = `... on PullRequest { title number url createdAt authorAssociation author { login avatarUrl } }`;
-const ISSUE = `... on Issue { title number url createdAt author { login avatarUrl } labels(first: 5) { nodes { name } } }`;
+const ISSUE = `... on Issue { title number url createdAt updatedAt author { login avatarUrl } labels(first: 5) { nodes { name } } }`;
+/** With labels chosen: when each was put on, as triage puts them on after an issue is opened. */
+const LABELLED_ISSUE = `... on Issue { title number url createdAt updatedAt author { login avatarUrl } labels(first: 5) { nodes { name } }
+  timelineItems(last: 10, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } }`;
 
 /**
  * One query for several repositories: each one's stars, default branch and releases under r0, r1
@@ -185,7 +194,7 @@ export function repoQuery(part: { watched: WatchedRepo; since: string }[]): {
     const searches = repoSearches(watched, since);
     for (const [alias, q, item] of [
       ['p', searches.pulls, PULL],
-      ['i', searches.issues, ISSUE],
+      ['i', searches.issues, watched.labels.length ? LABELLED_ISSUE : ISSUE],
     ] as const) {
       if (!q) continue;
       variables[`${alias}${i}q`] = q;
@@ -227,6 +236,9 @@ export interface RawRepoItem {
   number?: number;
   url?: string;
   createdAt?: string;
+  updatedAt?: string;
+  /** With labels chosen: when each was put on. */
+  timelineItems?: { nodes: ({ createdAt?: string; label?: { name: string } } | null)[] };
   authorAssociation?: string;
   author?: Author | null;
   labels?: { nodes: { name: string }[] };
@@ -236,14 +248,18 @@ export interface RawRepoItem {
 const FIRST_TIME = new Set(['FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER']);
 
 /** What one repository's answer says came in: releases, first-time contributors' pull requests, issues. */
-export function buildFromRepo(raw: {
-  repo: RawRepoState | null;
-  pulls: RawRepoItem[];
-  issues: RawRepoItem[];
-}): RepoFound[] {
+export function buildFromRepo(
+  raw: {
+    repo: RawRepoState | null;
+    pulls: RawRepoItem[];
+    issues: RawRepoItem[];
+  },
+  /** The labels chosen, and the window's start: an issue counts from when one was put on. */
+  window: { labels: string[]; since: string } = { labels: [], since: '' },
+): RepoFound[] {
   const found: RepoFound[] = [];
   for (const release of raw.repo?.releases?.nodes ?? []) {
-    if (release.isDraft || !release.publishedAt) continue;
+    if (!release || release.isDraft || !release.publishedAt) continue;
     found.push({
       kind: 'repo-release',
       login: release.author?.login ?? '',
@@ -268,18 +284,32 @@ export function buildFromRepo(raw: {
       at: pull.createdAt,
     });
   }
+  const chosen = new Set(window.labels.map((l) => l.toLowerCase()));
   for (const issue of raw.issues) {
     if (!issue.url || !issue.createdAt) continue;
     const labels = (issue.labels?.nodes ?? []).map((l) => l.name);
+    // With labels: from when one chosen was last put on (or, put on as it was opened, its opening);
+    // an issue labelled long ago and only commented on since is no news.
+    let at = issue.createdAt;
+    if (chosen.size) {
+      const put = (issue.timelineItems?.nodes ?? [])
+        .filter((e) => e?.createdAt && chosen.has(e.label?.name.toLowerCase() ?? ''))
+        .map((e) => e!.createdAt!)
+        .sort();
+      at = put.at(-1) ?? issue.createdAt;
+      if (window.since && Date.parse(at) < Date.parse(window.since)) continue;
+    }
     found.push({
       kind: 'repo-issue',
+      // Once per issue, however its labels come and go.
+      id: `repo-issue:${issue.url}`,
       login: issue.author?.login ?? '',
       avatarUrl: issue.author?.avatarUrl,
       title: issue.title ?? '',
       number: issue.number ?? null,
       url: issue.url,
       detail: labels.length ? labels.join(', ') : null,
-      at: issue.createdAt,
+      at,
     });
   }
   return found;
@@ -429,6 +459,8 @@ export function buildFromRuns(
     const commit = run.head_commit?.message.split('\n')[0];
     found.push({
       kind: 'actions-failed',
+      // Each attempt its own: run again, failing after passing is news again.
+      id: `actions-failed:${run.html_url}:${attempt}`,
       login: run.actor?.login ?? '',
       avatarUrl: run.actor?.avatar_url,
       title: run.name ?? 'A workflow',
@@ -505,15 +537,24 @@ export async function readRepos(
         // A search GitHub failed comes back empty beside the others: the repository isn't marked
         // checked, so the window it missed is read again next time.
         if ((searches.pulls && !data[`p${i}`]) || (searches.issues && !data[`i${i}`])) check.complete = false;
-        const nodes = (alias: string) => {
-          const read = ((data[alias] as { nodes: RawRepoItem[] } | null)?.nodes ?? []) as RawRepoItem[];
+        const nodes = (alias: string, by: 'createdAt' | 'updatedAt' = 'createdAt') => {
+          // Null nodes beside partial data (an organization the token isn't authorized for) are left out.
+          const read = ((data[alias] as { nodes: (RawRepoItem | null)[] } | null)?.nodes ?? []).filter(
+            (n): n is RawRepoItem => n != null,
+          );
           // Full: there may be more after its last, read on from there next time.
-          const last = read.at(-1)?.createdAt;
+          const last = read.at(-1)?.[by];
           if (read.length >= PER_WINDOW && last && (!check.searchedTo || last < check.searchedTo))
             check.searchedTo = last;
           return read;
         };
-        check.found.push(...buildFromRepo({ repo: raw, pulls: nodes(`p${i}`), issues: nodes(`i${i}`) }));
+        const issues = nodes(`i${i}`, r.watched.labels.length ? 'updatedAt' : 'createdAt');
+        check.found.push(
+          ...buildFromRepo(
+            { repo: raw, pulls: nodes(`p${i}`), issues },
+            { labels: r.watched.labels, since: r.since },
+          ),
+        );
         check.found.push(...buildFromStars(r.watched, raw, now));
         answered.add(repoKey(r.watched.repo));
         if (raw.defaultBranchRef?.name) branches.set(repoKey(r.watched.repo), raw.defaultBranchRef.name);

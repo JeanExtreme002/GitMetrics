@@ -15,6 +15,8 @@ import {
 
 const NOW = new Date('2026-03-10T12:00:00Z');
 const DAY = 86_400_000;
+/** A minute: how often the monitor looks. */
+const EVERY = 60_000;
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
 
 const pull = (overrides: Partial<RawMinePull> = {}): RawMinePull => ({
@@ -298,20 +300,20 @@ describe('checking your pull requests', () => {
     expect(store.view().notifications).toEqual([]);
 
     reviews = [review('CHANGES_REQUESTED', 'bo', ago(0.001))];
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 1 * EVERY));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 2 * EVERY));
     expect(store.view().notifications.map((n) => n.kind)).toEqual(['mine-changes']);
 
     store.setMine({ kinds: [], reviewDays: 2 });
     const before = calls;
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 3 * EVERY));
     expect(calls).toBe(before);
 
     // Approved while it was all off: turned on again, that's learnt, not told as news.
     reviews = [review('APPROVED', 'bo', ago(0.0005))];
     store.setMine(DEFAULT_MINE);
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 240_000));
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 300_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 4 * EVERY));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 5 * EVERY));
     expect(store.view().notifications.map((n) => n.kind)).toEqual(['mine-changes']);
   });
 
@@ -331,10 +333,10 @@ describe('checking your pull requests', () => {
     const store = new MonitorStore(dir, 'octo');
     // Off, as at first: two checks, the second no longer the very first look.
     await checkMonitored(gh, store, NOW);
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 1 * EVERY));
 
     store.setMine({ ...DEFAULT_MINE, kinds: [...DEFAULT_MINE.kinds, 'review-waiting'] });
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 2 * EVERY));
     // The one waiting all along isn't told at once.
     expect(store.view().notifications).toEqual([]);
 
@@ -349,7 +351,7 @@ describe('checking your pull requests', () => {
         },
       }),
     ];
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 3 * EVERY));
     expect(store.view().notifications.map((n) => n.number)).toEqual([10]);
   });
 
@@ -369,17 +371,36 @@ describe('checking your pull requests', () => {
     const store = new MonitorStore(dir, 'octo');
     store.setMine({ ...DEFAULT_MINE, kinds: [...DEFAULT_MINE.kinds, 'review-waiting'], reviewDays: 7 });
     await checkMonitored(gh, store, NOW);
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 1 * EVERY));
 
     // From a week to a day: #9, three days in, now counts, but it was waiting already.
     store.setMine({ ...DEFAULT_MINE, kinds: [...DEFAULT_MINE.kinds, 'review-waiting'], reviewDays: 1 });
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 2 * EVERY));
     expect(store.view().notifications).toEqual([]);
 
     // One that comes to wait a day after that is told.
     asked = [...asked, request(11, 1.5)];
-    await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 3 * EVERY));
     expect(store.view().notifications.map((n) => n.number)).toEqual([11]);
+  });
+});
+
+describe('reading your pull requests', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'gitmetrics-monitor-mine-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('past null results GitHub leaves beside the rest', async () => {
+    const fetchImpl = (async () =>
+      // An organization the token isn't authorized for: its pull requests come back null.
+      Response.json({
+        data: { authored: { nodes: [null, pull()] }, asked: { nodes: [null] } },
+      })) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    await checkMonitored(new GitHubClient('token', fetchImpl), store, NOW);
+    expect(Object.keys(store.read().mineState ?? {})).toEqual(['https://github.com/octo/app/pull/7']);
   });
 });
 

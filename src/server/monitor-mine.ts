@@ -60,21 +60,32 @@ export interface MineFound {
   at: string;
 }
 
-const FIELDS = `... on PullRequest {
+/** Yours: what they wait on, their checks and the latest verdict of each reviewer. */
+const AUTHORED = `... on PullRequest {
   number title url isDraft createdAt reviewDecision mergeable
   author { login avatarUrl }
   repository { nameWithOwner owner { avatarUrl } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   latestOpinionatedReviews(first: 10) { nodes { state submittedAt url author { login avatarUrl } } }
+}`;
+
+/** Asking for your review: only when it was asked, of whom. */
+const ASKED = `... on PullRequest {
+  number title url createdAt
+  author { login avatarUrl }
+  repository { nameWithOwner owner { avatarUrl } }
   timelineItems(last: 10, itemTypes: [REVIEW_REQUESTED_EVENT]) {
     nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } } } }
   }
 }`;
 
-/** Your open pull requests, and those asking for your review: only what tells what they wait on. */
+/**
+ * Your open pull requests, and those asking for your review: each search only what it uses, so it
+ * costs little of the API's hourly budget, shared with every page.
+ */
 export const MINE_QUERY = `query {
-  authored: search(query: "is:pr is:open archived:false author:@me sort:updated-desc", type: ISSUE, first: ${PER_SEARCH}) { nodes { ${FIELDS} } }
-  asked: search(query: "is:pr is:open archived:false review-requested:@me sort:updated-desc", type: ISSUE, first: ${PER_SEARCH}) { nodes { ${FIELDS} } }
+  authored: search(query: "is:pr is:open archived:false author:@me sort:updated-desc", type: ISSUE, first: ${PER_SEARCH}) { nodes { ${AUTHORED} } }
+  asked: search(query: "is:pr is:open archived:false review-requested:@me sort:updated-desc", type: ISSUE, first: ${PER_SEARCH}) { nodes { ${ASKED} } }
 }`;
 
 export interface RawMinePull {

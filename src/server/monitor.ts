@@ -382,7 +382,12 @@ const REVIEW_STATE: Record<string, string> = {
  * What one search found someone doing, of its kind: by them, at its own moment. For pushes, each of
  * their commits to the pull request since `since`.
  */
-export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem[], since = ''): Found[] {
+export function buildFromSearch(
+  kind: MonitorKind,
+  login: string,
+  items: (RawItem | null)[],
+  since = '',
+): Found[] {
   const me = (who: { login: string } | null | undefined) => who?.login.toLowerCase() === login.toLowerCase();
   // Reviews, comments and commits come with the item, older ones too: only those since the last look
   // count, or one already told would be told again once it's no longer remembered as seen.
@@ -391,7 +396,8 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
   const pushedRecently = (madeAt: string) => Date.parse(madeAt) >= from - PUSH_LAG_MS;
   const found: Found[] = [];
   for (const item of items) {
-    if (!item.url || !item.repository) continue;
+    // Null beside partial data, as for an organization the token isn't authorized for.
+    if (!item?.url || !item.repository) continue;
     const base = {
       login,
       kind,
@@ -564,7 +570,12 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
     if (stored.mineState) store.write({ ...stored, mineState: undefined });
     return;
   }
-  let data: { authored: { nodes: RawMinePull[] } | null; asked: { nodes: RawMinePull[] } | null };
+  // A search's nodes can be null beside the rest (an organization the token isn't authorized for):
+  // those are left out.
+  let data: {
+    authored: { nodes: (RawMinePull | null)[] } | null;
+    asked: { nodes: (RawMinePull | null)[] } | null;
+  };
   try {
     data = await gh.graphql(MINE_QUERY, {});
   } catch {
@@ -574,7 +585,10 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
   if (!data.authored || !data.asked) return;
   const result = buildFromMine(
     store.viewer,
-    { authored: data.authored.nodes, asked: data.asked.nodes },
+    {
+      authored: data.authored.nodes.filter((p): p is RawMinePull => p != null),
+      asked: data.asked.nodes.filter((p): p is RawMinePull => p != null),
+    },
     stored.mineState,
     settings,
     now,
