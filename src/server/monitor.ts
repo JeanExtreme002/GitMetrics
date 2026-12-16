@@ -747,6 +747,8 @@ async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
     notifications = [...result.notifications, ...notifications];
     repoState[k] = check.state;
     if (check.etag) etags[actionsKey(r.repo)] = check.etag;
+    // Its runs' ETag goes with what they taught: asked again, they're read whole and learnt.
+    if (!r.kinds.includes('actions-failed')) delete etags[actionsKey(r.repo)];
     if (check.complete) checkedAt[k] = now.toISOString();
   }
   notifications.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

@@ -459,6 +459,48 @@ describe('checking every repository monitored', () => {
   });
 });
 
+describe('a kind turned off and on again', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'gitmetrics-monitor-repos-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('learns afresh: the sites that came while it was off are not told at once', async () => {
+    let referrers = [{ referrer: 'google.com', count: 40 }];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/graphql'))
+        return Response.json({ data: { r0: { stargazerCount: 1, createdAt: SINCE } } });
+      if (url.includes('/traffic/popular/referrers')) return Response.json(referrers);
+      return Response.json({ message: 'Not Found' }, { status: 404 });
+    }) as typeof fetch;
+    const gh = new GitHubClient('token', fetchImpl);
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    const choice = (kinds: WatchedRepo['kinds']) => ({
+      repo: 'octo/app',
+      avatarUrl: 'https://avatars/octo',
+      kinds,
+      labels: [],
+    });
+    const hour = 60 * 60_000;
+    store.watchRepo(choice(['new-referrer']), NOW);
+    await checkMonitored(gh, store, NOW);
+
+    // Off for a while, as sites come and go.
+    store.watchRepo(choice(['repo-release']));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + hour));
+    expect(store.read().repoState['repo:octo/app']?.referrers).toBeUndefined();
+    referrers = [...referrers, { referrer: 'news.example', count: 900 }];
+
+    // On again: what's there now is learnt, not told.
+    store.watchRepo(choice(['repo-release', 'new-referrer']));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 2 * hour));
+    expect(store.view().notifications).toEqual([]);
+  });
+});
+
 describe('the repository monitoring routes', () => {
   let dir: string;
   beforeEach(() => {

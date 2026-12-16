@@ -22,6 +22,11 @@ export const REVIEW_DAYS = [1, 2, 3, 7];
 const DAY_MS = 86_400_000;
 /** Pull requests read in each search: as many as the pull requests page shows per filter. */
 const PER_SEARCH = 30;
+/**
+ * Pull requests remembered: those read now, and others still remembered from before (outside the
+ * latest 30 now, as an older one is until a review brings it back), the most recent first.
+ */
+const MAX_PULLS = 200;
 
 /** What a pull request of yours waited on the last time: only a change is news. */
 export interface PullState {
@@ -29,6 +34,11 @@ export interface PullState {
   /** Null while GitHub hasn't worked it out: only a known "no" turning to "yes" is a new conflict. */
   conflicts: boolean | null;
   checks: 'success' | 'failure' | 'pending' | null;
+  /**
+   * Whether its checks last passed (false) or failed (true), kept while they run again after a
+   * push: only passing turning to failing is news, not each push to one that keeps failing.
+   */
+  failing?: boolean | null;
   /**
    * The approvals and requests for changes it had, each as who and when: one not among them is new.
    * GitHub's decision alone can't tell, as it's only given where reviews are required.
@@ -148,10 +158,21 @@ export function buildFromMine(
           ? false
           : (was?.conflicts ?? null);
     const reviews = verdicts(pull, viewer);
+    const checks = checksOf(pull);
+    // What they last came to, kept through a run: a state kept before this says it by its checks.
+    const wasFailing =
+      was?.failing !== undefined
+        ? was.failing
+        : was?.checks === 'failure'
+          ? true
+          : was?.checks === 'success'
+            ? false
+            : null;
     const current: PullState = {
       decision: pull.reviewDecision ?? null,
       conflicts,
-      checks: checksOf(pull),
+      checks,
+      failing: checks === 'failure' ? true : checks === 'success' ? false : (wasFailing ?? null),
       reviews: reviews.map(verdictKey),
     };
     state[pull.url] = current;
@@ -191,7 +212,7 @@ export function buildFromMine(
         at,
       });
     }
-    if (current.checks === 'failure' && was.checks !== 'failure') {
+    if (current.checks === 'failure' && wasFailing === false) {
       found.push({
         ...base,
         kind: 'mine-checks',
@@ -222,6 +243,11 @@ export function buildFromMine(
       detail: `asked ${days === 1 ? 'a day' : `${days} days`} ago`,
       at,
     });
+  }
+  // Those not read now are still remembered, so one outside the latest 30 is known when it's back.
+  for (const [url, kept] of Object.entries(known ?? {})) {
+    if (Object.keys(state).length >= MAX_PULLS) break;
+    if (!state[url]) state[url] = kept;
   }
   return { found, state };
 }

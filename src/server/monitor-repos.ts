@@ -451,8 +451,14 @@ export async function readRepos(
   now: Date,
 ): Promise<Map<string, RepoCheck>> {
   const checks = new Map<string, RepoCheck>();
-  for (const r of repos)
-    checks.set(repoKey(r.watched.repo), { found: [], state: { ...r.state }, complete: true });
+  for (const r of repos) {
+    const state = { ...r.state };
+    // What a kind that's off had learnt is forgotten, so turned on again it learns afresh rather
+    // than telling at once what came meanwhile.
+    if (!r.watched.kinds.includes('new-referrer')) delete state.referrers;
+    if (!r.watched.kinds.includes('actions-failed')) delete state.workflows;
+    checks.set(repoKey(r.watched.repo), { found: [], state, complete: true });
+  }
   const parts = Array.from({ length: Math.ceil(repos.length / PER_QUERY) }, (_, i) =>
     repos.slice(i * PER_QUERY, (i + 1) * PER_QUERY),
   );

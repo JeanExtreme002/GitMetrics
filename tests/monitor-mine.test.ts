@@ -38,6 +38,7 @@ const was = (overrides: Partial<PullState> = {}): Record<string, PullState> => (
     decision: 'REVIEW_REQUIRED',
     conflicts: false,
     checks: 'success',
+    failing: false,
     reviews: [],
     ...overrides,
   },
@@ -160,6 +161,48 @@ describe('your pull requests', () => {
     expect(buildFromMine('me', { authored: [approved], asked: [] }, older, DEFAULT_MINE, NOW).found).toEqual(
       [],
     );
+  });
+
+  it('checks that keep failing are told once, not on every push that sets them running again', () => {
+    const at = (state: string) =>
+      pull({ commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] } });
+    let known = was({ checks: 'failure', failing: true });
+    for (const state of ['PENDING', 'FAILURE', 'PENDING', 'FAILURE']) {
+      const next = buildFromMine('me', { authored: [at(state)], asked: [] }, known, DEFAULT_MINE, NOW);
+      expect(next.found).toEqual([]);
+      known = next.state;
+    }
+    // Passing again, then failing after a push: told.
+    for (const [state, told] of [
+      ['SUCCESS', 0],
+      ['PENDING', 0],
+      ['FAILURE', 1],
+    ] as const) {
+      const next = buildFromMine('me', { authored: [at(state)], asked: [] }, known, DEFAULT_MINE, NOW);
+      expect(next.found).toHaveLength(told);
+      known = next.state;
+    }
+  });
+
+  it('one outside the latest 30 is still known, so a review that brings it back is told', () => {
+    const elsewhere = {
+      ...was(),
+      'https://github.com/octo/app/pull/1': was()['https://github.com/octo/app/pull/7']!,
+    };
+    // Read now: only #1; #7 is outside the window, and kept.
+    const now = buildFromMine(
+      'me',
+      { authored: [pull({ url: 'https://github.com/octo/app/pull/1', number: 1 })], asked: [] },
+      elsewhere,
+      DEFAULT_MINE,
+      NOW,
+    );
+    expect(Object.keys(now.state).sort()).toEqual([
+      'https://github.com/octo/app/pull/1',
+      'https://github.com/octo/app/pull/7',
+    ]);
+    const back = buildFromMine('me', { authored: [approved], asked: [] }, now.state, DEFAULT_MINE, NOW);
+    expect(back.found.map((f) => f.kind)).toEqual(['mine-approved']);
   });
 
   it('a conflict found once GitHub works it out is not news: it may have been there all along', () => {
