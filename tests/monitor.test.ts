@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
 import { GitHubClient } from '../src/server/github';
+import { DEFAULT_MINE } from '../src/server/monitor-mine';
 import {
   MonitorStore,
   buildFromEvents,
@@ -83,6 +84,10 @@ describe('what a search found', () => {
     ];
     const found = buildFromSearch('pr-merged', 'jane', items);
     expect(found.map((f) => f.number)).toEqual([7]);
+  });
+
+  it('passes over a null result GitHub leaves beside the rest', () => {
+    expect(buildFromSearch('pr-opened', 'jane', [null, pull()])).toHaveLength(1);
   });
 
   it('closed by them, from who closed it', () => {
@@ -302,6 +307,47 @@ describe('turning findings into notifications', () => {
   });
 });
 
+describe('a kind turned on for someone already monitored', () => {
+  it('counts from when it was turned on, not from when monitoring began', () => {
+    const later = '2026-03-05T00:00:00.000Z';
+    const person = watched({ kinds: ['pr-opened', 'released'], kindsSince: { released: later } });
+    const found = [
+      {
+        login: 'jane',
+        kind: 'released' as const,
+        title: 'v1',
+        repo: 'octo/app',
+        number: null,
+        url: 'https://r/1',
+        detail: 'v1',
+        at: '2026-03-02T00:00:00Z',
+      },
+      {
+        login: 'jane',
+        kind: 'released' as const,
+        title: 'v2',
+        repo: 'octo/app',
+        number: null,
+        url: 'https://r/2',
+        detail: 'v2',
+        at: '2026-03-06T00:00:00Z',
+      },
+      {
+        login: 'jane',
+        kind: 'pr-opened' as const,
+        title: 'Add search',
+        repo: 'octo/app',
+        number: 7,
+        url: 'https://p/7',
+        detail: null,
+        at: AFTER,
+      },
+    ];
+    const { notifications } = newNotifications(person, found, new Set());
+    expect(notifications.map((n) => n.title).sort()).toEqual(['Add search', 'v2']);
+  });
+});
+
 describe('the store', () => {
   let dir: string;
   beforeEach(() => {
@@ -319,7 +365,15 @@ describe('the store', () => {
     };
     store.watch(person, new Date(SINCE));
     store.watch({ ...person, kinds: ['pr-merged'] }, new Date('2026-03-02T00:00:00Z'));
-    expect(store.view().watched).toEqual([{ ...person, kinds: ['pr-merged'], since: SINCE }]);
+    // Monitoring's start is kept; merges, turned on now, count from now.
+    expect(store.view().watched).toEqual([
+      {
+        ...person,
+        kinds: ['pr-merged'],
+        since: SINCE,
+        kindsSince: { 'pr-merged': '2026-03-02T00:00:00.000Z' },
+      },
+    ]);
     store.watch({ ...person, scope: { kind: 'account', name: 'octo' } }, new Date('2026-03-03T00:00:00Z'));
     expect(store.view().watched[0]?.since).toBe('2026-03-03T00:00:00.000Z');
   });
@@ -377,6 +431,8 @@ describe('checking everyone monitored', () => {
 
   it('one query for every search, events with their ETag, and each thing told once', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({
       ...store.read(),
       watched: [watched({ kinds: ['pr-opened', 'pr-merged', 'created-ref'] })],
@@ -399,6 +455,8 @@ describe('checking everyone monitored', () => {
 
   it('a search GitHub failed beside the others leaves its person unchecked, to be asked again', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({ ...store.read(), watched: [watched({ kinds: ['pr-opened', 'pr-merged'] })] });
     const partly = (async () =>
       Response.json({
@@ -413,6 +471,8 @@ describe('checking everyone monitored', () => {
 
   it('asks in parts GitHub can answer in time; a part that fails leaves only its people unchecked', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     // Four kinds each: three people fill a part of 12 searches, and the fourth has one of their own.
     const kinds = ['pr-opened', 'pr-pushed', 'pr-merged', 'pr-reviewed'] as const;
     const people = ['ana', 'bo', 'cy', 'di'].map((login) => watched({ login, kinds: [...kinds] }));
@@ -436,6 +496,8 @@ describe('checking everyone monitored', () => {
 
   it('lets go of what was found for someone changed or stopped during the check', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({ ...store.read(), watched: [watched()] });
     const changing = (async () => {
       // Where they're monitored changes while GitHub answers.
@@ -449,6 +511,8 @@ describe('checking everyone monitored', () => {
 
   it('marks no one checked when GitHub fails, so the next check looks back as far', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({ ...store.read(), watched: [watched()] });
     const failing = (async () => Response.json({ message: 'Boom' }, { status: 502 })) as typeof fetch;
     await checkMonitored(new GitHubClient('token', failing), store);
@@ -504,7 +568,7 @@ describe('the monitoring routes', () => {
     expect((await (await send('/api/monitor')).json()).watched).toHaveLength(1);
 
     const stopped = await (await send('/api/monitor/jane', { method: 'DELETE' })).json();
-    expect(stopped).toEqual({ watched: [], notifications: [], unread: 0 });
+    expect(stopped).toEqual({ watched: [], repos: [], mine: DEFAULT_MINE, notifications: [], unread: 0 });
   });
 
   it("keeps each account's own: another signed in sees none of it", async () => {
@@ -513,7 +577,13 @@ describe('the monitoring routes', () => {
     await asOcto('/api/monitor/jane', { method: 'PUT', body: JSON.stringify(choice) });
 
     const asBo = await setup('bo');
-    expect(await (await asBo('/api/monitor')).json()).toEqual({ watched: [], notifications: [], unread: 0 });
+    expect(await (await asBo('/api/monitor')).json()).toEqual({
+      watched: [],
+      repos: [],
+      mine: DEFAULT_MINE,
+      notifications: [],
+      unread: 0,
+    });
     expect(new MonitorStore(dir, 'octo').view().watched).toHaveLength(1);
   });
 

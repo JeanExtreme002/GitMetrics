@@ -1,14 +1,27 @@
 import path from 'node:path';
-import { MONITOR_KINDS } from '../shared/types.js';
+import { MINE_KINDS, MONITOR_KINDS, REPO_MONITOR_KINDS } from '../shared/types.js';
 import type {
   ActivityScope,
+  MineKind,
+  MineSettings,
   MonitorKind,
   MonitorNotification,
   MonitorResponse,
+  RepoMonitorKind,
   Watched,
+  WatchedRepo,
 } from '../shared/types.js';
 import type { GitHubClient } from './github.js';
 import { qualifier } from './metrics/activity.js';
+import { DEFAULT_MINE, MINE_QUERY, type PullState, type RawMinePull, buildFromMine } from './monitor-mine.js';
+import {
+  STARS_READ,
+  type RepoFound,
+  type RepoState,
+  actionsKey,
+  readRepos,
+  repoKey,
+} from './monitor-repos.js';
 import { readJson, writePrivate } from './store.js';
 import { mapLimit } from './util.js';
 
@@ -61,14 +74,58 @@ const FROM_EVENTS: MonitorKind[] = ['created-ref', 'released'];
 
 interface StoredMonitor {
   watched: Watched[];
+  repos: WatchedRepo[];
   notifications: MonitorNotification[];
+  /** What was told already, by person (their login) or repository (repo:owner/name). */
   seen: Record<string, string[]>;
   checkedAt: Record<string, string>;
+  /** By person, for their events; and by repository (actions:owner/name), for its runs. */
   etags: Record<string, string>;
+  /** What each repository's checks learnt, by repo:owner/name. */
+  repoState: Record<string, RepoState>;
+  /** What you're told about your pull requests: unset, everything. */
+  mine?: MineSettings;
+  /** What each of your open pull requests waited on the last time, by its link; unset before the first look. */
+  mineState?: Record<string, PullState>;
+  /** When your review was asked, as last seen, by each pull request asking it. */
+  mineAsked?: Record<string, string>;
+  /** The days a review asked of you could wait at the last look: changed, what then waits is learnt. */
+  mineReviewDays?: number;
 }
+
+/** What was told about your pull requests, among what was seen: no login has a colon. */
+const MINE_SEEN = 'mine:pulls';
 
 const key = (login: string) => login.toLowerCase();
 const isKind = (kind: unknown): kind is MonitorKind => (MONITOR_KINDS as readonly unknown[]).includes(kind);
+const isRepoKind = (kind: unknown): kind is RepoMonitorKind =>
+  (REPO_MONITOR_KINDS as readonly unknown[]).includes(kind);
+const isMineKind = (kind: unknown): kind is MineKind => (MINE_KINDS as readonly unknown[]).includes(kind);
+const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * When each kind now chosen was turned on, for those turned on after monitoring began: a kind
+ * already on keeps its own, and one added now starts now. A kind on from the start needs none.
+ */
+function kindsSinceFor<K extends string>(
+  kinds: K[],
+  existing: { kinds: K[]; since: string; kindsSince?: Partial<Record<K, string>> } | undefined,
+  now: Date,
+): Partial<Record<K, string>> | undefined {
+  if (!existing) return undefined;
+  const since: Partial<Record<K, string>> = {};
+  for (const kind of kinds) {
+    if (!existing.kinds.includes(kind)) since[kind] = now.toISOString();
+    else if (existing.kindsSince?.[kind]) since[kind] = existing.kindsSince[kind];
+  }
+  return Object.keys(since).length ? since : undefined;
+}
+
+/** From when a kind counts: when it was turned on, or else when monitoring began. */
+const kindStart = <K extends string>(
+  w: { since: string; kindsSince?: Partial<Record<K, string>> },
+  kind: K,
+) => Date.parse(w.kindsSince?.[kind] ?? w.since);
 
 /**
  * Who you monitor and what they did, in ~/.gitmetrics/monitor/<you>.json: one file per GitHub
@@ -78,24 +135,34 @@ const isKind = (kind: unknown): kind is MonitorKind => (MONITOR_KINDS as readonl
 export class MonitorStore {
   private readonly file: string;
 
-  constructor(dir: string, viewer: string) {
+  constructor(
+    dir: string,
+    /** Whose it is: their pull requests, and the reviews asked of them. */
+    readonly viewer: string,
+  ) {
     this.file = path.join(dir, 'monitor', `${viewer.toLowerCase()}.json`);
   }
 
   read(): StoredMonitor {
     const stored: StoredMonitor = {
       watched: [],
+      repos: [],
       notifications: [],
       seen: {},
       checkedAt: {},
       etags: {},
+      repoState: {},
       ...readJson<Partial<StoredMonitor>>(this.file, {}),
     };
     // A kind no longer offered is let go of, rather than shown as a choice that isn't there.
     return {
       ...stored,
       watched: stored.watched.map((w) => ({ ...w, kinds: w.kinds.filter(isKind) })),
-      notifications: stored.notifications.filter((n) => isKind(n.kind)),
+      repos: stored.repos.map((r) => ({ ...r, kinds: r.kinds.filter(isRepoKind) })),
+      notifications: stored.notifications.filter(
+        (n) => isKind(n.kind) || isRepoKind(n.kind) || isMineKind(n.kind),
+      ),
+      mine: stored.mine ? { ...stored.mine, kinds: stored.mine.kinds.filter(isMineKind) } : undefined,
     };
   }
 
@@ -104,8 +171,14 @@ export class MonitorStore {
   }
 
   view(): MonitorResponse {
-    const { watched, notifications } = this.read();
-    return { watched, notifications, unread: notifications.filter((n) => !n.read).length };
+    const { watched, repos, notifications, mine } = this.read();
+    return {
+      watched,
+      repos,
+      mine: mine ?? DEFAULT_MINE,
+      notifications,
+      unread: notifications.filter((n) => !n.read).length,
+    };
   }
 
   /** Starts monitoring someone, or changes what for; with no kinds, stops. */
@@ -117,7 +190,12 @@ export class MonitorStore {
     // Changing where starts over: what they did elsewhere before doesn't come in now.
     const sameScope = existing && JSON.stringify(existing.scope) === JSON.stringify(person.scope);
     const since = sameScope ? existing.since : now.toISOString();
-    this.write({ ...stored, watched: [...others, { ...person, since }] });
+    // A kind turned on now counts from now, not from when monitoring began.
+    const kindsSince = kindsSinceFor(person.kinds, sameScope ? existing : undefined, now);
+    this.write({
+      ...stored,
+      watched: [...others, { ...person, since, ...(kindsSince ? { kindsSince } : {}) }],
+    });
   }
 
   unwatch(login: string) {
@@ -131,6 +209,43 @@ export class MonitorStore {
       seen: without(stored.seen),
       checkedAt: without(stored.checkedAt),
       etags: without(stored.etags),
+    });
+  }
+
+  /** What you're told about your pull requests. */
+  setMine(mine: MineSettings) {
+    this.write({ ...this.read(), mine });
+  }
+
+  /** Starts monitoring a repository, or changes what for; with no kinds, stops. */
+  watchRepo(repo: Omit<WatchedRepo, 'since'>, now = new Date()) {
+    if (!repo.kinds.length) return this.unwatchRepo(repo.repo);
+    const stored = this.read();
+    const existing = stored.repos.find((r) => sameRepo(r.repo, repo.repo));
+    const others = stored.repos.filter((r) => !sameRepo(r.repo, repo.repo));
+    // A kind turned on now counts from now, not from when monitoring began.
+    const kindsSince = kindsSinceFor(repo.kinds, existing, now);
+    this.write({
+      ...stored,
+      repos: [
+        ...others,
+        { ...repo, since: existing?.since ?? now.toISOString(), ...(kindsSince ? { kindsSince } : {}) },
+      ],
+    });
+  }
+
+  unwatchRepo(repo: string) {
+    const stored = this.read();
+    const keys = new Set([repoKey(repo), actionsKey(repo)]);
+    const without = <T>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([k]) => !keys.has(k)));
+    this.write({
+      ...stored,
+      repos: stored.repos.filter((r) => !sameRepo(r.repo, repo)),
+      seen: without(stored.seen),
+      checkedAt: without(stored.checkedAt),
+      etags: without(stored.etags),
+      repoState: without(stored.repoState),
     });
   }
 
@@ -269,7 +384,12 @@ const REVIEW_STATE: Record<string, string> = {
  * What one search found someone doing, of its kind: by them, at its own moment. For pushes, each of
  * their commits to the pull request since `since`.
  */
-export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem[], since = ''): Found[] {
+export function buildFromSearch(
+  kind: MonitorKind,
+  login: string,
+  items: (RawItem | null)[],
+  since = '',
+): Found[] {
   const me = (who: { login: string } | null | undefined) => who?.login.toLowerCase() === login.toLowerCase();
   // Reviews, comments and commits come with the item, older ones too: only those since the last look
   // count, or one already told would be told again once it's no longer remembered as seen.
@@ -278,7 +398,8 @@ export function buildFromSearch(kind: MonitorKind, login: string, items: RawItem
   const pushedRecently = (madeAt: string) => Date.parse(madeAt) >= from - PUSH_LAG_MS;
   const found: Found[] = [];
   for (const item of items) {
-    if (!item.url || !item.repository) continue;
+    // Null beside partial data, as for an organization the token isn't authorized for.
+    if (!item?.url || !item.repository) continue;
     const base = {
       login,
       kind,
@@ -392,11 +513,10 @@ export function newNotifications(
   found: Found[],
   seen: Set<string>,
 ): { notifications: MonitorNotification[]; seen: string[] } {
-  const since = Date.parse(person.since);
   const notifications: MonitorNotification[] = [];
   const pushes = new Map<string, Found[]>();
   for (const item of found) {
-    if (!person.kinds.includes(item.kind) || Date.parse(item.at) < since) continue;
+    if (!person.kinds.includes(item.kind) || Date.parse(item.at) < kindStart(person, item.kind)) continue;
     const id = `${item.kind}:${item.url}:${item.at}`;
     // Found again: told already, and remembered afresh, so what's still around is the last to go.
     if (seen.delete(id)) {
@@ -432,12 +552,88 @@ export function newNotifications(
   };
 }
 
-/** Checks everyone monitored once: their searches in a few queries, and the events of those who need them. */
+/** Checks everyone and every repository monitored, once. */
 export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now = new Date()) {
+  await checkPeople(gh, store, now);
+  await checkRepos(gh, store, now);
+  await checkMine(gh, store, now);
+}
+
+/**
+ * Checks your pull requests and the reviews asked of you once. The first look only learns: what
+ * they waited on, and the reviews already waiting, which were there before.
+ */
+async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
+  const stored = store.read();
+  const settings = stored.mine ?? DEFAULT_MINE;
+  if (!settings.kinds.length) {
+    // Off: what they waited on is forgotten, so turning it on again learns afresh rather than
+    // telling, as news, what changed while it was off.
+    if (stored.mineState) store.write({ ...stored, mineState: undefined });
+    return;
+  }
+  // A search's nodes can be null beside the rest (an organization the token isn't authorized for):
+  // those are left out.
+  let data: {
+    authored: { nodes: (RawMinePull | null)[] } | null;
+    asked: { nodes: (RawMinePull | null)[] } | null;
+  };
+  try {
+    data = await gh.graphql(MINE_QUERY, {});
+  } catch {
+    // Tried again in a minute.
+    return;
+  }
+  if (!data.authored || !data.asked) return;
+  const result = buildFromMine(
+    store.viewer,
+    {
+      authored: data.authored.nodes.filter((p): p is RawMinePull => p != null),
+      asked: data.asked.nodes.filter((p): p is RawMinePull => p != null),
+    },
+    stored.mineState,
+    settings,
+    now,
+    stored.mineAsked,
+  );
+  const fresh = store.read();
+  // Changed meanwhile: what was found is let go of, and found again next time as it is then.
+  if (JSON.stringify(fresh.mine ?? DEFAULT_MINE) !== JSON.stringify(settings)) return;
+  const seen = new Set(fresh.seen[MINE_SEEN] ?? []);
+  const first = !fresh.mineState;
+  // A shorter wait chosen: the reviews that now count were waiting already, and are learnt rather
+  // than told at once; one that comes to wait after is told.
+  const waitChanged = fresh.mineReviewDays !== undefined && fresh.mineReviewDays !== settings.reviewDays;
+  const notifications: MonitorNotification[] = [];
+  // Each found is remembered, of a kind that's off too: turned on later, what was already so (a
+  // review already waiting) isn't told all at once.
+  for (const item of result.found) {
+    if (seen.delete(item.id)) {
+      seen.add(item.id);
+      continue;
+    }
+    seen.add(item.id);
+    if (first || !settings.kinds.includes(item.kind)) continue;
+    if (waitChanged && item.kind === 'review-waiting') continue;
+    notifications.push({ ...item, read: false });
+  }
+  const all = [...notifications, ...fresh.notifications].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  store.write({
+    ...fresh,
+    notifications: all.slice(0, MAX_NOTIFICATIONS),
+    seen: { ...fresh.seen, [MINE_SEEN]: [...seen].slice(-MAX_SEEN) },
+    mineState: result.state,
+    mineAsked: result.asked,
+    mineReviewDays: settings.reviewDays,
+  });
+}
+
+/** Checks everyone monitored once: their searches in a few queries, and the events of those who need them. */
+async function checkPeople(gh: GitHubClient, store: MonitorStore, now: Date) {
   const stored = store.read();
   if (!stored.watched.length) return;
   // What each person was checked for: changed or stopped meanwhile, what was found is let go of.
-  const asked = (w: Watched) => JSON.stringify([w.scope, w.kinds, w.since]);
+  const asked = (w: Watched) => JSON.stringify([w.scope, w.kinds, w.since, w.kindsSince]);
   const checkedFor = new Map(stored.watched.map((w) => [key(w.login), asked(w)]));
   const sinceFor = (w: Watched) => {
     const checked = stored.checkedAt[key(w.login)];
@@ -526,5 +722,147 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
     seen,
     checkedAt,
     etags: freshEtags,
+  });
+}
+
+/** New stars told one by one up to this many in a check; more, as one: the latest, and how many others. */
+const STARS_ONE_BY_ONE = 3;
+
+/**
+ * Turns what was found for a repository into notifications: only of kinds asked for, since
+ * monitoring began, once; each with who did it, or else the repository's owner, pictured. Many new
+ * stars at once are told together.
+ */
+/** What a repository's monitor leaves out when you did it yourself: you know already. */
+const YOURS: RepoMonitorKind[] = ['new-star', 'repo-issue', 'repo-release', 'first-contribution'];
+
+export function newRepoNotifications(
+  watched: WatchedRepo,
+  found: RepoFound[],
+  seen: Set<string>,
+  /** Who you are: your own issues, releases and stars aren't told to you. */
+  viewer = '',
+): { notifications: MonitorNotification[]; seen: string[] } {
+  const notifications: MonitorNotification[] = [];
+  const stars: MonitorNotification[] = [];
+  for (const item of found) {
+    if (!watched.kinds.includes(item.kind) || Date.parse(item.at) < kindStart(watched, item.kind)) continue;
+    if (viewer && YOURS.includes(item.kind) && item.login.toLowerCase() === viewer.toLowerCase()) continue;
+    const id = item.id ?? `${item.kind}:${item.url}:${item.at}`;
+    if (seen.delete(id)) {
+      seen.add(id);
+      continue;
+    }
+    seen.add(id);
+    const notification: MonitorNotification = {
+      id,
+      login: item.login,
+      avatarUrl: item.avatarUrl || watched.avatarUrl,
+      kind: item.kind,
+      title: item.title,
+      repo: watched.repo,
+      number: item.number,
+      url: item.url,
+      detail: item.detail,
+      at: item.at,
+      read: false,
+    };
+    (item.kind === 'new-star' ? stars : notifications).push(notification);
+  }
+  if (stars.length > STARS_ONE_BY_ONE) {
+    const latest = stars.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a));
+    const others = stars.length - 1;
+    // Every star read is new: there may be more before them.
+    const more = stars.length >= STARS_READ ? '+' : '';
+    notifications.push({
+      ...latest,
+      url: `https://github.com/${watched.repo}/stargazers`,
+      detail: `and ${others.toLocaleString('en-US')}${more} others`,
+    });
+  } else {
+    notifications.push(...stars);
+  }
+  return { notifications, seen: [...seen].slice(-MAX_SEEN) };
+}
+
+/** Checks every repository monitored once, keeping what each told and learnt. */
+async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
+  const stored = store.read();
+  if (!stored.repos.length) return;
+  const asked = (r: WatchedRepo) => JSON.stringify([r.kinds, r.labels, r.since, r.kindsSince]);
+  const checkedFor = new Map(stored.repos.map((r) => [repoKey(r.repo), asked(r)]));
+  const sinceFor = (r: WatchedRepo) => {
+    const checked = stored.checkedAt[repoKey(r.repo)];
+    const from = checked ? Date.parse(checked) - OVERLAP_MS : Date.parse(r.since);
+    return new Date(Math.max(from, Date.parse(r.since))).toISOString();
+  };
+  const checks = await readRepos(
+    gh,
+    stored.repos.map((r) => ({
+      watched: r,
+      since: sinceFor(r),
+      state: stored.repoState[repoKey(r.repo)] ?? {},
+      etag: stored.etags[actionsKey(r.repo)],
+    })),
+    now,
+  );
+
+  // Kept as notifications, newest first; what was learnt kept for those unchanged meanwhile.
+  const fresh = store.read();
+  let notifications = fresh.notifications;
+  const seen = { ...fresh.seen };
+  const checkedAt = { ...fresh.checkedAt };
+  const etags = { ...fresh.etags };
+  const repoState = { ...fresh.repoState };
+  for (const r of fresh.repos) {
+    const k = repoKey(r.repo);
+    const check = checks.get(k);
+    if (!check || checkedFor.get(k) !== asked(r)) continue;
+    const result = newRepoNotifications(r, check.found, new Set(seen[k] ?? []), store.viewer);
+    seen[k] = result.seen;
+    notifications = [...result.notifications, ...notifications];
+    repoState[k] = check.state;
+    if (check.etag) etags[actionsKey(r.repo)] = check.etag;
+    // Its runs' ETag goes with what they taught: asked again, they're read whole and learnt.
+    if (!r.kinds.includes('actions-failed')) delete etags[actionsKey(r.repo)];
+    // Read whole: checked now. A search that came back full: read as far as its last, so the next
+    // window starts there.
+    if (check.complete)
+      checkedAt[k] = check.searchedTo
+        ? new Date(Math.min(now.getTime(), Date.parse(check.searchedTo) + OVERLAP_MS)).toISOString()
+        : now.toISOString();
+  }
+  // Renamed or moved: known by its new name from now on, with all it knew, so its searches find it.
+  let repos = fresh.repos;
+  for (const r of fresh.repos) {
+    const to = checks.get(repoKey(r.repo))?.renamed;
+    if (!to || checkedFor.get(repoKey(r.repo)) !== asked(r)) continue;
+    // Monitored by its new name already: the old one goes.
+    const taken = repos.some((x) => sameRepo(x.repo, to));
+    repos = taken ? repos.filter((x) => x !== r) : repos.map((x) => (x === r ? { ...x, repo: to } : x));
+    const move = <T>(record: Record<string, T>, from: string, into: string) => {
+      const kept = record[from];
+      delete record[from];
+      if (kept !== undefined && !taken) record[into] = kept;
+    };
+    // What was told is kept by ids that hold its name (and links holding it): said with the new one,
+    // so nothing is told again.
+    const old = new RegExp(r.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    const renamed = (id: string) => id.replace(old, (m) => (m === m.toLowerCase() ? to.toLowerCase() : to));
+    if (seen[repoKey(r.repo)]) seen[repoKey(r.repo)] = seen[repoKey(r.repo)]!.map(renamed);
+    move(seen, repoKey(r.repo), repoKey(to));
+    move(checkedAt, repoKey(r.repo), repoKey(to));
+    move(repoState, repoKey(r.repo), repoKey(to));
+    move(etags, actionsKey(r.repo), actionsKey(to));
+  }
+  notifications.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  store.write({
+    ...fresh,
+    repos,
+    notifications: notifications.slice(0, MAX_NOTIFICATIONS),
+    seen,
+    checkedAt,
+    etags,
+    repoState,
   });
 }

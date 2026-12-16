@@ -374,6 +374,8 @@ export interface IssueSearchResponse {
 
 export interface RepoDetails extends RepoSummary {
   defaultBranch: string;
+  /** Whether you can push to it: GitHub shows its traffic only then. */
+  canPush: boolean;
   license: string | null;
   homepage: string | null;
   sizeKb: number;
@@ -1075,21 +1077,87 @@ export interface Watched {
   kinds: MonitorKind[];
   /** When you started: nothing they did before counts. */
   since: string;
+  /** When each kind was turned on, for those turned on later: nothing of it before counts. */
+  kindsSince?: Partial<Record<MonitorKind, string>>;
 }
 
-/** Something someone you monitor did. */
+/**
+ * What can happen to a repository that you can be told about: its stars and traffic, which GitHub
+ * tells no one about, and what comes into it.
+ */
+export const REPO_MONITOR_KINDS = [
+  'new-star',
+  'stars-burst',
+  'views-burst',
+  'new-referrer',
+  'first-contribution',
+  'repo-issue',
+  'repo-release',
+  'actions-failed',
+] as const;
+export type RepoMonitorKind = (typeof REPO_MONITOR_KINDS)[number];
+
+/**
+ * What can happen to your own pull requests, or to one waiting on you, that you can be told about:
+ * what changes what they wait on.
+ */
+export const MINE_KINDS = [
+  'mine-approved',
+  'mine-changes',
+  'mine-conflicts',
+  'mine-checks',
+  'review-waiting',
+] as const;
+export type MineKind = (typeof MINE_KINDS)[number];
+
+/** What you're told about your pull requests, and after how long a review asked of you is waiting. */
+export interface MineSettings {
+  kinds: MineKind[];
+  /** Days a review asked of you waits before you're told. */
+  reviewDays: number;
+}
+
+/** What a notification can be about: someone you monitor, a repository, or your pull requests. */
+export type NotificationKind = MonitorKind | RepoMonitorKind | MineKind;
+
+/** A repository you monitor: for what, and from when. */
+export interface WatchedRepo {
+  /** Its owner and name, as owner/name. */
+  repo: string;
+  /** Its owner's picture. */
+  avatarUrl: string;
+  kinds: RepoMonitorKind[];
+  /** New issues only with one of these labels; none, every new issue. */
+  labels: string[];
+  /** When you started: nothing that came in before counts. */
+  since: string;
+  /** When each kind was turned on, for those turned on later: nothing of it before counts. */
+  kindsSince?: Partial<Record<RepoMonitorKind, string>>;
+}
+
+/**
+ * Something someone you monitor did, or something that happened to a repository you monitor. For a
+ * repository's, the login is who did it, when someone did (an issue's author, say), else empty, and
+ * the picture its owner's.
+ */
 export interface MonitorNotification {
   id: string;
   login: string;
   avatarUrl: string;
-  kind: MonitorKind;
-  /** The pull request's or issue's title; the branch, tag or release name; or the commit's message. */
+  kind: NotificationKind;
+  /**
+   * The pull request's or issue's title; the branch, tag or release name; the commit's message; the
+   * milestone or burst, as said ("500 stars"); the site sending visitors; or the workflow that failed.
+   */
   title: string;
   repo: string;
   /** The pull request's or issue's number, when it's one. */
   number: number | null;
   url: string;
-  /** For pushes, how many commits; for reviews, how it went. */
+  /**
+   * For pushes, how many commits; for reviews, how it went; for a burst, what's usual; for a site,
+   * how many it sent; for an issue, its labels; for a failed run, its branch and commit.
+   */
   detail: string | null;
   at: string;
   read: boolean;
@@ -1097,6 +1165,8 @@ export interface MonitorNotification {
 
 export interface MonitorResponse {
   watched: Watched[];
+  repos: WatchedRepo[];
+  mine: MineSettings;
   notifications: MonitorNotification[];
   unread: number;
 }
