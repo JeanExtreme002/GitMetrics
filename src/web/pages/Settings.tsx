@@ -141,6 +141,11 @@ export function Settings() {
   const navigate = useNavigate();
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const viewer = data?.viewer;
+  const homeChoices = useHomeChoices();
+  const homeChoosable =
+    homeChoices.ready &&
+    (homeChoices.accounts.length > 1 ||
+      Boolean(data?.home && viewer && data.home.toLowerCase() !== viewer.login.toLowerCase()));
   // Come from the bell's Settings: its part of the page in view.
   const { hash } = useLocation();
   useEffect(() => {
@@ -231,12 +236,15 @@ export function Settings() {
       )}
 
       <div className="settings-list">
-        <Row
-          title="Home page"
-          description="Whose work your home page is about: your own, or one of your organizations'."
-        >
-          <HomeSetting />
-        </Row>
+        {/* Only with something to choose: an organization, or a home page still about one you've left. */}
+        {homeChoosable && (
+          <Row
+            title="Home page"
+            description="Whose work your home page is about: your own, or one of your organizations'."
+          >
+            <HomeSetting />
+          </Row>
+        )}
 
         <Row title="Appearance" description="Follow your system, or pick a theme.">
           <SegmentedControl
