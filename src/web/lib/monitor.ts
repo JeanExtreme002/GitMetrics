@@ -75,12 +75,14 @@ export const KIND_GROUPS: { title: string; note?: string; kinds: { kind: Monitor
     {
       title: 'Pull requests',
       kinds: [
+        // In two columns, row by row: Opened, Merged and Reviewed on the left; Closed, Commented on
+        // and Pushed commits, which can be many, on the right, last.
         { kind: 'pr-opened', label: 'Opened' },
-        { kind: 'pr-pushed', label: 'Pushed commits' },
-        { kind: 'pr-merged', label: 'Merged' },
         { kind: 'pr-closed', label: 'Closed without merging' },
-        { kind: 'pr-reviewed', label: 'Reviewed' },
+        { kind: 'pr-merged', label: 'Merged' },
         { kind: 'pr-commented', label: 'Commented on' },
+        { kind: 'pr-reviewed', label: 'Reviewed' },
+        { kind: 'pr-pushed', label: 'Pushed commits' },
       ],
     },
     {
