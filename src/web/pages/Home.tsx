@@ -4,7 +4,9 @@ import {
   Avatar,
   Box,
   Button,
+  Center,
   Grid,
+  Loader,
   SegmentedControl,
   Skeleton,
   Group,
@@ -36,7 +38,7 @@ import { compact, num, percent } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
 import { ApiError, api } from '../lib/api';
-import { useHomeFocus, useSetHome } from '../lib/home';
+import { useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
 import {
   useAccount,
   useAccountRepos,
@@ -372,7 +374,55 @@ const OWNERS_AHEAD = 5;
 /** The home page: about your own work, or about the organization chosen for it. */
 export function Home() {
   const focus = useHomeFocus();
+  const { data: auth } = useAuth();
+  const choices = useHomeChoices();
+  // The picture it greets with, yours or the organization's (from the quick list of your accounts,
+  // so it's known at once): the page waits for it, rather than showing with a hole where it goes.
+  const picture = focus
+    ? choices.accounts.find((a) => a.login.toLowerCase() === focus.toLowerCase())?.avatarUrl
+    : auth?.viewer?.avatarUrl;
+  const ready = useImageReady(picture, Boolean(focus) && !choices.ready);
+  if (!ready) {
+    return (
+      <Center mih="60vh" aria-busy="true">
+        <Loader size="sm" type="dots" color="gray" aria-label="Loading" />
+      </Center>
+    );
+  }
   return focus ? <OrganizationHome org={focus} /> : <PersonalHome />;
+}
+
+/** How long a picture is waited for, at most: past it, the page shows all the same. */
+const PICTURE_WAIT_MS = 3000;
+
+/**
+ * Whether a picture has loaded (or failed, or taken too long), for a page to show only with it.
+ * `pending` holds it back while what it is isn't known yet.
+ */
+function useImageReady(src: string | undefined, pending: boolean): boolean {
+  const [done, setDone] = useState<string | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTimedOut(true), PICTURE_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!src) return;
+    let current = true;
+    const image = new Image();
+    const finish = () => current && setDone(src);
+    image.onload = finish;
+    image.onerror = finish;
+    image.src = src;
+    // Already in the browser's cache: ready at once.
+    if (image.complete) finish();
+    return () => {
+      current = false;
+    };
+  }, [src]);
+  if (timedOut) return true;
+  if (pending) return false;
+  return !src || done === src;
 }
 
 /**
@@ -388,6 +438,9 @@ function OrganizationHome({ org }: { org: string }) {
   const repos = useMemo(() => list.data?.repos ?? [], [list.data]);
   const sources = useMemo(() => repos.filter((r) => !r.fork).sort((a, b) => b.stars - a.stars), [repos]);
   const name = account.data?.name ?? org;
+  // The picture the page waited for, from the list of your accounts: drawn at once, from the cache.
+  const choices = useHomeChoices();
+  const picture = choices.accounts.find((a) => a.login.toLowerCase() === org.toLowerCase())?.avatarUrl;
   // GitHub refuses it to this sign-in (a token not authorized for its single sign-on, say) or can't
   // find it: as if you'd left it, the home page is about you again, and that's kept as the choice.
   const refused = [list.error, account.error].some(
@@ -406,7 +459,13 @@ function OrganizationHome({ org }: { org: string }) {
       <Group gap="lg" wrap="nowrap">
         {/* Its picture leads to its page too, as the button under the greeting does. */}
         <Link to={`/a/${org}`} aria-label={`Open ${name}'s page`} className="home-avatar-link">
-          <Avatar src={account.data?.avatarUrl} name={org} size={64} radius="md" className="home-avatar" />
+          <Avatar
+            src={picture ?? account.data?.avatarUrl}
+            name={org}
+            size={64}
+            radius="md"
+            className="home-avatar"
+          />
         </Link>
         <Box>
           <Title order={1} fz={30} fw={650} lts={-0.5}>
