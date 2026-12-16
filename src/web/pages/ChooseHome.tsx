@@ -1,6 +1,6 @@
-import { Avatar, Box, Loader, Skeleton, Stack, Text, Title, UnstyledButton } from '@mantine/core';
-import { useEffect } from 'react';
-import { useHomeChoices, useSetHome } from '../lib/home';
+import { Avatar, Box, Button, Loader, Skeleton, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import { useEffect, useRef } from 'react';
+import { useHomeChoices, useHomeForNow, useSetHome } from '../lib/home';
 import { useAuth } from '../lib/queries';
 import '../styles/choose-home.css';
 
@@ -13,19 +13,39 @@ export function ChooseHome() {
   const { data: auth } = useAuth();
   const choices = useHomeChoices();
   const choose = useSetHome();
+  const forNow = useHomeForNow();
   const viewer = auth?.viewer;
 
-  // No organization to choose from, or your accounts can't be read now: your own, without asking,
-  // rather than holding the app back; Settings can change it after.
-  const onlyYou = (choices.ready && choices.accounts.length === 1) || choices.failed;
+  // No organization to choose from: your own, saved, without asking. Tried once: failing, said so,
+  // with a way to try again, rather than asking again and again.
+  const onlyYou = choices.ready && choices.accounts.length === 1;
+  const tried = useRef(false);
   useEffect(() => {
-    if (onlyYou && viewer && !choose.isPending && !choose.isSuccess) choose.mutate(viewer.login);
+    if (!onlyYou || !viewer || tried.current) return;
+    tried.current = true;
+    choose.mutate(viewer.login);
   }, [onlyYou, viewer, choose]);
+  // Your accounts can't be read now: on to your own for this visit, nothing saved, so it's asked
+  // again once they can be.
+  useEffect(() => {
+    if (choices.failed && viewer) forNow(viewer.login);
+  }, [choices.failed, viewer, forNow]);
 
-  if (!viewer || onlyYou) {
+  if (!viewer || onlyYou || choices.failed) {
     return (
       <Box className="choose-home">
-        <Loader color="gray" size="sm" aria-label="Loading" />
+        {choose.isError ? (
+          <Stack align="center" gap="sm">
+            <Text c="red.6" size="sm">
+              {choose.error.message}
+            </Text>
+            <Button variant="default" size="xs" onClick={() => viewer && choose.mutate(viewer.login)}>
+              Try again
+            </Button>
+          </Stack>
+        ) : (
+          <Loader color="gray" size="sm" aria-label="Loading" />
+        )}
       </Box>
     );
   }

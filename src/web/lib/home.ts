@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { AuthStatus } from '../../shared/types';
 import { api, put } from './api';
 import { useAuth } from './queries';
@@ -40,6 +40,20 @@ export function useHomeChoices(): { ready: boolean; failed: boolean; accounts: H
   }, [auth, owners.data, owners.isError]);
 }
 
+/**
+ * Your own home page for this visit alone, nothing saved: what the first screen does when your
+ * accounts can't be read, so it asks again once they can.
+ */
+export function useHomeForNow() {
+  const client = useQueryClient();
+  // The same function every render, so an effect it's a dependency of doesn't run again for it.
+  return useCallback(
+    (login: string) =>
+      client.setQueryData<AuthStatus>(['auth'], (auth) => (auth ? { ...auth, home: login } : auth)),
+    [client],
+  );
+}
+
 /** Whose work the home page is about, saved: the page follows at once. */
 export function useSetHome() {
   const client = useQueryClient();
@@ -68,8 +82,12 @@ export function useHomeFocus(): string | null {
     Boolean(chosen) &&
     choices.ready &&
     !choices.accounts.some((a) => a.login.toLowerCase() === chosen!.toLowerCase());
+  // Once: failing, the home page is about you all the same, and it's tried again next visit.
+  const tried = useRef(false);
   useEffect(() => {
-    if (gone && login && !setHome.isPending) setHome.mutate(login);
+    if (!gone || !login || tried.current) return;
+    tried.current = true;
+    setHome.mutate(login);
   }, [gone, login, setHome]);
   return gone ? null : chosen;
 }

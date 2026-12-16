@@ -28,7 +28,7 @@ import {
 } from '@tabler/icons-react';
 import { useLocalStorage } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { RankingEntry, RankingResponse, RepoSummary } from '../../shared/types';
 import { RecentActivity, SectionTitle } from '../components/overview';
@@ -38,8 +38,9 @@ import { compact, num, percent } from '../lib/format';
 import { languageColor } from '../lib/languages';
 import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
 import { ApiError, api } from '../lib/api';
-import { useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
+import { useHomeChoices, useHomeFocus, useHomeForNow, useSetHome } from '../lib/home';
 import {
+  accountTotalsQuery,
   useAccount,
   useAccountRepos,
   useAuth,
@@ -452,11 +453,26 @@ function OrganizationHome({ org }: { org: string }) {
     (e) => e instanceof ApiError && (e.status === 403 || e.status === 404),
   );
   const setHome = useSetHome();
+  // Once: failing to save it, the home page is about you this visit all the same.
+  const forNow = useHomeForNow();
+  const tried = useRef(false);
   useEffect(() => {
-    if (refused && viewer && !setHome.isPending && !setHome.isSuccess) setHome.mutate(viewer.login);
-  }, [refused, viewer, setHome]);
+    if (!refused || !viewer || tried.current) return;
+    tried.current = true;
+    setHome.mutate(viewer.login, { onError: () => forNow(viewer.login) });
+  }, [refused, viewer, setHome, forNow]);
+  // Stars and forks of every repository: summed from the list when it holds them all; past the
+  // thousand it reads, the account's own totals, or none rather than a part's.
+  const partial = list.data?.complete === false;
+  const totals = useQuery({ ...accountTotalsQuery(org), enabled: partial });
+  const sum = (field: 'stars' | 'forks') =>
+    partial
+      ? totals.data?.totals
+        ? compact(totals.data.totals[field])
+        : '—'
+      : compact(repos.reduce((s, r) => s + r[field], 0));
   // Shown together, as on yours: the four numbers come in at once.
-  const loaded = Boolean(list.data && account.data);
+  const loaded = Boolean(list.data && account.data) && (!partial || !totals.isPending);
   const total = account.data?.repositories.total ?? repos.length;
 
   const header = (
@@ -501,13 +517,13 @@ function OrganizationHome({ org }: { org: string }) {
         <MiniStat
           label="Stars"
           icon={IconStar}
-          value={loaded ? compact(repos.reduce((s, r) => s + r.stars, 0)) : null}
+          value={loaded ? sum('stars') : null}
           hint="Across its repositories"
         />
         <MiniStat
           label="Forks"
           icon={IconGitFork}
-          value={loaded ? compact(repos.reduce((s, r) => s + r.forks, 0)) : null}
+          value={loaded ? sum('forks') : null}
           hint="People building on its work"
         />
       </Group>
