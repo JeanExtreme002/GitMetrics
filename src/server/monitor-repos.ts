@@ -98,21 +98,28 @@ export function starBurst(
 }
 
 /**
- * Whether its latest day of views (GitHub's, by UTC day) is a burst against the days before it:
- * the median, so one busy day before doesn't hide this one. Needs a week before it to say.
+ * Which of its latest two days of views (GitHub's, by UTC day: today, and the one that just
+ * ended) are a burst against the days before each: the median, so one busy day before doesn't hide
+ * it. Needs a week before it to say. Each day is told once, by its id.
  */
-export function viewsBurst(
+export function viewsBursts(
   days: { timestamp: string; count: number }[],
-): { day: string; count: number; usual: number } | null {
+): { day: string; count: number; usual: number }[] {
   const sorted = [...days].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  const last = sorted[sorted.length - 1];
-  const before = sorted.slice(0, -1).map((d) => d.count);
-  if (!last || before.length < 7) return null;
-  const ordered = [...before].sort((a, b) => a - b);
-  const mid = Math.floor(ordered.length / 2);
-  const usual = ordered.length % 2 ? ordered[mid]! : (ordered[mid - 1]! + ordered[mid]!) / 2;
-  if (last.count < BURST_VIEWS || last.count < BURST_TIMES * usual) return null;
-  return { day: last.timestamp.slice(0, 10), count: last.count, usual };
+  const bursts: { day: string; count: number; usual: number }[] = [];
+  // Today, as far as it's gone, and the day before, now whole: a day that ended between two
+  // hourly reads is weighed once more, finished. Each against the days before it.
+  for (const i of [sorted.length - 2, sorted.length - 1]) {
+    const day = sorted[i];
+    const before = sorted.slice(0, Math.max(0, i)).map((d) => d.count);
+    if (!day || before.length < 7) continue;
+    const ordered = [...before].sort((a, b) => a - b);
+    const mid = Math.floor(ordered.length / 2);
+    const usual = ordered.length % 2 ? ordered[mid]! : (ordered[mid - 1]! + ordered[mid]!) / 2;
+    if (day.count < BURST_VIEWS || day.count < BURST_TIMES * usual) continue;
+    bursts.push({ day: day.timestamp.slice(0, 10), count: day.count, usual });
+  }
+  return bursts;
 }
 
 /**
@@ -381,8 +388,8 @@ export function buildFromTraffic(
   const found: RepoFound[] = [];
   const traffic = `https://github.com/${watched.repo}/graphs/traffic`;
   const at = now.toISOString();
-  const burst = views && watched.kinds.includes('views-burst') ? viewsBurst(views) : null;
-  if (burst) {
+  const bursts = views && watched.kinds.includes('views-burst') ? viewsBursts(views) : [];
+  for (const burst of bursts) {
     found.push({
       kind: 'views-burst',
       id: `views-burst:${watched.repo.toLowerCase()}:${burst.day}`,

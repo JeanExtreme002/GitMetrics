@@ -733,15 +733,21 @@ const STARS_ONE_BY_ONE = 3;
  * monitoring began, once; each with who did it, or else the repository's owner, pictured. Many new
  * stars at once are told together.
  */
+/** What a repository's monitor leaves out when you did it yourself: you know already. */
+const YOURS: RepoMonitorKind[] = ['new-star', 'repo-issue', 'repo-release', 'first-contribution'];
+
 export function newRepoNotifications(
   watched: WatchedRepo,
   found: RepoFound[],
   seen: Set<string>,
+  /** Who you are: your own issues, releases and stars aren't told to you. */
+  viewer = '',
 ): { notifications: MonitorNotification[]; seen: string[] } {
   const notifications: MonitorNotification[] = [];
   const stars: MonitorNotification[] = [];
   for (const item of found) {
     if (!watched.kinds.includes(item.kind) || Date.parse(item.at) < kindStart(watched, item.kind)) continue;
+    if (viewer && YOURS.includes(item.kind) && item.login.toLowerCase() === viewer.toLowerCase()) continue;
     const id = item.id ?? `${item.kind}:${item.url}:${item.at}`;
     if (seen.delete(id)) {
       seen.add(id);
@@ -812,7 +818,7 @@ async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
     const k = repoKey(r.repo);
     const check = checks.get(k);
     if (!check || checkedFor.get(k) !== asked(r)) continue;
-    const result = newRepoNotifications(r, check.found, new Set(seen[k] ?? []));
+    const result = newRepoNotifications(r, check.found, new Set(seen[k] ?? []), store.viewer);
     seen[k] = result.seen;
     notifications = [...result.notifications, ...notifications];
     repoState[k] = check.state;

@@ -15,7 +15,7 @@ import {
   repoQuery,
   repoSearches,
   starBurst,
-  viewsBurst,
+  viewsBursts,
 } from '../src/server/monitor-repos';
 import type { RepoState } from '../src/server/monitor-repos';
 import type { WatchedRepo } from '../src/shared/types';
@@ -145,15 +145,20 @@ describe('traffic', () => {
   const days = (counts: number[]) =>
     counts.map((count, i) => ({ timestamp: `2026-03-${String(i + 1).padStart(2, '0')}T00:00:00Z`, count }));
 
-  it('a burst of views is its latest day against the median of the days before', () => {
-    expect(viewsBurst(days([20, 25, 18, 400, 22, 19, 21, 24, 260]))).toEqual({
-      day: '2026-03-09',
-      count: 260,
-      usual: 21.5,
-    });
-    expect(viewsBurst(days([20, 25, 18, 22, 19, 21, 24, 40]))).toBeNull();
+  it('a burst of views is a recent day against the median of the days before it', () => {
+    expect(viewsBursts(days([20, 25, 18, 400, 22, 19, 21, 24, 260]))).toEqual([
+      { day: '2026-03-09', count: 260, usual: 21.5 },
+    ]);
+    expect(viewsBursts(days([20, 25, 18, 22, 19, 21, 24, 40]))).toEqual([]);
     // Too few days before it to say what's usual.
-    expect(viewsBurst(days([2, 3, 500]))).toBeNull();
+    expect(viewsBursts(days([2, 3, 500]))).toEqual([]);
+  });
+
+  it('the day that ended between two reads is weighed whole, though today has begun', () => {
+    // Yesterday ended at 120, read at 40 an hour before midnight; today has only just begun.
+    expect(viewsBursts(days([20, 25, 18, 22, 19, 21, 24, 120, 3]))).toEqual([
+      { day: '2026-03-08', count: 120, usual: 21 },
+    ]);
   });
 
   it('a site seen with few views at first is told once it has enough', () => {
@@ -409,6 +414,29 @@ describe('what comes into a repository', () => {
     });
   });
 
+  it('what you did yourself is left out: your own issues, releases and stars', () => {
+    const w = watched({ kinds: ['repo-issue', 'repo-release', 'new-star', 'actions-failed'] });
+    const by = (kind: 'repo-issue' | 'repo-release' | 'new-star' | 'actions-failed', login: string) => ({
+      kind,
+      login,
+      title: kind,
+      number: null,
+      url: `https://x/${kind}/${login}`,
+      detail: null,
+      at: '2026-03-02T00:00:00Z',
+    });
+    const found = [
+      by('repo-issue', 'Octo'),
+      by('repo-release', 'octo'),
+      by('new-star', 'OCTO'),
+      by('repo-issue', 'ana'),
+      by('actions-failed', 'octo'),
+    ];
+    const told = newRepoNotifications(w, found, new Set(), 'octo').notifications;
+    // Others' issues are told, and a workflow failing still is, whoever pushed.
+    expect(told.map((n) => `${n.kind}:${n.login}`).sort()).toEqual(['actions-failed:octo', 'repo-issue:ana']);
+  });
+
   it('notifications only of kinds asked for, since monitoring began, each once', () => {
     const w = watched({ kinds: ['repo-release'] });
     const found = [
@@ -485,7 +513,7 @@ describe('checking every repository monitored', () => {
                     url: 'https://r/3',
                     publishedAt: '2026-03-10T11:59:00Z',
                     isDraft: false,
-                    author: { login: 'octo', avatarUrl: 'https://a/octo' },
+                    author: { login: 'ana', avatarUrl: 'https://a/ana' },
                   },
                 ],
               },
