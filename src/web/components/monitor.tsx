@@ -634,6 +634,8 @@ export function NotificationSettings() {
               w={96}
               aria-label="How long a review asked of you waits"
               data={REVIEW_WAITS}
+              // On the right, as in the monitor's other choices: the days stay lined up.
+              checkIconPosition="right"
               value={String(mine?.reviewDays ?? 2)}
               onChange={(v) => mine && v && change({ ...mine, reviewDays: Number(v) })}
               allowDeselect={false}
