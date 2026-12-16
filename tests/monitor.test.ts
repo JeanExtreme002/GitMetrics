@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
 import { GitHubClient } from '../src/server/github';
+import { DEFAULT_MINE } from '../src/server/monitor-mine';
 import {
   MonitorStore,
   buildFromEvents,
@@ -377,6 +378,8 @@ describe('checking everyone monitored', () => {
 
   it('one query for every search, events with their ETag, and each thing told once', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({
       ...store.read(),
       watched: [watched({ kinds: ['pr-opened', 'pr-merged', 'created-ref'] })],
@@ -399,6 +402,8 @@ describe('checking everyone monitored', () => {
 
   it('a search GitHub failed beside the others leaves its person unchecked, to be asked again', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({ ...store.read(), watched: [watched({ kinds: ['pr-opened', 'pr-merged'] })] });
     const partly = (async () =>
       Response.json({
@@ -413,6 +418,8 @@ describe('checking everyone monitored', () => {
 
   it('asks in parts GitHub can answer in time; a part that fails leaves only its people unchecked', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     // Four kinds each: three people fill a part of 12 searches, and the fourth has one of their own.
     const kinds = ['pr-opened', 'pr-pushed', 'pr-merged', 'pr-reviewed'] as const;
     const people = ['ana', 'bo', 'cy', 'di'].map((login) => watched({ login, kinds: [...kinds] }));
@@ -436,6 +443,8 @@ describe('checking everyone monitored', () => {
 
   it('lets go of what was found for someone changed or stopped during the check', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({ ...store.read(), watched: [watched()] });
     const changing = (async () => {
       // Where they're monitored changes while GitHub answers.
@@ -449,6 +458,8 @@ describe('checking everyone monitored', () => {
 
   it('marks no one checked when GitHub fails, so the next check looks back as far', async () => {
     const store = new MonitorStore(dir, 'octo');
+    // Only the people here: your own pull requests are checked apart.
+    store.setMine({ kinds: [], reviewDays: 2 });
     store.write({ ...store.read(), watched: [watched()] });
     const failing = (async () => Response.json({ message: 'Boom' }, { status: 502 })) as typeof fetch;
     await checkMonitored(new GitHubClient('token', failing), store);
@@ -504,7 +515,7 @@ describe('the monitoring routes', () => {
     expect((await (await send('/api/monitor')).json()).watched).toHaveLength(1);
 
     const stopped = await (await send('/api/monitor/jane', { method: 'DELETE' })).json();
-    expect(stopped).toEqual({ watched: [], repos: [], notifications: [], unread: 0 });
+    expect(stopped).toEqual({ watched: [], repos: [], mine: DEFAULT_MINE, notifications: [], unread: 0 });
   });
 
   it("keeps each account's own: another signed in sees none of it", async () => {
@@ -516,6 +527,7 @@ describe('the monitoring routes', () => {
     expect(await (await asBo('/api/monitor')).json()).toEqual({
       watched: [],
       repos: [],
+      mine: DEFAULT_MINE,
       notifications: [],
       unread: 0,
     });

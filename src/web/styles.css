@@ -837,10 +837,64 @@ a.bar-link:hover {
   padding-bottom: 0;
 }
 
+/* Notifications in Settings: each part folded to one line, a hairline between them. */
+.notify-fold + .notify-fold {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.notify-fold-head {
+  padding: 14px 0;
+}
+
+/* The room above the first and under the last is the row's own. */
+.notify-fold:first-child .notify-fold-head {
+  padding-top: 0;
+}
+
+.notify-fold:last-child .notify-fold-head[aria-expanded='false'] {
+  padding-bottom: 0;
+}
+
+/* Open, as much room under it before the line as above the line. */
+.notify-fold-body {
+  padding-bottom: 14px;
+}
+
+.notify-fold:last-child .notify-fold-body {
+  padding-bottom: 0;
+}
+
+.notify-fold-chevron {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+  transition: rotate 180ms ease;
+}
+
+.notify-fold-chevron[data-open] {
+  rotate: 180deg;
+}
+
+/* Its words centred on the control's folded height, so opening it moves them nowhere. */
+.setting-row.held {
+  align-items: start;
+}
+
+.setting-row.held > :first-child {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--folded, auto);
+}
+
 @media (max-width: 48em) {
   .setting-row {
     grid-template-columns: 1fr;
     gap: 14px;
+  }
+
+  /* One above the other: nothing beside it to be centred on. */
+  .setting-row.held > :first-child {
+    min-height: 0;
   }
 }
 
@@ -2108,7 +2162,14 @@ a.pull-row {
   transition: background 120ms ease;
 }
 
-.monitor-list > :last-child .monitor-row {
+/* In Settings, no line above the first either: the fold's own title is right above it. */
+.notify-monitoring {
+  border-top: 0;
+}
+
+/* No line under the last: a notification is wrapped, someone or something monitored isn't. */
+.monitor-list > :last-child .monitor-row,
+.monitor-list > .monitor-row:last-child {
   border-bottom: 0;
 }
 

@@ -4,7 +4,9 @@ import {
   Avatar,
   Box,
   Button,
+  Checkbox,
   CloseButton,
+  Collapse,
   Group,
   Indicator,
   Modal,
@@ -19,18 +21,19 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import {
-  IconArrowLeft,
   IconBell,
   IconBellCheck,
   IconBellPlus,
   IconBook2,
   IconBuilding,
+  IconChevronDown,
   IconWorld,
 } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type {
   ActivityScope,
+  MineSettings,
   MonitorKind,
   MonitorNotification,
   RepoMonitorKind,
@@ -40,6 +43,7 @@ import type {
 import { relative } from '../lib/format';
 import {
   KIND_GROUPS,
+  MINE_CHOICES,
   REPO_KIND_GROUPS,
   describe,
   inAppPath,
@@ -419,20 +423,15 @@ export function MonitorBell() {
   const { data } = useMonitor();
   const { read, clear } = useMonitorActions();
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<'notifications' | 'people'>('notifications');
   const unread = data?.unread ?? 0;
-  const watched = data?.watched ?? [];
-  const repos = data?.repos ?? [];
-  const monitoring = watched.length + repos.length;
-  // What the list showed while open: one that came in while it showed the people stays new.
+  const monitoring = (data?.watched.length ?? 0) + (data?.repos.length ?? 0);
+  // What the list showed while open.
   const shown = useRef(new Set<string>());
   useEffect(() => {
-    if (open && view === 'notifications') for (const n of data?.notifications ?? []) shown.current.add(n.id);
-  }, [open, view, data]);
+    if (open) for (const n of data?.notifications ?? []) shown.current.add(n.id);
+  }, [open, data]);
   const close = () => {
     setOpen(false);
-    // Back to what's new next time, once the box has gone.
-    setTimeout(() => setView('notifications'), 200);
     // Seen once the list closes, so what's new stays marked while it's open.
     const seen = (data?.notifications ?? [])
       .filter((n) => !n.read && shown.current.has(n.id))
@@ -464,7 +463,7 @@ export function MonitorBell() {
     >
       <Popover.Target>
         <Indicator label={unread > 9 ? '9+' : unread} size={16} disabled={!unread} color="red.7" offset={4}>
-          <Tooltip label="Notifications from what you monitor" disabled={open}>
+          <Tooltip label="Notifications" disabled={open}>
             <ActionIcon
               variant="subtle"
               color="gray"
@@ -478,117 +477,255 @@ export function MonitorBell() {
         </Indicator>
       </Popover.Target>
       <Popover.Dropdown p={0}>
-        {view === 'people' ? (
-          <>
-            <Group gap={8} px="md" py={10} wrap="nowrap">
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size="sm"
-                aria-label="Back to notifications"
-                onClick={() => setView('notifications')}
+        <>
+          <Group justify="space-between" px="md" py={10} wrap="nowrap">
+            <Text size="sm" fw={600}>
+              Notifications
+            </Text>
+            <Group gap="md" wrap="nowrap">
+              {/* What it tells you about, and who and what you monitor, in Settings. */}
+              <UnstyledButton
+                component={Link}
+                to="/settings#notifications"
+                className="group-action"
+                onClick={close}
               >
-                <IconArrowLeft size={16} />
-              </ActionIcon>
-              <Text size="sm" fw={600}>
-                Monitoring
-              </Text>
+                Settings
+              </UnstyledButton>
+              {!!data?.notifications.length && (
+                <UnstyledButton
+                  className="group-action"
+                  onClick={() => clear.mutate((data?.notifications ?? []).map((n) => n.id))}
+                >
+                  Clear all
+                </UnstyledButton>
+              )}
             </Group>
-            {monitoring ? (
-              <ScrollArea.Autosize
-                mah={380}
-                type="scroll"
-                scrollbars="y"
-                classNames={{ content: 'monitor-scroll' }}
-              >
-                <Box className="monitor-list">
-                  {repos.map((r) => (
-                    <WatchedRepoRow key={r.repo} repo={r} onOpen={close} />
-                  ))}
-                  {watched.map((w) => (
-                    <WatchedRow key={w.login} person={w} onOpen={close} />
-                  ))}
-                </Box>
-              </ScrollArea.Autosize>
-            ) : (
-              <Text size="sm" c="dimmed" px="md" pb="md">
-                You don’t monitor anything now.
-              </Text>
-            )}
-          </>
-        ) : (
-          <>
-            <Group justify="space-between" px="md" py={10} wrap="nowrap">
-              <Text size="sm" fw={600}>
-                Notifications
-              </Text>
-              <Group gap="md" wrap="nowrap">
-                {!!monitoring && (
-                  <UnstyledButton className="group-action" onClick={() => setView('people')}>
-                    Monitoring ({monitoring})
-                  </UnstyledButton>
-                )}
-                {!!data?.notifications.length && (
-                  <UnstyledButton
-                    className="group-action"
-                    onClick={() => clear.mutate((data?.notifications ?? []).map((n) => n.id))}
-                  >
-                    Clear all
-                  </UnstyledButton>
-                )}
-              </Group>
-            </Group>
-            {data?.notifications.length ? (
-              <ScrollArea.Autosize
-                mah={380}
-                type="scroll"
-                scrollbars="y"
-                classNames={{ content: 'monitor-scroll' }}
-              >
-                <Box className="monitor-list">
-                  {data.notifications.map((n) => (
-                    <NotificationRow
-                      key={n.id}
-                      notification={n}
-                      onOpen={close}
-                      onDismiss={() =>
-                        clear.mutateAsync([n.id]).then(
-                          () => true,
-                          () => false,
-                        )
-                      }
-                    />
-                  ))}
-                </Box>
-              </ScrollArea.Autosize>
-            ) : (
-              <Text size="sm" c="dimmed" px="md" pb="md">
-                {monitoring ? (
-                  'Nothing new yet. You’ll be told here when something you monitor happens.'
-                ) : (
-                  <>
-                    Monitor someone from{' '}
-                    <Anchor component={Link} to="/radar" size="sm" onClick={close}>
-                      Radar
-                    </Anchor>
-                    , or a repository from its page, to be told here what happens.
-                  </>
-                )}
-              </Text>
-            )}
-          </>
-        )}
+          </Group>
+          {data?.notifications.length ? (
+            <ScrollArea.Autosize
+              mah={380}
+              type="scroll"
+              scrollbars="y"
+              classNames={{ content: 'monitor-scroll' }}
+            >
+              <Box className="monitor-list">
+                {data.notifications.map((n) => (
+                  <NotificationRow
+                    key={n.id}
+                    notification={n}
+                    onOpen={close}
+                    onDismiss={() =>
+                      clear.mutateAsync([n.id]).then(
+                        () => true,
+                        () => false,
+                      )
+                    }
+                  />
+                ))}
+              </Box>
+            </ScrollArea.Autosize>
+          ) : (
+            <Text size="sm" c="dimmed" px="md" pb="md">
+              {monitoring ? (
+                'Nothing new yet. You’ll be told here about your pull requests and what you monitor.'
+              ) : (
+                <>
+                  Nothing new yet. You’ll be told here about your pull requests, and about anyone you monitor
+                  from{' '}
+                  <Anchor component={Link} to="/radar" size="sm" onClick={close}>
+                    Radar
+                  </Anchor>{' '}
+                  or any repository you monitor from its page.
+                </>
+              )}
+            </Text>
+          )}
+        </>
       </Popover.Dropdown>
     </Popover>
   );
 }
 
+/** How long a review asked of you can wait before you're told, as the server allows. */
+const REVIEW_WAITS = [
+  { value: '1', label: '1 day' },
+  { value: '2', label: '2 days' },
+  { value: '3', label: '3 days' },
+  { value: '7', label: '1 week' },
+];
+
+/**
+ * Notifications, in Settings: what you're told about your pull requests, shown at once, and who
+ * and what you monitor, folded to one line that says how many, so the page stays short.
+ */
+export function NotificationSettings() {
+  const { data } = useMonitor();
+  const { setMine } = useMonitorActions();
+  // Shown as chosen at once, sent as it changes; the server's own once it answers.
+  const [draft, setDraft] = useState<MineSettings | null>(null);
+  const mine = draft ?? data?.mine;
+  const [open, setOpen] = useState(false);
+  // Its height folded, given to the row it's in: what's beside it stays centred on that, so opening
+  // the list grows the row downwards and moves nothing else.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = root.current;
+    const row = el?.closest<HTMLElement>('.setting-row');
+    if (!el || !row) return;
+    // From its top to the foot of the last part's title: what it shows folded, open or not.
+    const hold = () => {
+      const title = el.querySelector<HTMLElement>('.notify-fold:last-child .notify-fold-head p');
+      if (!title) return;
+      const folded = title.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+      row.style.setProperty('--folded', `${Math.round(folded)}px`);
+    };
+    hold();
+    const watch = new ResizeObserver(hold);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const change = (next: MineSettings) => {
+    setDraft(next);
+    setMine.mutate(next, { onSettled: () => setDraft(null) });
+  };
+  const has = (kind: MineSettings['kinds'][number]) => Boolean(mine?.kinds.includes(kind));
+  const toggle = (kind: MineSettings['kinds'][number], on: boolean) =>
+    mine && change({ ...mine, kinds: on ? [...mine.kinds, kind] : mine.kinds.filter((k) => k !== kind) });
+  const people = data?.watched ?? [];
+  const repos = data?.repos ?? [];
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const monitoring = [
+    repos.length ? plural(repos.length, 'repository', 'repositories') : null,
+    people.length ? plural(people.length, 'person', 'people') : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return (
+    <Box className="notify-settings" ref={root}>
+      {/* Your pull requests: a few choices, shown at once. */}
+      <Box className="notify-fold">
+        <Text size="sm" fw={600} className="notify-fold-head">
+          Your pull requests
+        </Text>
+        <Box pt={10} className="notify-fold-body">
+          <SimpleGrid cols={{ base: 1, xs: 2 }} spacing={16} verticalSpacing={0}>
+            {MINE_CHOICES.map(({ kind, label }) => (
+              <Choice key={kind} label={label} checked={has(kind)} onChange={(c) => toggle(kind, c)} />
+            ))}
+          </SimpleGrid>
+          {/* A review asked of you, waiting: after how long, on the same line. */}
+          <Group gap={8} wrap="nowrap" mt={8}>
+            <Checkbox
+              color="teal"
+              size="sm"
+              radius="sm"
+              label="A review asked of you waits over"
+              checked={has('review-waiting')}
+              onChange={(e) => toggle('review-waiting', e.currentTarget.checked)}
+            />
+            <Select
+              size="xs"
+              w={96}
+              aria-label="How long a review asked of you waits"
+              data={REVIEW_WAITS}
+              value={String(mine?.reviewDays ?? 2)}
+              onChange={(v) => mine && v && change({ ...mine, reviewDays: Number(v) })}
+              allowDeselect={false}
+              disabled={!has('review-waiting')}
+              comboboxProps={{ withinPortal: true }}
+            />
+          </Group>
+        </Box>
+      </Box>
+      <Fold
+        title="Monitoring"
+        summary={monitoring || 'No one and nothing'}
+        open={open}
+        onToggle={() => setOpen(!open)}
+      >
+        {repos.length || people.length ? (
+          <Box className="monitor-list notify-monitoring">
+            {repos.map((r) => (
+              <WatchedRepoRow key={r.repo} repo={r} pl={0} />
+            ))}
+            {people.map((w) => (
+              <WatchedRow key={w.login} person={w} pl={0} />
+            ))}
+          </Box>
+        ) : (
+          <Text size="sm" c="dimmed">
+            Monitor someone from their profile, or a repository from its page.
+          </Text>
+        )}
+      </Fold>
+      {setMine.error && (
+        <Text size="sm" c="red.6" mt="xs">
+          {setMine.error.message}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
+/** One part of the notifications' settings: a line that says what it holds, unfolding to it. */
+function Fold({
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Box className="notify-fold">
+      <UnstyledButton className="notify-fold-head" onClick={onToggle} aria-expanded={open} w="100%">
+        <Group justify="space-between" wrap="nowrap" gap="sm">
+          <Text size="sm" fw={600}>
+            {title}
+          </Text>
+          <Group gap={6} wrap="nowrap" miw={0}>
+            <Text size="sm" c="dimmed" truncate>
+              {summary}
+            </Text>
+            <IconChevronDown
+              size={16}
+              stroke={1.7}
+              className="notify-fold-chevron"
+              data-open={open || undefined}
+            />
+          </Group>
+        </Group>
+      </UnstyledButton>
+      <Collapse expanded={open} transitionDuration={180}>
+        <Box pt={10} className="notify-fold-body">
+          {children}
+        </Box>
+      </Collapse>
+    </Box>
+  );
+}
+
 /** Someone you monitor: who and where; their page a click away, and a way to stop. */
-function WatchedRow({ person, onOpen }: { person: Watched; onOpen: () => void }) {
+function WatchedRow({
+  person,
+  onOpen,
+  pl = 'md',
+}: {
+  person: Watched;
+  onOpen?: () => void;
+  /** Room on its left: none in Settings, so it lines up with the heading above it. */
+  pl?: string | number;
+}) {
   const { unwatch } = useMonitorActions();
   const where = person.scope.kind === 'all' ? 'All of GitHub' : person.scope.name;
   return (
-    <Group gap={10} wrap="nowrap" px="md" py={8} className="monitor-row">
+    <Group gap={10} wrap="nowrap" pl={pl} pr="md" py={8} className="monitor-row">
       <UnstyledButton component={Link} to={`/a/${person.login}`} onClick={onOpen} miw={0} style={{ flex: 1 }}>
         <Group gap={10} wrap="nowrap">
           <Avatar src={person.avatarUrl} size={24} radius="xl" />
@@ -615,11 +752,19 @@ function WatchedRow({ person, onOpen }: { person: Watched; onOpen: () => void })
 }
 
 /** A repository you monitor: its page a click away, and a way to stop. */
-function WatchedRepoRow({ repo, onOpen }: { repo: WatchedRepo; onOpen: () => void }) {
+function WatchedRepoRow({
+  repo,
+  onOpen,
+  pl = 'md',
+}: {
+  repo: WatchedRepo;
+  onOpen?: () => void;
+  pl?: string | number;
+}) {
   const { unwatchRepo } = useMonitorActions();
   const [owner, name] = repo.repo.split('/');
   return (
-    <Group gap={10} wrap="nowrap" px="md" py={8} className="monitor-row">
+    <Group gap={10} wrap="nowrap" pl={pl} pr="md" py={8} className="monitor-row">
       <UnstyledButton component={Link} to={`/r/${repo.repo}`} onClick={onOpen} miw={0} style={{ flex: 1 }}>
         <Group gap={10} wrap="nowrap">
           <Avatar src={repo.avatarUrl} size={24} radius="sm" />

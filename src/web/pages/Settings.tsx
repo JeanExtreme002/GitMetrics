@@ -18,14 +18,15 @@ import {
 import { IconCheck, IconLogout, IconSettings, IconTrash } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { PageHeader, Toast } from '../components/ui';
 import { post } from '../lib/api';
 import { date, num, relative } from '../lib/format';
 import { useAuth, useRateLimit } from '../lib/queries';
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
+import { NotificationSettings } from '../components/monitor';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
@@ -68,13 +69,22 @@ function Row({
   title,
   description,
   children,
+  id,
+  held,
 }: {
   title: string;
   description: ReactNode;
   children: ReactNode;
+  /** Where a link can take you to it. */
+  id?: string;
+  /**
+   * What's on the left stays where it is when the control grows (it gives its folded height): the
+   * row grows downwards instead.
+   */
+  held?: boolean;
 }) {
   return (
-    <div className="setting-row">
+    <div className={held ? 'setting-row held' : 'setting-row'} id={id}>
       <Box>
         <Text fw={600} size="sm">
           {title}
@@ -95,6 +105,12 @@ export function Settings() {
   const navigate = useNavigate();
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const viewer = data?.viewer;
+  // Come from the bell's Settings: its part of the page in view.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === '#notifications')
+      document.getElementById('notifications')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [hash]);
 
   const signOut = async () => {
     await post('/auth/logout');
@@ -124,7 +140,7 @@ export function Settings() {
       <PageHeader
         title="Settings"
         icon={<IconSettings size={26} stroke={1.6} />}
-        description="Your account, API usage and the data GitMetrics keeps on this computer."
+        description="Your account, notifications, API usage and the data GitMetrics keeps on this computer."
       />
 
       {viewer && (
@@ -189,6 +205,15 @@ export function Settings() {
               { label: 'Dark', value: 'dark' },
             ]}
           />
+        </Row>
+
+        <Row
+          id="notifications"
+          held
+          title="Notifications"
+          description="What the bell tells you about, checked every minute while GitMetrics runs."
+        >
+          <NotificationSettings />
         </Row>
 
         <Row

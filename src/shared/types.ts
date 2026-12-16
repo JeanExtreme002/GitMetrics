@@ -1095,8 +1095,28 @@ export const REPO_MONITOR_KINDS = [
 ] as const;
 export type RepoMonitorKind = (typeof REPO_MONITOR_KINDS)[number];
 
-/** What a notification can be about: someone you monitor, or a repository. */
-export type NotificationKind = MonitorKind | RepoMonitorKind;
+/**
+ * What can happen to your own pull requests, or to one waiting on you, that you can be told about:
+ * what changes what they wait on.
+ */
+export const MINE_KINDS = [
+  'mine-approved',
+  'mine-changes',
+  'mine-conflicts',
+  'mine-checks',
+  'review-waiting',
+] as const;
+export type MineKind = (typeof MINE_KINDS)[number];
+
+/** What you're told about your pull requests, and after how long a review asked of you is waiting. */
+export interface MineSettings {
+  kinds: MineKind[];
+  /** Days a review asked of you waits before you're told. */
+  reviewDays: number;
+}
+
+/** What a notification can be about: someone you monitor, a repository, or your pull requests. */
+export type NotificationKind = MonitorKind | RepoMonitorKind | MineKind;
 
 /** A repository you monitor: for what, and from when. */
 export interface WatchedRepo {
@@ -1142,6 +1162,7 @@ export interface MonitorNotification {
 export interface MonitorResponse {
   watched: Watched[];
   repos: WatchedRepo[];
+  mine: MineSettings;
   notifications: MonitorNotification[];
   unread: number;
 }

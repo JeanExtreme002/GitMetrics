@@ -1,0 +1,212 @@
+import { MINE_KINDS } from '../shared/types.js';
+import type { MineKind, MineSettings } from '../shared/types.js';
+import { type RawListPull, reviewRequestedAt } from './metrics/mine.js';
+
+/*
+ * Your own pull requests, and the ones waiting on your review: told when what they wait on changes
+ * (approved, changes asked for, a conflict, checks starting to fail) and when a review asked of you
+ * has waited too long. Checked with everything else monitored, every minute, in one light query.
+ */
+
+/**
+ * Told about what changes on your pull requests until you choose otherwise; not about reviews
+ * waiting on you, which is asked for (after two days, unless another wait is chosen).
+ */
+export const DEFAULT_MINE: MineSettings = {
+  kinds: MINE_KINDS.filter((k) => k !== 'review-waiting'),
+  reviewDays: 2,
+};
+/** The waits that can be chosen, in days. */
+export const REVIEW_DAYS = [1, 2, 3, 7];
+
+const DAY_MS = 86_400_000;
+/** Pull requests read in each search: as many as the pull requests page shows per filter. */
+const PER_SEARCH = 30;
+
+/** What a pull request of yours waited on the last time: only a change is news. */
+export interface PullState {
+  decision: string | null;
+  /** Null while GitHub hasn't worked it out: only a known "no" turning to "yes" is a new conflict. */
+  conflicts: boolean | null;
+  checks: 'success' | 'failure' | 'pending' | null;
+}
+
+/** Something that changed on a pull request, before it's a notification. */
+export interface MineFound {
+  kind: MineKind;
+  id: string;
+  login: string;
+  avatarUrl: string;
+  title: string;
+  repo: string;
+  number: number;
+  url: string;
+  detail: string | null;
+  at: string;
+}
+
+const FIELDS = `... on PullRequest {
+  number title url isDraft createdAt reviewDecision mergeable
+  author { login avatarUrl }
+  repository { nameWithOwner owner { avatarUrl } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  latestOpinionatedReviews(first: 10) { nodes { state submittedAt url author { login avatarUrl } } }
+  timelineItems(last: 10, itemTypes: [REVIEW_REQUESTED_EVENT]) {
+    nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } } } }
+  }
+}`;
+
+/** Your open pull requests, and those asking for your review: only what tells what they wait on. */
+export const MINE_QUERY = `query {
+  authored: search(query: "is:pr is:open archived:false author:@me sort:updated-desc", type: ISSUE, first: ${PER_SEARCH}) { nodes { ${FIELDS} } }
+  asked: search(query: "is:pr is:open archived:false review-requested:@me sort:updated-desc", type: ISSUE, first: ${PER_SEARCH}) { nodes { ${FIELDS} } }
+}`;
+
+export interface RawMinePull {
+  number?: number;
+  title?: string;
+  url?: string;
+  isDraft?: boolean;
+  createdAt?: string;
+  reviewDecision?: string | null;
+  mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
+  author?: { login: string; avatarUrl: string } | null;
+  repository?: { nameWithOwner: string; owner: { avatarUrl: string } };
+  commits?: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+  latestOpinionatedReviews?: {
+    nodes: {
+      state: string;
+      submittedAt: string | null;
+      url: string;
+      author: { login: string; avatarUrl: string } | null;
+    }[];
+  };
+  timelineItems?: RawListPull['timelineItems'];
+}
+
+/** Its checks, as GitHub sums them up for its latest commit. */
+const checksOf = (pull: RawMinePull): PullState['checks'] => {
+  const state = pull.commits?.nodes[0]?.commit.statusCheckRollup?.state;
+  if (!state) return null;
+  if (state === 'SUCCESS') return 'success';
+  return state === 'FAILURE' || state === 'ERROR' ? 'failure' : 'pending';
+};
+
+/** What it waits on now, said shortly: nothing left, ready to merge. */
+export function whatIsLeft(state: PullState): string {
+  const left = [
+    state.conflicts ? 'conflicts' : null,
+    state.checks === 'failure' ? 'checks failing' : state.checks === 'pending' ? 'checks running' : null,
+    state.decision === 'CHANGES_REQUESTED'
+      ? 'changes requested'
+      : state.decision === 'REVIEW_REQUIRED'
+        ? 'a review'
+        : null,
+  ].filter(Boolean);
+  return left.length ? `still ${left.join(', ')}` : 'ready to merge';
+}
+
+/** The latest review of a kind (APPROVED or CHANGES_REQUESTED): who gave it, and when. */
+const latestReview = (pull: RawMinePull, state: string) =>
+  (pull.latestOpinionatedReviews?.nodes ?? [])
+    .filter((r) => r.state === state && r.submittedAt)
+    .sort((a, b) => Date.parse(b.submittedAt!) - Date.parse(a.submittedAt!))[0];
+
+/**
+ * What changed on your pull requests since the last look, and the reviews asked of you that have
+ * waited long enough. A pull request seen for the first time is only learnt; the first look of
+ * all learns the waiting reviews too, so what waited before isn't told at once.
+ */
+export function buildFromMine(
+  viewer: string,
+  raw: { authored: RawMinePull[]; asked: RawMinePull[] },
+  known: Record<string, PullState> | undefined,
+  settings: MineSettings,
+  now: Date,
+): { found: MineFound[]; state: Record<string, PullState> } {
+  const found: MineFound[] = [];
+  const state: Record<string, PullState> = {};
+  const at = now.toISOString();
+  for (const pull of raw.authored) {
+    if (!pull.url || !pull.repository || pull.number == null) continue;
+    const was = known?.[pull.url];
+    // Unknown while GitHub works it out: as it was, or not known yet.
+    const conflicts =
+      pull.mergeable === 'CONFLICTING'
+        ? true
+        : pull.mergeable === 'MERGEABLE'
+          ? false
+          : (was?.conflicts ?? null);
+    const current: PullState = { decision: pull.reviewDecision ?? null, conflicts, checks: checksOf(pull) };
+    state[pull.url] = current;
+    if (!was || pull.isDraft) continue;
+    const base = {
+      title: pull.title ?? '',
+      repo: pull.repository.nameWithOwner,
+      number: pull.number,
+      url: pull.url,
+    };
+    const owner = pull.repository.owner.avatarUrl;
+    for (const [decision, kind] of [
+      ['APPROVED', 'mine-approved'],
+      ['CHANGES_REQUESTED', 'mine-changes'],
+    ] as const) {
+      if (current.decision !== decision || was.decision === decision) continue;
+      const review = latestReview(pull, decision);
+      found.push({
+        ...base,
+        kind,
+        id: `${kind}:${pull.url}:${review?.submittedAt ?? at}`,
+        login: review?.author?.login ?? '',
+        avatarUrl: review?.author?.avatarUrl ?? owner,
+        url: review?.url ?? pull.url,
+        // An approval says what's left before it can be merged.
+        detail: kind === 'mine-approved' ? whatIsLeft(current) : null,
+        at: review?.submittedAt ?? at,
+      });
+    }
+    if (current.conflicts && was.conflicts === false) {
+      found.push({
+        ...base,
+        kind: 'mine-conflicts',
+        id: `mine-conflicts:${pull.url}:${at}`,
+        login: '',
+        avatarUrl: owner,
+        detail: null,
+        at,
+      });
+    }
+    if (current.checks === 'failure' && was.checks !== 'failure') {
+      found.push({
+        ...base,
+        kind: 'mine-checks',
+        id: `mine-checks:${pull.url}:${at}`,
+        login: '',
+        avatarUrl: owner,
+        detail: null,
+        at,
+      });
+    }
+  }
+  const wait = settings.reviewDays * DAY_MS;
+  for (const pull of raw.asked) {
+    if (!pull.url || !pull.repository || pull.number == null || !pull.createdAt) continue;
+    const asked = reviewRequestedAt(pull as unknown as RawListPull, viewer, true);
+    if (!asked || now.getTime() - Date.parse(asked) < wait) continue;
+    const days = Math.floor((now.getTime() - Date.parse(asked)) / DAY_MS);
+    found.push({
+      kind: 'review-waiting',
+      // Once per request: asked again later, it's told again once that one has waited.
+      id: `review-waiting:${pull.url}:${asked}`,
+      login: pull.author?.login ?? '',
+      avatarUrl: pull.author?.avatarUrl ?? pull.repository.owner.avatarUrl,
+      title: pull.title ?? '',
+      repo: pull.repository.nameWithOwner,
+      number: pull.number,
+      url: pull.url,
+      detail: `asked ${days === 1 ? 'a day' : `${days} days`} ago`,
+      at,
+    });
+  }
+  return { found, state };
+}

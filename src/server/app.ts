@@ -4,6 +4,7 @@ import { Hono, type Context } from 'hono';
 import type {
   LaunchStatus,
   ActivityScope,
+  MineKind,
   MonitorKind,
   RepoMonitorKind,
   AuthStatus,
@@ -17,7 +18,7 @@ import type {
   IssueSearchResponse,
   UpdateInfo,
 } from '../shared/types.js';
-import { MONITOR_KINDS, REPO_MONITOR_KINDS } from '../shared/types.js';
+import { MINE_KINDS, MONITOR_KINDS, REPO_MONITOR_KINDS } from '../shared/types.js';
 import { DeviceFlow, clientId, readGhToken, validateToken } from './auth.js';
 import { CollectionStore, TrafficCollector } from './collect.js';
 import { GitHubClient, GitHubError } from './github.js';
@@ -81,6 +82,7 @@ import {
   type LaunchEnvironment,
 } from './launch.js';
 import { mapLimit } from './util.js';
+import { REVIEW_DAYS } from './monitor-mine.js';
 import { MonitorStore, checkMonitored } from './monitor.js';
 
 const MINUTE = 60_000;
@@ -1026,6 +1028,19 @@ export function createApp(options: AppOptions = {}) {
     }
     const monitor = monitorOf();
     monitor.watch({ login, avatarUrl, scope, kinds: [...new Set(kinds)] });
+    return c.json(monitor.view());
+  });
+  // What you're told about your pull requests, and after how many days a review asked of you waits.
+  // Two parts to its path, so no login is ever taken for it.
+  app.put('/api/monitor/settings/pulls', async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    const { kinds, reviewDays } = (body ?? {}) as Record<string, unknown>;
+    const isKind = (k: unknown): k is MineKind => (MINE_KINDS as readonly unknown[]).includes(k);
+    if (!Array.isArray(kinds) || !kinds.every(isKind) || !REVIEW_DAYS.includes(reviewDays as number)) {
+      return c.json({ error: 'Invalid notifications.', status: 400 }, 400);
+    }
+    const monitor = monitorOf();
+    monitor.setMine({ kinds: [...new Set(kinds)], reviewDays: reviewDays as number });
     return c.json(monitor.view());
   });
   // A repository: starts monitoring it, or changes what for; with no kinds, stops. Its path has

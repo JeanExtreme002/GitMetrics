@@ -1,7 +1,9 @@
 import path from 'node:path';
-import { MONITOR_KINDS, REPO_MONITOR_KINDS } from '../shared/types.js';
+import { MINE_KINDS, MONITOR_KINDS, REPO_MONITOR_KINDS } from '../shared/types.js';
 import type {
   ActivityScope,
+  MineKind,
+  MineSettings,
   MonitorKind,
   MonitorNotification,
   MonitorResponse,
@@ -11,6 +13,7 @@ import type {
 } from '../shared/types.js';
 import type { GitHubClient } from './github.js';
 import { qualifier } from './metrics/activity.js';
+import { DEFAULT_MINE, MINE_QUERY, type PullState, type RawMinePull, buildFromMine } from './monitor-mine.js';
 import { type RepoFound, type RepoState, actionsKey, readRepos, repoKey } from './monitor-repos.js';
 import { readJson, writePrivate } from './store.js';
 import { mapLimit } from './util.js';
@@ -73,12 +76,20 @@ interface StoredMonitor {
   etags: Record<string, string>;
   /** What each repository's checks learnt, by repo:owner/name. */
   repoState: Record<string, RepoState>;
+  /** What you're told about your pull requests: unset, everything. */
+  mine?: MineSettings;
+  /** What each of your open pull requests waited on the last time, by its link; unset before the first look. */
+  mineState?: Record<string, PullState>;
 }
+
+/** What was told about your pull requests, among what was seen: no login has a colon. */
+const MINE_SEEN = 'mine:pulls';
 
 const key = (login: string) => login.toLowerCase();
 const isKind = (kind: unknown): kind is MonitorKind => (MONITOR_KINDS as readonly unknown[]).includes(kind);
 const isRepoKind = (kind: unknown): kind is RepoMonitorKind =>
   (REPO_MONITOR_KINDS as readonly unknown[]).includes(kind);
+const isMineKind = (kind: unknown): kind is MineKind => (MINE_KINDS as readonly unknown[]).includes(kind);
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
@@ -89,7 +100,11 @@ const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export class MonitorStore {
   private readonly file: string;
 
-  constructor(dir: string, viewer: string) {
+  constructor(
+    dir: string,
+    /** Whose it is: their pull requests, and the reviews asked of them. */
+    readonly viewer: string,
+  ) {
     this.file = path.join(dir, 'monitor', `${viewer.toLowerCase()}.json`);
   }
 
@@ -109,7 +124,10 @@ export class MonitorStore {
       ...stored,
       watched: stored.watched.map((w) => ({ ...w, kinds: w.kinds.filter(isKind) })),
       repos: stored.repos.map((r) => ({ ...r, kinds: r.kinds.filter(isRepoKind) })),
-      notifications: stored.notifications.filter((n) => isKind(n.kind) || isRepoKind(n.kind)),
+      notifications: stored.notifications.filter(
+        (n) => isKind(n.kind) || isRepoKind(n.kind) || isMineKind(n.kind),
+      ),
+      mine: stored.mine ? { ...stored.mine, kinds: stored.mine.kinds.filter(isMineKind) } : undefined,
     };
   }
 
@@ -118,8 +136,14 @@ export class MonitorStore {
   }
 
   view(): MonitorResponse {
-    const { watched, repos, notifications } = this.read();
-    return { watched, repos, notifications, unread: notifications.filter((n) => !n.read).length };
+    const { watched, repos, notifications, mine } = this.read();
+    return {
+      watched,
+      repos,
+      mine: mine ?? DEFAULT_MINE,
+      notifications,
+      unread: notifications.filter((n) => !n.read).length,
+    };
   }
 
   /** Starts monitoring someone, or changes what for; with no kinds, stops. */
@@ -146,6 +170,11 @@ export class MonitorStore {
       checkedAt: without(stored.checkedAt),
       etags: without(stored.etags),
     });
+  }
+
+  /** What you're told about your pull requests. */
+  setMine(mine: MineSettings) {
+    this.write({ ...this.read(), mine });
   }
 
   /** Starts monitoring a repository, or changes what for; with no kinds, stops. */
@@ -474,6 +503,54 @@ export function newNotifications(
 export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now = new Date()) {
   await checkPeople(gh, store, now);
   await checkRepos(gh, store, now);
+  await checkMine(gh, store, now);
+}
+
+/**
+ * Checks your pull requests and the reviews asked of you once. The first look only learns: what
+ * they waited on, and the reviews already waiting, which were there before.
+ */
+async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
+  const stored = store.read();
+  const settings = stored.mine ?? DEFAULT_MINE;
+  if (!settings.kinds.length) return;
+  let data: { authored: { nodes: RawMinePull[] } | null; asked: { nodes: RawMinePull[] } | null };
+  try {
+    data = await gh.graphql(MINE_QUERY, {});
+  } catch {
+    // Tried again in a minute.
+    return;
+  }
+  if (!data.authored || !data.asked) return;
+  const result = buildFromMine(
+    store.viewer,
+    { authored: data.authored.nodes, asked: data.asked.nodes },
+    stored.mineState,
+    settings,
+    now,
+  );
+  const fresh = store.read();
+  // Changed meanwhile: what was found is let go of, and found again next time as it is then.
+  if (JSON.stringify(fresh.mine ?? DEFAULT_MINE) !== JSON.stringify(settings)) return;
+  const seen = new Set(fresh.seen[MINE_SEEN] ?? []);
+  const first = !fresh.mineState;
+  const notifications: MonitorNotification[] = [];
+  for (const item of result.found) {
+    if (!settings.kinds.includes(item.kind)) continue;
+    if (seen.delete(item.id)) {
+      seen.add(item.id);
+      continue;
+    }
+    seen.add(item.id);
+    if (!first) notifications.push({ ...item, read: false });
+  }
+  const all = [...notifications, ...fresh.notifications].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  store.write({
+    ...fresh,
+    notifications: all.slice(0, MAX_NOTIFICATIONS),
+    seen: { ...fresh.seen, [MINE_SEEN]: [...seen].slice(-MAX_SEEN) },
+    mineState: result.state,
+  });
 }
 
 /** Checks everyone monitored once: their searches in a few queries, and the events of those who need them. */

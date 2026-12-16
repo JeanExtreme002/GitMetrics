@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MonitorKind, MonitorNotification, MonitorResponse, RepoMonitorKind } from '../../shared/types';
+import type {
+  MineSettings,
+  MineKind,
+  MonitorKind,
+  MonitorNotification,
+  MonitorResponse,
+  RepoMonitorKind,
+} from '../../shared/types';
 import { api, post, put } from './api';
 
 /**
@@ -36,6 +43,10 @@ export function useMonitorActions() {
           kinds: choice.kinds,
           labels: choice.labels,
         }),
+      onSuccess: done,
+    }),
+    setMine: useMutation({
+      mutationFn: (mine: MineSettings) => put<MonitorResponse>('/monitor/settings/pulls', mine),
       onSuccess: done,
     }),
     unwatchRepo: useMutation({
@@ -163,6 +174,16 @@ export function describe(n: MonitorNotification): { lead: string; verb: string; 
       return { lead: n.login || name, verb: 'released', title: n.title };
     case 'actions-failed':
       return { lead: n.title, verb: 'started failing', title: '' };
+    case 'mine-approved':
+      return { lead: n.login || 'Someone', verb: 'approved', title: n.title };
+    case 'mine-changes':
+      return { lead: n.login || 'Someone', verb: 'requested changes on', title: n.title };
+    case 'mine-conflicts':
+      return { lead: n.title, verb: 'has conflicts with its base branch', title: '' };
+    case 'mine-checks':
+      return { lead: n.title, verb: 'has failing checks', title: '' };
+    case 'review-waiting':
+      return { lead: n.login || 'Someone', verb: 'is still waiting on your review:', title: n.title };
     default:
       return { lead: n.login, verb: KIND_VERB[n.kind], title: n.title };
   }
@@ -170,9 +191,21 @@ export function describe(n: MonitorNotification): { lead: string; verb: string; 
 
 /** Where a notification opens in GitMetrics, when it has a page there; otherwise GitHub. */
 export function inAppPath(n: MonitorNotification): string | null {
-  if ((n.kind.startsWith('pr-') || n.kind === 'first-contribution') && n.number != null)
-    return `/r/${n.repo}/pull/${n.number}`;
+  const pull =
+    n.kind.startsWith('pr-') ||
+    n.kind.startsWith('mine-') ||
+    n.kind === 'first-contribution' ||
+    n.kind === 'review-waiting';
+  if (pull && n.number != null) return `/r/${n.repo}/pull/${n.number}`;
   if (n.kind === 'new-star' || n.kind === 'stars-burst') return `/r/${n.repo}/stars`;
   if (n.kind === 'views-burst' || n.kind === 'new-referrer') return `/r/${n.repo}/traffic`;
   return null;
 }
+
+/** What you can be told about your own pull requests, as Settings lists them. */
+export const MINE_CHOICES: { kind: MineKind; label: string }[] = [
+  { kind: 'mine-approved', label: 'Approved' },
+  { kind: 'mine-changes', label: 'Changes requested' },
+  { kind: 'mine-conflicts', label: 'Conflicts' },
+  { kind: 'mine-checks', label: 'Checks failing' },
+];
