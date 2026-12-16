@@ -166,7 +166,7 @@ export function repoQuery(part: { watched: WatchedRepo; since: string }[]): {
     params.push(`$o${i}: String!`, `$n${i}: String!`);
     const has = (kind: RepoMonitorKind) => watched.kinds.includes(kind);
     const repoFields = [
-      'stargazerCount createdAt',
+      'nameWithOwner stargazerCount createdAt',
       has('new-star') || has('stars-burst')
         ? `stargazers(last: ${STARS_READ}) { edges { starredAt node { login avatarUrl } } }`
         : '',
@@ -198,6 +198,8 @@ interface Author {
 }
 
 export interface RawRepoState {
+  /** Its name now: renamed or moved, GitHub still finds it by the old one, but search doesn't. */
+  nameWithOwner?: string;
   stargazerCount?: number;
   createdAt?: string;
   stargazers?: { edges: { starredAt: string; node?: Author | null }[] };
@@ -439,6 +441,8 @@ export interface RepoCheck {
   complete: boolean;
   /** Its runs' ETag, when they were read. */
   etag?: string;
+  /** Its name now, when it was renamed or moved: searched for by that from then on. */
+  renamed?: string;
 }
 
 /**
@@ -484,6 +488,11 @@ export async function readRepos(
         check.found.push(...buildFromRepo({ repo: raw, pulls: nodes(`p${i}`), issues: nodes(`i${i}`) }));
         check.found.push(...buildFromStars(r.watched, raw, now));
         if (raw.defaultBranchRef?.name) branches.set(repoKey(r.watched.repo), raw.defaultBranchRef.name);
+        // Renamed or moved: its searches, by the old name, found nothing; read again by the new one.
+        if (raw.nameWithOwner && raw.nameWithOwner.toLowerCase() !== r.watched.repo.toLowerCase()) {
+          check.renamed = raw.nameWithOwner;
+          check.complete = false;
+        }
       });
     } catch {
       // Tried again in a minute.

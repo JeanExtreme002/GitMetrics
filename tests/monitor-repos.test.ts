@@ -185,7 +185,7 @@ describe('what comes into a repository', () => {
       p1q: expect.stringContaining('repo:octo/web'),
     });
     expect(query).toContain(
-      'r0: repository(owner: $o0, name: $n0) { stargazerCount createdAt defaultBranchRef { name } }',
+      'r0: repository(owner: $o0, name: $n0) { nameWithOwner stargazerCount createdAt defaultBranchRef { name } }',
     );
     expect(query).toContain('releases(first: 10');
     expect(query).not.toContain('p0:');
@@ -558,6 +558,40 @@ describe('a kind turned on after monitoring began', () => {
     });
     store.watchRepo(choice(['new-star']), new Date('2026-03-26T00:00:00Z'));
     expect(store.read().repos[0]!.kindsSince).toBeUndefined();
+  });
+
+  it('renamed or moved, it is known by its new name, with all it knew, so its searches find it', async () => {
+    const queries: string[] = [];
+    const fetchImpl = (async (_: unknown, init: RequestInit = {}) => {
+      const { variables } = JSON.parse(String(init.body)) as { variables: Record<string, string> };
+      queries.push(variables.p0q ?? '');
+      return Response.json({
+        data: { r0: { nameWithOwner: 'acme/app', stargazerCount: 1, createdAt: SINCE }, p0: { nodes: [] } },
+      });
+    }) as typeof fetch;
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ kinds: [], reviewDays: 2 });
+    store.watchRepo(
+      { repo: 'octo/app', avatarUrl: 'https://avatars/octo', kinds: ['first-contribution'], labels: [] },
+      NOW,
+    );
+    store.write({
+      ...store.read(),
+      seen: { 'repo:octo/app': ['told'] },
+      checkedAt: { 'repo:octo/app': NOW.toISOString() },
+    });
+    const gh = new GitHubClient('token', fetchImpl);
+
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
+    const after = store.read();
+    expect(after.repos.map((r) => r.repo)).toEqual(['acme/app']);
+    expect(after.seen).toEqual({ 'repo:acme/app': ['told'] });
+    // Not marked checked by the old name's empty search: the window is read again by the new one.
+    expect(after.checkedAt).toEqual({ 'repo:acme/app': NOW.toISOString() });
+
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
+    expect(queries[1]).toContain('repo:acme/app');
+    expect(store.read().checkedAt['repo:acme/app']).toBe(new Date(NOW.getTime() + 120_000).toISOString());
   });
 
   it('a search GitHub failed leaves the repository unchecked, so its window is read again', async () => {

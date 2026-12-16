@@ -80,6 +80,8 @@ interface StoredMonitor {
   mine?: MineSettings;
   /** What each of your open pull requests waited on the last time, by its link; unset before the first look. */
   mineState?: Record<string, PullState>;
+  /** The days a review asked of you could wait at the last look: changed, what then waits is learnt. */
+  mineReviewDays?: number;
 }
 
 /** What was told about your pull requests, among what was seen: no login has a colon. */
@@ -575,6 +577,9 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
   if (JSON.stringify(fresh.mine ?? DEFAULT_MINE) !== JSON.stringify(settings)) return;
   const seen = new Set(fresh.seen[MINE_SEEN] ?? []);
   const first = !fresh.mineState;
+  // A shorter wait chosen: the reviews that now count were waiting already, and are learnt rather
+  // than told at once; one that comes to wait after is told.
+  const waitChanged = fresh.mineReviewDays !== undefined && fresh.mineReviewDays !== settings.reviewDays;
   const notifications: MonitorNotification[] = [];
   // Each found is remembered, of a kind that's off too: turned on later, what was already so (a
   // review already waiting) isn't told all at once.
@@ -584,7 +589,9 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
       continue;
     }
     seen.add(item.id);
-    if (!first && settings.kinds.includes(item.kind)) notifications.push({ ...item, read: false });
+    if (first || !settings.kinds.includes(item.kind)) continue;
+    if (waitChanged && item.kind === 'review-waiting') continue;
+    notifications.push({ ...item, read: false });
   }
   const all = [...notifications, ...fresh.notifications].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   store.write({
@@ -592,6 +599,7 @@ async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
     notifications: all.slice(0, MAX_NOTIFICATIONS),
     seen: { ...fresh.seen, [MINE_SEEN]: [...seen].slice(-MAX_SEEN) },
     mineState: result.state,
+    mineReviewDays: settings.reviewDays,
   });
 }
 
@@ -786,9 +794,28 @@ async function checkRepos(gh: GitHubClient, store: MonitorStore, now: Date) {
     if (!r.kinds.includes('actions-failed')) delete etags[actionsKey(r.repo)];
     if (check.complete) checkedAt[k] = now.toISOString();
   }
+  // Renamed or moved: known by its new name from now on, with all it knew, so its searches find it.
+  let repos = fresh.repos;
+  for (const r of fresh.repos) {
+    const to = checks.get(repoKey(r.repo))?.renamed;
+    if (!to || checkedFor.get(repoKey(r.repo)) !== asked(r)) continue;
+    // Monitored by its new name already: the old one goes.
+    const taken = repos.some((x) => sameRepo(x.repo, to));
+    repos = taken ? repos.filter((x) => x !== r) : repos.map((x) => (x === r ? { ...x, repo: to } : x));
+    const move = <T>(record: Record<string, T>, from: string, into: string) => {
+      const kept = record[from];
+      delete record[from];
+      if (kept !== undefined && !taken) record[into] = kept;
+    };
+    move(seen, repoKey(r.repo), repoKey(to));
+    move(checkedAt, repoKey(r.repo), repoKey(to));
+    move(repoState, repoKey(r.repo), repoKey(to));
+    move(etags, actionsKey(r.repo), actionsKey(to));
+  }
   notifications.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   store.write({
     ...fresh,
+    repos,
     notifications: notifications.slice(0, MAX_NOTIFICATIONS),
     seen,
     checkedAt,

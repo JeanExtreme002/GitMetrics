@@ -352,6 +352,35 @@ describe('checking your pull requests', () => {
     await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
     expect(store.view().notifications.map((n) => n.number)).toEqual([10]);
   });
+
+  it('a shorter wait chosen learns the reviews that now count, rather than telling them at once', async () => {
+    const request = (n: number, days: number) =>
+      pull({
+        url: `https://github.com/octo/app/pull/${n}`,
+        number: n,
+        timelineItems: {
+          nodes: [{ createdAt: ago(days), requestedReviewer: { __typename: 'User', login: 'octo' } }],
+        },
+      });
+    let asked = [request(9, 3)];
+    const fetchImpl = (async () =>
+      Response.json({ data: { authored: { nodes: [] }, asked: { nodes: asked } } })) as typeof fetch;
+    const gh = new GitHubClient('token', fetchImpl);
+    const store = new MonitorStore(dir, 'octo');
+    store.setMine({ ...DEFAULT_MINE, kinds: [...DEFAULT_MINE.kinds, 'review-waiting'], reviewDays: 7 });
+    await checkMonitored(gh, store, NOW);
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 60_000));
+
+    // From a week to a day: #9, three days in, now counts, but it was waiting already.
+    store.setMine({ ...DEFAULT_MINE, kinds: [...DEFAULT_MINE.kinds, 'review-waiting'], reviewDays: 1 });
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 120_000));
+    expect(store.view().notifications).toEqual([]);
+
+    // One that comes to wait a day after that is told.
+    asked = [...asked, request(11, 1.5)];
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
+    expect(store.view().notifications.map((n) => n.number)).toEqual([11]);
+  });
 });
 
 describe('the route for your pull requests', () => {
