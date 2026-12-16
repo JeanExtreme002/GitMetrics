@@ -204,6 +204,13 @@ export function useFavorites() {
   };
 }
 
+/** You and the organizations you belong to, in one quick query: the sidebar's and the home page's. */
+export const ownersQuery = {
+  queryKey: ['owners'],
+  queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
+  staleTime: 10 * 60_000,
+};
+
 /**
  * Every account that owns at least one of the repositories, the signed-in user first. Until every
  * repository has been read (seconds, for someone in large organizations), your accounts and
@@ -213,12 +220,7 @@ export function useFavorites() {
 export function useOwners() {
   const { data: auth } = useAuth();
   const { data } = useRepos();
-  const quick = useQuery({
-    queryKey: ['owners'],
-    queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
-    enabled: !data,
-    staleTime: 10 * 60_000,
-  });
+  const quick = useQuery({ ...ownersQuery, enabled: !data });
   return useMemo(() => {
     if (!data) return quick.data?.owners ?? [];
     const login = auth?.viewer?.login ?? '';

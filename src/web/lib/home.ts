@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { AuthStatus } from '../../shared/types';
-import { api, put } from './api';
-import { useAuth } from './queries';
+import { put } from './api';
+import { ownersQuery, useAuth } from './queries';
 
 /** One account the home page can be about: you, or an organization you belong to. */
 export interface HomeChoice {
@@ -17,13 +17,8 @@ export interface HomeChoice {
  */
 export function useHomeChoices(): { ready: boolean; failed: boolean; accounts: HomeChoice[] } {
   const { data: auth } = useAuth();
-  const owners = useQuery({
-    queryKey: ['owners'],
-    queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
-    staleTime: 10 * 60_000,
-    // Asked once more if it fails, not three times: the first screen waits on it.
-    retry: 1,
-  });
+  // Asked once more if it fails, not three times: the first screen waits on it.
+  const owners = useQuery({ ...ownersQuery, retry: 1 });
   return useMemo(() => {
     const viewer = auth?.viewer;
     if (!viewer || !owners.data) return { ready: false, failed: owners.isError, accounts: [] };
@@ -41,17 +36,37 @@ export function useHomeChoices(): { ready: boolean; failed: boolean; accounts: H
 }
 
 /**
- * Your own home page for this visit alone, nothing saved: what the first screen does when your
- * accounts can't be read, so it asks again once they can.
+ * Your own home page for this visit alone, nothing saved: what's used when your accounts can't be
+ * read, or the choice can't be saved. Kept here, beside the sign-in, not in its cache, which a
+ * refetch would undo within the minute; for the account it was set for only.
  */
+let forNow: { account: string; home: string } | null = null;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const setForNow = (value: typeof forNow) => {
+  forNow = value;
+  for (const listener of listeners) listener();
+};
+
 export function useHomeForNow() {
-  const client = useQueryClient();
-  // The same function every render, so an effect it's a dependency of doesn't run again for it.
-  return useCallback(
-    (login: string) =>
-      client.setQueryData<AuthStatus>(['auth'], (auth) => (auth ? { ...auth, home: login } : auth)),
-    [client],
-  );
+  const { data: auth } = useAuth();
+  const account = auth?.viewer?.login;
+  return useCallback((home: string) => account && setForNow({ account, home }), [account]);
+}
+
+/**
+ * Whose work the home page is about now: this visit's, if one was set, else what's saved; null
+ * when it's to be asked.
+ */
+export function useCurrentHome(): string | null | undefined {
+  const { data: auth } = useAuth();
+  const now = useSyncExternalStore(subscribe, () => forNow);
+  const account = auth?.viewer?.login;
+  if (now && account && now.account.toLowerCase() === account.toLowerCase()) return now.home;
+  return auth?.home;
 }
 
 /** Whose work the home page is about, saved: the page follows at once. */
@@ -60,34 +75,28 @@ export function useSetHome() {
   return useMutation({
     mutationFn: (focus: string) => put<{ home: string }>('/home', { focus }),
     onSuccess: ({ home }) => {
+      // Saved: what was used for the visit gives way to it.
+      setForNow(null);
       client.setQueryData<AuthStatus>(['auth'], (auth) => (auth ? { ...auth, home } : auth));
     },
   });
 }
 
 /**
- * The organization the home page is about, or null when it's about you. One you no longer belong
- * to (left, or no longer reachable) is let go of: the home page is about you again, and that's
- * kept as the choice, so Settings says it too.
+ * The organization the home page is about, or null when it's about you. One that isn't among your
+ * accounts now (left, or not seen by this sign-in) shows yours, the choice kept: only GitHub
+ * refusing it (on its own home page) lets it go.
  */
 export function useHomeFocus(): string | null {
   const { data: auth } = useAuth();
   const choices = useHomeChoices();
-  const setHome = useSetHome();
-  const home = auth?.home;
+  const home = useCurrentHome();
   const login = auth?.viewer?.login;
   const chosen = home && login && home.toLowerCase() !== login.toLowerCase() ? home : null;
   // Known only once your organizations are read; until then, as chosen.
-  const gone =
+  const missing =
     Boolean(chosen) &&
     choices.ready &&
     !choices.accounts.some((a) => a.login.toLowerCase() === chosen!.toLowerCase());
-  // Once: failing, the home page is about you all the same, and it's tried again next visit.
-  const tried = useRef(false);
-  useEffect(() => {
-    if (!gone || !login || tried.current) return;
-    tried.current = true;
-    setHome.mutate(login);
-  }, [gone, login, setHome]);
-  return gone ? null : chosen;
+  return missing ? null : chosen;
 }

@@ -40,8 +40,8 @@ import { accountAhead, usePrefetchWhenReady } from '../lib/prefetch';
 import { ApiError, api } from '../lib/api';
 import { useHomeChoices, useHomeFocus, useHomeForNow, useSetHome } from '../lib/home';
 import {
+  accountQuery,
   accountTotalsQuery,
-  useAccount,
   useAccountRepos,
   useAuth,
   useOwnRepos,
@@ -384,7 +384,8 @@ export function Home() {
     : auth?.viewer?.avatarUrl;
   // An organization's own details too (whether it has teams, say), so its row of pages comes in
   // whole rather than one more turning up after.
-  const account = useAccount(focus ?? '');
+  // Asked once more if it fails, not three times: the page waits on it.
+  const account = useQuery({ ...accountQuery(focus ?? ''), enabled: Boolean(focus), retry: 1 });
   const details = !focus || !account.isPending;
   const ready = useImageReady(picture, (Boolean(focus) && !choices.ready) || !details);
   if (!ready) {
@@ -438,7 +439,7 @@ function useImageReady(src: string | undefined, pending: boolean): boolean {
 function OrganizationHome({ org }: { org: string }) {
   const { data: auth } = useAuth();
   const viewer = auth?.viewer;
-  const account = useAccount(org);
+  const account = useQuery({ ...accountQuery(org), retry: 1 });
   const list = useAccountRepos(org, true, true);
   const saved = useSavedFavorites();
   const repos = useMemo(() => list.data?.repos ?? [], [list.data]);
@@ -472,7 +473,8 @@ function OrganizationHome({ org }: { org: string }) {
         : '—'
       : compact(repos.reduce((s, r) => s + r[field], 0));
   // Shown together, as on yours: the four numbers come in at once.
-  const loaded = Boolean(list.data && account.data) && (!partial || !totals.isPending);
+  // Its details failing (not a refusal: a limit, an outage) don't hold them: unknown ones say so.
+  const loaded = Boolean(list.data && (account.data || account.isError)) && (!partial || !totals.isPending);
   const total = account.data?.repositories.total ?? repos.length;
 
   const header = (
@@ -502,7 +504,11 @@ function OrganizationHome({ org }: { org: string }) {
           label="Members"
           icon={IconUsers}
           value={loaded && account.data?.members != null ? num(account.data.members) : loaded ? '—' : null}
-          hint={account.data?.teams ? `In ${num(account.data.teams)} teams` : 'The members you can see'}
+          hint={
+            account.data?.teams
+              ? `In ${num(account.data.teams)} ${account.data.teams === 1 ? 'team' : 'teams'}`
+              : 'The members you can see'
+          }
         />
         <MiniStat
           label="Repositories"

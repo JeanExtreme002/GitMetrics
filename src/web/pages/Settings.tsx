@@ -27,7 +27,7 @@ import { useAuth, useRateLimit } from '../lib/queries';
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 import { NotificationSettings } from '../components/monitor';
-import { type HomeChoice, useHomeChoices, useSetHome } from '../lib/home';
+import { type HomeChoice, useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
@@ -70,7 +70,9 @@ function HomeSetting() {
   const { data: auth } = useAuth();
   const choices = useHomeChoices();
   const choose = useSetHome();
-  const current = auth?.home ?? auth?.viewer?.login ?? null;
+  // What the home page shows: the organization chosen, or you, as when it's not among yours now.
+  const focus = useHomeFocus();
+  const current = focus ?? auth?.viewer?.login ?? null;
   const picked = choices.accounts.find((a) => a.login.toLowerCase() === current?.toLowerCase());
   const label = (a: HomeChoice) => (a.you ? `${a.login} (you)` : a.login);
   return (

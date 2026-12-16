@@ -839,7 +839,15 @@ export function createApp(options: AppOptions = {}) {
     if (typeof focus !== 'string' || !ACCOUNT.test(focus)) {
       return c.json({ error: 'Invalid home.', status: 400 }, 400);
     }
-    config.setHome(config.auth!.login, focus);
+    // You, or one of your organizations: the list the first screen shows, as it's cached.
+    const login = config.auth!.login;
+    if (focus.toLowerCase() !== login.toLowerCase()) {
+      const owners = await memory.wrap(`${login}:owners`, 10 * MINUTE, () => listOwners(github()!));
+      if (!owners.some((o) => o.login.toLowerCase() === focus.toLowerCase())) {
+        return c.json({ error: 'That is not one of your organizations.', status: 400 }, 400);
+      }
+    }
+    config.setHome(login, focus);
     return c.json({ home: focus });
   });
 
