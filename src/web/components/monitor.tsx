@@ -337,7 +337,8 @@ function RepoMonitorChoice({
                   description="Leave it empty for every new issue."
                   placeholder={labels.length ? '' : 'For example, bug'}
                   value={labels}
-                  onChange={(value) => setLabels(value.slice(0, 10))}
+                  // Quotes and backslashes can't be searched for: such a label isn't taken.
+                  onChange={(value) => setLabels(value.filter((l) => !/["\\]/.test(l)).slice(0, 10))}
                   maxTags={10}
                   clearable
                 />
@@ -585,9 +586,13 @@ export function NotificationSettings() {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  // Only the latest change, once saved, hands back to the server's: an earlier one answering first
+  // would undo a later click on screen.
+  const latest = useRef(0);
   const change = (next: MineSettings) => {
+    const mine = ++latest.current;
     setDraft(next);
-    setMine.mutate(next, { onSettled: () => setDraft(null) });
+    setMine.mutate(next, { onSettled: () => mine === latest.current && setDraft(null) });
   };
   const has = (kind: MineSettings['kinds'][number]) => Boolean(mine?.kinds.includes(kind));
   const toggle = (kind: MineSettings['kinds'][number], on: boolean) =>

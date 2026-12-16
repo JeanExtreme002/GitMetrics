@@ -478,6 +478,16 @@ describe('the repository monitoring routes', () => {
     expect(
       (await put({ avatarUrl: 'https://avatars/octo', kinds: ['repo-release'], labels: [''] })).status,
     ).toBe(400);
+    // A quote would end the label's quotes in the search, and let it look elsewhere.
+    expect(
+      (
+        await put({
+          avatarUrl: 'https://avatars/octo',
+          kinds: ['repo-issue'],
+          labels: ['x" repo:other/repo'],
+        })
+      ).status,
+    ).toBe(400);
 
     const stopped = await (await send('/api/monitor/repo/octo/app', { method: 'DELETE' })).json();
     expect(stopped.repos).toEqual([]);

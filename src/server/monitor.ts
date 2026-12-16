@@ -513,7 +513,12 @@ export async function checkMonitored(gh: GitHubClient, store: MonitorStore, now 
 async function checkMine(gh: GitHubClient, store: MonitorStore, now: Date) {
   const stored = store.read();
   const settings = stored.mine ?? DEFAULT_MINE;
-  if (!settings.kinds.length) return;
+  if (!settings.kinds.length) {
+    // Off: what they waited on is forgotten, so turning it on again learns afresh rather than
+    // telling, as news, what changed while it was off.
+    if (stored.mineState) store.write({ ...stored, mineState: undefined });
+    return;
+  }
   let data: { authored: { nodes: RawMinePull[] } | null; asked: { nodes: RawMinePull[] } | null };
   try {
     data = await gh.graphql(MINE_QUERY, {});

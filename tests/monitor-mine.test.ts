@@ -215,6 +215,13 @@ describe('checking your pull requests', () => {
     const before = calls;
     await checkMonitored(gh, store, new Date(NOW.getTime() + 180_000));
     expect(calls).toBe(before);
+
+    // Approved while it was all off: turned on again, that's learnt, not told as news.
+    decision = 'APPROVED';
+    store.setMine(DEFAULT_MINE);
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 240_000));
+    await checkMonitored(gh, store, new Date(NOW.getTime() + 300_000));
+    expect(store.view().notifications.map((n) => n.kind)).toEqual(['mine-changes']);
   });
 });
 

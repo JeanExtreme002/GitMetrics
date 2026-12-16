@@ -1051,8 +1051,9 @@ export function createApp(options: AppOptions = {}) {
     const { kinds, labels = [], avatarUrl } = (body ?? {}) as Record<string, unknown>;
     const isKind = (k: unknown): k is RepoMonitorKind =>
       (REPO_MONITOR_KINDS as readonly unknown[]).includes(k);
+    // No quotes or backslashes: each label is searched for in quotes, which they would end.
     const isLabel = (l: unknown): l is string =>
-      typeof l === 'string' && l.trim().length > 0 && l.length <= 50;
+      typeof l === 'string' && l.trim().length > 0 && l.length <= 50 && !/["\\\u0000-\u001f]/.test(l);
     if (
       !ACCOUNT.test(owner) ||
       !NAME.test(name) ||
