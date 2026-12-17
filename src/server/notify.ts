@@ -7,7 +7,7 @@ import { describe, inAppPath } from '../shared/notifications.js';
 import type { DesktopAvailability, MonitorNotification } from '../shared/types.js';
 
 export type { DesktopAvailability };
-import { writeIcns } from './launch.js';
+import { LSREGISTER, writeIcns } from './launch.js';
 
 /*
  * The computer's own notifications, under GitMetrics' name and icon, each done the way its system
@@ -62,8 +62,6 @@ const NAME = 'GitMetrics';
 const MAC_ID = 'app.gitmetrics.notifier';
 const WINDOWS_ID = 'app.gitmetrics';
 const MAC_EXECUTABLE = 'gitmetrics-notifier';
-const LSREGISTER =
-  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 /** How long macOS may wait on you to answer whether to allow notifications. */
 const ASKING_MS = 120_000;
 /** How long showing some may take, from a check in the background. */

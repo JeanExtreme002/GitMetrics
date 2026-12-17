@@ -1,5 +1,14 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import type { LaunchStatus } from '../shared/types.js';
 
@@ -194,7 +203,12 @@ export function launchAgent(launcher: string): string {
 `;
 }
 
-function appInfo(): string {
+/**
+ * The macOS app's Info.plist. Its executable is a script, whose architecture macOS can't read: it
+ * would open it under Rosetta, as an Intel app, on Apple silicon (and say Intel apps are going
+ * away). arm64 first opens it natively there; Intel Macs have only x86_64, which is theirs.
+ */
+export function appInfo(): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -211,9 +225,56 @@ function appInfo(): string {
   <string>${NAME}</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>LSArchitecturePriority</key>
+  <array>
+    <string>arm64</string>
+    <string>x86_64</string>
+  </array>
 </dict>
 </plist>
 `;
+}
+
+/** macOS' own tool to have Launch Services read an app (again), or forget it. */
+export const LSREGISTER =
+  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+
+/** What an Info.plist says once it asks to open natively: only one without it is brought up to date. */
+const NATIVE_KEY = '<key>LSArchitecturePriority</key>';
+
+/**
+ * A macOS app made before it asked to open natively, brought up to date: its Info.plist rewritten,
+ * and macOS told to read it again. Only one without the key: another version's (newer, or older
+ * with it) is left as it is, so two never undo each other. Done only once macOS has read it: if
+ * it couldn't, the old one is put back, and the next start tries again. Only an app that's there,
+ * which you chose to have; whether it was brought up to date.
+ */
+export async function refreshMacApp(e: LaunchEnvironment): Promise<boolean> {
+  if (e.platform !== 'darwin') return false;
+  const { shortcut } = launchPaths(e);
+  const info = path.join(shortcut, 'Contents', 'Info.plist');
+  let current: string;
+  try {
+    current = readFileSync(info, 'utf8');
+  } catch {
+    // None there (no app): nothing is made.
+    return false;
+  }
+  if (current.includes(NATIVE_KEY)) return false;
+  // Written beside it, then swapped in whole: cut short, it never leaves the app without one.
+  const swap = (text: string) => {
+    const temporary = `${info}.${process.pid}.tmp`;
+    writeFileSync(temporary, text);
+    renameSync(temporary, info);
+  };
+  swap(appInfo());
+  try {
+    await (e.run ?? runTool)(LSREGISTER, ['-f', shortcut]);
+  } catch {
+    swap(current);
+    return false;
+  }
+  return true;
 }
 
 /**

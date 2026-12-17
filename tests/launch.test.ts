@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -16,7 +17,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
 import { ConfigStore, LAUNCH_OFFER_AGAIN } from '../src/server/store';
 import {
+  appInfo,
   appScript,
+  refreshMacApp,
   desktopEntry,
   launchAgent,
   launchCommand,
@@ -108,6 +111,63 @@ describe('the launcher', () => {
 });
 
 describe('the macOS app', () => {
+  it('asks to open natively on Apple silicon, its script being no Intel app', () => {
+    expect(appInfo()).toContain(
+      '<key>LSArchitecturePriority</key>\n  <array>\n    <string>arm64</string>\n    <string>x86_64</string>\n  </array>',
+    );
+  });
+
+  it('made by an older version, is brought up to date once, and macOS told to read it again', async () => {
+    // None there: nothing is made.
+    const none = environment('darwin', { home: path.join(home, 'none') });
+    expect(await refreshMacApp(none)).toBe(false);
+    expect(existsSync(launchPaths(none).shortcut)).toBe(false);
+    expect(none.calls).toEqual([]);
+
+    const e = environment('darwin');
+    const info = path.join(launchPaths(e).shortcut, 'Contents', 'Info.plist');
+    mkdirSync(path.dirname(info), { recursive: true });
+    writeFileSync(info, appInfo().replace(/ {2}<key>LSArchitecturePriority<\/key>[\s\S]*?<\/array>\n/, ''));
+    expect(await refreshMacApp(e)).toBe(true);
+    expect(readFileSync(info, 'utf8')).toBe(appInfo());
+    expect(e.calls).toEqual([[expect.stringContaining('lsregister'), '-f', launchPaths(e).shortcut]]);
+    // Up to date: left alone.
+    expect(await refreshMacApp(e)).toBe(false);
+    expect(e.calls).toHaveLength(1);
+    expect(await refreshMacApp(environment('linux'))).toBe(false);
+    // Nothing left beside it.
+    expect(readdirSync(path.dirname(info))).toEqual(['Info.plist']);
+  });
+
+  it('leaves alone one another version wrote with the key, so two versions never undo each other', async () => {
+    const e = environment('darwin');
+    const info = path.join(launchPaths(e).shortcut, 'Contents', 'Info.plist');
+    mkdirSync(path.dirname(info), { recursive: true });
+    const newer = appInfo().replace('</dict>', '  <key>SomethingNewer</key>\n  <true/>\n</dict>');
+    writeFileSync(info, newer);
+    expect(await refreshMacApp(e)).toBe(false);
+    expect(readFileSync(info, 'utf8')).toBe(newer);
+    expect(e.calls).toEqual([]);
+  });
+
+  it('puts the old one back when macOS can’t read the new, so the next start tries again', async () => {
+    let fails = true;
+    const e = environment('darwin', {
+      run: async () => {
+        if (fails) throw new Error('lsregister timed out');
+      },
+    });
+    const info = path.join(launchPaths(e).shortcut, 'Contents', 'Info.plist');
+    mkdirSync(path.dirname(info), { recursive: true });
+    const old = appInfo().replace(/ {2}<key>LSArchitecturePriority<\/key>[\s\S]*?<\/array>\n/, '');
+    writeFileSync(info, old);
+    expect(await refreshMacApp(e)).toBe(false);
+    expect(readFileSync(info, 'utf8')).toBe(old);
+    fails = false;
+    expect(await refreshMacApp(e)).toBe(true);
+    expect(readFileSync(info, 'utf8')).toBe(appInfo());
+  });
+
   it('starts GitMetrics in the background, then waits for it to answer, a while at most', () => {
     const script = appScript("/a b/git's/launch.sh");
     expect(script).toContain(`nohup '/a b/git'\\''s/launch.sh' >/dev/null 2>&1 &`);
