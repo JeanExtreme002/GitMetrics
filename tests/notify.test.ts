@@ -251,47 +251,57 @@ describe('on Windows', () => {
     });
   });
 
-  it.runIf(process.platform === 'win32')('builds a toast Windows itself reads', () => {
-    // The script up to showing: Windows' own types, and the toast's XML loaded by them.
-    const script = [
-      "$ErrorActionPreference = 'Stop'",
-      '[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]',
-      '[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]',
-      '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
-      `$xml.LoadXml('${toastXml(item).replace(/'/g, "''")}')`,
-      '[void][Windows.UI.Notifications.ToastNotification]::new($xml)',
-      "Write-Output 'read'",
-    ].join('\n');
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    const said = execFileSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
-      {
-        encoding: 'utf8',
-      },
-    );
-    expect(said.trim()).toBe('read');
-    // And the whole script, as GitMetrics sends it, is valid PowerShell.
-    const parse = `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput(${"'" + windowsScript(null, [item]).replace(/'/g, "''") + "'"}, [ref]$null, [ref]$e); $e.Count`;
-    const errors = execFileSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(parse, 'utf16le').toString('base64')],
-      { encoding: 'utf8' },
-    );
-    expect(errors.trim()).toBe('0');
-    // Asked before being turned on, it only reads: nothing registered on this machine, it says so.
-    const status = execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-EncodedCommand',
-        Buffer.from(windowsStatusScript(), 'utf16le').toString('base64'),
-      ],
-      { encoding: 'utf8' },
-    );
-    expect(status.trim()).toBe('NotRegistered');
-  });
+  it.runIf(process.platform === 'win32')(
+    'builds a toast Windows itself reads',
+    () => {
+      // The script up to showing: Windows' own types, and the toast's XML loaded by them.
+      const script = [
+        "$ErrorActionPreference = 'Stop'",
+        '[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]',
+        '[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]',
+        '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
+        `$xml.LoadXml('${toastXml(item).replace(/'/g, "''")}')`,
+        '[void][Windows.UI.Notifications.ToastNotification]::new($xml)',
+        "Write-Output 'read'",
+      ].join('\n');
+      const encoded = Buffer.from(script, 'utf16le').toString('base64');
+      const said = execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+        {
+          encoding: 'utf8',
+        },
+      );
+      expect(said.trim()).toBe('read');
+      // And the whole script, as GitMetrics sends it, is valid PowerShell.
+      const parse = `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput(${"'" + windowsScript(null, [item]).replace(/'/g, "''") + "'"}, [ref]$null, [ref]$e); $e.Count`;
+      const errors = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-EncodedCommand',
+          Buffer.from(parse, 'utf16le').toString('base64'),
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(errors.trim()).toBe('0');
+      // Asked before being turned on, it only reads: nothing registered on this machine, it says so.
+      const status = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-EncodedCommand',
+          Buffer.from(windowsStatusScript(), 'utf16le').toString('base64'),
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(status.trim()).toBe('NotRegistered');
+      // PowerShell, started three times: a few seconds each on a CI runner.
+    },
+    60_000,
+  );
 });
 
 describe('on Linux', () => {
