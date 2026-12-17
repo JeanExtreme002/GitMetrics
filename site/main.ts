@@ -81,11 +81,14 @@ function setUpTabs() {
 
 /**
  * What's below the top rises into place as it scrolls into view: each part fades in from a little
- * lower, the parts of a row one after another. Only with scripts, so without them all simply shows,
- * and not at all for those who prefer less motion.
+ * lower, the parts of a row one after another. Only a section's first screenful, though: what comes
+ * further down it is simply there, so the page doesn't look as if it were still loading part by
+ * part. Only with scripts, so without them all simply shows, and not at all for those who prefer
+ * less motion.
  */
 const REVEALED = [
-  'section:not(.hero) h2',
+  // The FAQ simply shows: a list of questions needn't arrive.
+  'section:not(.hero):not(.faq) h2',
   '.section-lead',
   '.highlights > div',
   '.pulls picture',
@@ -93,14 +96,21 @@ const REVEALED = [
   '.points > div',
   '.pages-grid > figure',
   '.privacy-inner > *',
-  '.faq-intro',
-  '.faq-list > details',
   '.cta-inner > *',
 ].join(', ');
 
 function setUpReveal() {
   if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const parts = [...document.querySelectorAll<HTMLElement>(REVEALED)];
+  // A section's first screenful only: further down it, a part is shown as it is. Of the grid of
+  // pages, only its first row, whatever the number of columns.
+  const parts = [...document.querySelectorAll<HTMLElement>(REVEALED)].filter((part) => {
+    const section = part.closest('section');
+    if (!section) return true;
+    const top = part.getBoundingClientRect().top;
+    const grid = part.matches('.pages-grid > figure') ? part.parentElement?.firstElementChild : null;
+    if (grid && Math.abs(top - grid.getBoundingClientRect().top) > 2) return false;
+    return top - section.getBoundingClientRect().top < window.innerHeight;
+  });
   const observer = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
