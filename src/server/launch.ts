@@ -1,5 +1,17 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  copyFileSync,
+  existsSync,
+  ftruncateSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import path from 'node:path';
 import type { LaunchStatus } from '../shared/types.js';
 
@@ -237,9 +249,22 @@ const LSREGISTER =
 export async function refreshMacApp(e: LaunchEnvironment): Promise<boolean> {
   if (e.platform !== 'darwin') return false;
   const { shortcut } = launchPaths(e);
-  const info = path.join(shortcut, 'Contents', 'Info.plist');
-  if (!existsSync(info) || readFileSync(info, 'utf8') === appInfo()) return false;
-  writeFileSync(info, appInfo());
+  // Opened once, then read, compared and written through that one handle: nothing checked first that
+  // could change before it's used. None there (no app), nothing is made.
+  let file: number;
+  try {
+    file = openSync(path.join(shortcut, 'Contents', 'Info.plist'), 'r+');
+  } catch {
+    return false;
+  }
+  try {
+    const wanted = appInfo();
+    if (readFileSync(file, 'utf8') === wanted) return false;
+    ftruncateSync(file, 0);
+    writeSync(file, wanted, 0);
+  } finally {
+    closeSync(file);
+  }
   await (e.run ?? runTool)(LSREGISTER, ['-f', shortcut]).catch(() => {});
   return true;
 }

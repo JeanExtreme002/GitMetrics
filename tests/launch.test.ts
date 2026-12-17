@@ -117,12 +117,14 @@ describe('the macOS app', () => {
   });
 
   it('made by an older version, is brought up to date once, and macOS told to read it again', async () => {
+    // None there: nothing is made.
+    const none = environment('darwin', { home: path.join(home, 'none') });
+    expect(await refreshMacApp(none)).toBe(false);
+    expect(existsSync(launchPaths(none).shortcut)).toBe(false);
+    expect(none.calls).toEqual([]);
+
     const e = environment('darwin');
     const info = path.join(launchPaths(e).shortcut, 'Contents', 'Info.plist');
-    // None there: nothing is made.
-    expect(await refreshMacApp(e)).toBe(false);
-    expect(existsSync(info)).toBe(false);
-
     mkdirSync(path.dirname(info), { recursive: true });
     writeFileSync(info, appInfo().replace(/ {2}<key>LSArchitecturePriority<\/key>[\s\S]*?<\/array>\n/, ''));
     expect(await refreshMacApp(e)).toBe(true);
