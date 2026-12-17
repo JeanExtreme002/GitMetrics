@@ -95,6 +95,7 @@ import {
   type SearchScope,
 } from './search-scope';
 import { MonitorBell } from './monitor';
+import { useDesktopNotifier } from '../lib/desktop-notifications';
 import { PinButton, repoPath } from './repo';
 import { Logo } from './ui';
 import { LaunchOffer } from './launch';
@@ -1286,6 +1287,8 @@ function PhoneContext({
 
 export function Layout() {
   const [opened, { toggle, close }] = useDisclosure();
+  // The bell's news shown by the computer too, once turned on in Settings.
+  useDesktopNotifier();
   const repoMatch = useMatch('/r/:owner/:repo/*');
   const accountMatch = useMatch('/a/:login/*');
   const account = useAccount(accountMatch?.params.login ?? '');
