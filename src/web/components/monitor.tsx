@@ -528,18 +528,9 @@ export function MonitorBell() {
             </ScrollArea.Autosize>
           ) : (
             <Text size="sm" c="dimmed" px="md" pb="md">
-              {monitoring ? (
-                'Nothing new yet. You’ll be told here about your pull requests and what you monitor.'
-              ) : (
-                <>
-                  Nothing new yet. You’ll be told here about your pull requests, and about anyone you monitor
-                  from{' '}
-                  <Anchor component={Link} to="/radar" size="sm" onClick={close}>
-                    Radar
-                  </Anchor>{' '}
-                  or any repository you monitor from its page.
-                </>
-              )}
+              {monitoring
+                ? 'Nothing new yet. You’ll be told here about your pull requests and what you monitor.'
+                : 'Nothing new yet. You’ll be told here about your pull requests, and about any person or repository you monitor from their page.'}
             </Text>
           )}
         </>
