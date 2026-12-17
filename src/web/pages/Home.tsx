@@ -460,11 +460,13 @@ function OrganizationHome({ org }: { org: string }) {
   const tried = useRef(false);
   const gone = account.error instanceof ApiError && account.error.status === 404;
   useEffect(() => {
-    if (!refused || !viewer || tried.current) return;
+    // Decided once its own details have answered: its repositories can be refused first, before
+    // it's known whether it's gone or only refused.
+    if (!refused || !viewer || tried.current || account.isPending) return;
     tried.current = true;
     if (gone) setHome.mutate(viewer.login, { onError: () => forNow(viewer.login) });
     else forNow(viewer.login);
-  }, [refused, gone, viewer, setHome, forNow]);
+  }, [refused, gone, viewer, setHome, forNow, account.isPending]);
   // Stars and forks of every repository: summed from the list when it holds them all; past the
   // thousand it reads, the account's own totals, or none rather than a part's.
   const partial = list.data?.complete === false;
