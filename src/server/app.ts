@@ -7,6 +7,7 @@ import type {
   MineKind,
   MonitorKind,
   MonitorNotification,
+  RepoMonitorTarget,
   DesktopAvailability,
   DesktopStatus,
   RepoMonitorKind,
@@ -64,6 +65,7 @@ import {
   getOverview,
   getRepo,
   listOwnRepos,
+  toDetails,
   listOwners,
   listRepos,
   searchIssues,
@@ -494,6 +496,26 @@ export function createApp(options: AppOptions = {}) {
   });
 
   // A repository's usual review and merge times, to put its pull requests in context.
+  // What the monitor's choice needs of a repository (its default branch, and whether traffic can be
+  // read), for Settings, which opens it without the repository's page: one request.
+  app.get('/api/repos/:owner/:repo/monitoring', async (c) => {
+    const { owner, repo } = c.req.param();
+    if (!NAME.test(owner) || !NAME.test(repo)) {
+      return c.json({ error: 'Invalid repository name.', status: 400 }, 400);
+    }
+    const details = toDetails(
+      await memory.wrap(`${config.auth!.login}:repo-raw:${owner}/${repo}`.toLowerCase(), 5 * MINUTE, () =>
+        getRepo(github()!, owner, repo),
+      ),
+    );
+    return c.json({
+      fullName: details.fullName,
+      ownerAvatarUrl: details.ownerAvatarUrl,
+      defaultBranch: details.defaultBranch,
+      canPush: details.canPush,
+    } satisfies RepoMonitorTarget);
+  });
+
   app.get('/api/repos/:owner/:repo/baseline', async (c) => {
     const { owner, repo } = c.req.param();
     if (!NAME.test(owner) || !NAME.test(repo)) {

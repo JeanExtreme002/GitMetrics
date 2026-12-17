@@ -58,7 +58,6 @@ import {
   IconShieldCheck,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { MarkGithubIcon } from '@primer/octicons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
@@ -894,14 +893,6 @@ function UserMenu() {
         <Menu.Divider />
         <Menu.Item leftSection={<IconUser size={16} />} onClick={() => navigate(`/a/${viewer.login}`)}>
           Your profile
-        </Menu.Item>
-        <Menu.Item
-          leftSection={<MarkGithubIcon size={16} />}
-          component="a"
-          href={viewer.htmlUrl}
-          target="_blank"
-        >
-          GitHub profile
         </Menu.Item>
         <Menu.Item leftSection={<IconSettings size={16} />} onClick={() => navigate('/settings')}>
           Settings
