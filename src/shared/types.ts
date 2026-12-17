@@ -1190,3 +1190,11 @@ export interface DesktopAvailability {
 export interface DesktopStatus extends DesktopAvailability {
   enabled: boolean;
 }
+
+/** A repository as its monitor's choice needs it: Settings opens it without the repository's page. */
+export interface RepoMonitorTarget {
+  fullName: string;
+  ownerAvatarUrl: string;
+  defaultBranch: string;
+  canPush: boolean;
+}

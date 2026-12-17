@@ -50,7 +50,7 @@ import {
   useMonitor,
   useMonitorActions,
 } from '../lib/monitor';
-import { useOwners } from '../lib/queries';
+import { useOwners, useRepoMonitorTarget } from '../lib/queries';
 import { Choice, Heading } from './report';
 import { PRIMARY_ACTION } from './ui';
 
@@ -709,7 +709,7 @@ function Fold({
   );
 }
 
-/** Someone you monitor: who and where; their page a click away, and a way to stop. */
+/** Someone you monitor: who and where; their page a click away, what you're told changed, or stopped. */
 function WatchedRow({
   person,
   onOpen,
@@ -721,9 +721,10 @@ function WatchedRow({
   pl?: string | number;
 }) {
   const { unwatch } = useMonitorActions();
+  const [configuring, setConfiguring] = useState(false);
   const where = person.scope.kind === 'all' ? 'All of GitHub' : person.scope.name;
   return (
-    <Group gap={10} wrap="nowrap" pl={pl} pr="md" py={8} className="monitor-row">
+    <Group gap={14} wrap="nowrap" pl={pl} pr="md" py={8} className="monitor-row">
       <UnstyledButton component={Link} to={`/a/${person.login}`} onClick={onOpen} miw={0} style={{ flex: 1 }}>
         <Group gap={10} wrap="nowrap">
           <Avatar src={person.avatarUrl} size={24} radius="xl" />
@@ -739,17 +740,30 @@ function WatchedRow({
       </UnstyledButton>
       <UnstyledButton
         className="group-action"
+        onClick={() => setConfiguring(true)}
+        aria-label={`Configure monitoring ${person.login}`}
+      >
+        Configure
+      </UnstyledButton>
+      <UnstyledButton
+        className="group-action"
         onClick={() => unwatch.mutate(person.login)}
         disabled={unwatch.isPending}
         aria-label={`Stop monitoring ${person.login}`}
       >
         Stop
       </UnstyledButton>
+      {configuring && (
+        <MonitorChoice
+          person={{ login: person.login, avatarUrl: person.avatarUrl, scope: person.scope }}
+          onClose={() => setConfiguring(false)}
+        />
+      )}
     </Group>
   );
 }
 
-/** A repository you monitor: its page a click away, and a way to stop. */
+/** A repository you monitor: its page a click away, what you're told changed, or stopped. */
 function WatchedRepoRow({
   repo,
   onOpen,
@@ -761,8 +775,22 @@ function WatchedRepoRow({
 }) {
   const { unwatchRepo } = useMonitorActions();
   const [owner, name] = repo.repo.split('/');
+  // Its default branch and whether traffic can be read, asked once Configure is clicked.
+  const [configuring, setConfiguring] = useState(false);
+  const target = useRepoMonitorTarget(repo.repo, configuring);
+  // Couldn't be read: the choice opens all the same, with what's known (traffic, if it's watched).
+  const known: Repo | null = target.data
+    ? target.data
+    : target.isError
+      ? {
+          fullName: repo.repo,
+          ownerAvatarUrl: repo.avatarUrl,
+          defaultBranch: 'the default branch',
+          canPush: repo.kinds.some((k) => TRAFFIC_KINDS.includes(k)),
+        }
+      : null;
   return (
-    <Group gap={10} wrap="nowrap" pl={pl} pr="md" py={8} className="monitor-row">
+    <Group gap={14} wrap="nowrap" pl={pl} pr="md" py={8} className="monitor-row">
       <UnstyledButton component={Link} to={`/r/${repo.repo}`} onClick={onOpen} miw={0} style={{ flex: 1 }}>
         <Group gap={10} wrap="nowrap">
           <Avatar src={repo.avatarUrl} size={24} radius="sm" />
@@ -778,12 +806,23 @@ function WatchedRepoRow({
       </UnstyledButton>
       <UnstyledButton
         className="group-action"
+        onClick={() => setConfiguring(true)}
+        disabled={configuring && !known}
+        aria-label={`Configure monitoring ${repo.repo}`}
+      >
+        Configure
+      </UnstyledButton>
+      <UnstyledButton
+        className="group-action"
         onClick={() => unwatchRepo.mutate(repo.repo)}
         disabled={unwatchRepo.isPending}
         aria-label={`Stop monitoring ${repo.repo}`}
       >
         Stop
       </UnstyledButton>
+      {configuring && known && (
+        <RepoMonitorChoice repo={known} watched={repo} onClose={() => setConfiguring(false)} />
+      )}
     </Group>
   );
 }

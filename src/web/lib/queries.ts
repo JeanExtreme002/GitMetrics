@@ -30,6 +30,7 @@ import type {
   RepoBaseline,
   ReposResponse,
   DesktopStatus,
+  RepoMonitorTarget,
 } from '../../shared/types';
 import { api, post, put } from './api';
 
@@ -450,3 +451,13 @@ export function useSetDesktopNotifications() {
     onSuccess: (data) => client.setQueryData(['desktop-notifications'], data),
   });
 }
+
+/** What the monitor's choice needs of a repository, for Settings: asked only once it's opened. */
+export const useRepoMonitorTarget = (repo: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['repo-monitoring', repo.toLowerCase()],
+    queryFn: () => api<RepoMonitorTarget>(`/repos/${repo}/monitoring`),
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
