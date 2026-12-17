@@ -23,6 +23,8 @@ interface StoredConfig {
    * times, and when last), or settled, by a choice made in the offer or in Settings.
    */
   launchOffer?: { declined: number; at: string | null; settled: boolean };
+  /** Whether what the bell tells is shown by the computer too, as its own notifications. */
+  desktopNotifications?: boolean;
   /**
    * Whose work each account's home page is about (by its login, lower case): its own or an
    * organization's. Kept for the session: a new sign-in asks again.
@@ -101,6 +103,14 @@ export class ConfigStore {
     const homes = { ...this.read().homes };
     delete homes[login.toLowerCase()];
     return homes;
+  }
+
+  get desktopNotifications(): boolean {
+    return this.read().desktopNotifications === true;
+  }
+
+  setDesktopNotifications(on: boolean) {
+    this.update({ desktopNotifications: on || undefined });
   }
 
   private get launchOffer(): NonNullable<StoredConfig['launchOffer']> {

@@ -18,21 +18,16 @@ import {
 } from '@mantine/core';
 import { IconCheck, IconLogout, IconSettings, IconTrash } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { PageHeader, Toast } from '../components/ui';
-import { post } from '../lib/api';
+import { api, post, put } from '../lib/api';
 import { date, num, relative } from '../lib/format';
 import { useAuth, useRateLimit } from '../lib/queries';
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 import { NotificationSettings } from '../components/monitor';
-import {
-  desktopNotificationsSupported,
-  showDesktopSample,
-  useDesktopNotificationsSetting,
-} from '../lib/desktop-notifications';
 import { forgetHomeForNow, type HomeChoice, useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
@@ -116,38 +111,50 @@ function HomeSetting() {
 }
 
 /** One setting: what it is on the left, the control on the right, separated by hairlines. */
+interface DesktopStatus {
+  available: boolean;
+  permission: 'granted' | 'denied' | 'default';
+  note: string | null;
+  enabled: boolean;
+}
+
 /**
- * Desktop notifications, on or off: turning them on asks the browser first, and shows one so you see
- * what they look like. Blocked in the browser, it says where to allow them.
+ * Desktop notifications, on or off: shown by the computer itself, under GitMetrics' name. Turning
+ * them on asks the system first (macOS asks you), then shows one so you see what they look like.
+ * Blocked there, or not available, it says what to do.
  */
 function DesktopNotificationsSetting() {
-  const [on, setOn] = useDesktopNotificationsSetting();
-  const [permission, setPermission] = useState(() => Notification.permission);
-  const blocked = permission === 'denied';
-  const turn = async (next: boolean) => {
-    if (!next) return setOn(false);
-    const answer =
-      Notification.permission === 'default'
-        ? await Notification.requestPermission()
-        : Notification.permission;
-    setPermission(answer);
-    if (answer !== 'granted') return;
-    setOn(true);
-    showDesktopSample();
-  };
+  const client = useQueryClient();
+  const status = useQuery({
+    queryKey: ['desktop-notifications'],
+    queryFn: () => api<DesktopStatus>('/notifications/desktop'),
+  });
+  const turn = useMutation({
+    mutationFn: (enabled: boolean) => put<DesktopStatus>('/notifications/desktop', { enabled }),
+    onSuccess: (data) => client.setQueryData(['desktop-notifications'], data),
+  });
+  const data = status.data;
+  if (!data)
+    return status.isError ? (
+      <Text size="sm" c="dimmed">
+        Could not be read.
+      </Text>
+    ) : (
+      <Skeleton h={24} w={90} />
+    );
+  const note = turn.isPending ? 'If your system asks whether to allow GitMetrics, answer there.' : data.note;
   return (
     <Box>
       <Switch
-        checked={on && permission === 'granted'}
-        onChange={(e) => void turn(e.currentTarget.checked)}
-        disabled={blocked}
-        label={on && permission === 'granted' ? 'On' : 'Off'}
+        checked={data.enabled}
+        onChange={(e) => turn.mutate(e.currentTarget.checked)}
+        disabled={!data.available || turn.isPending}
+        label={data.enabled ? 'On' : 'Off'}
         aria-label="Desktop notifications"
       />
-      {blocked && (
-        <Text size="xs" c="dimmed" mt={6}>
-          Your browser blocks notifications from GitMetrics. Allow them in this site&apos;s settings (the icon
-          left of the address), then reload.
+      {note && (
+        <Text size="xs" c="dimmed" mt={6} maw={420}>
+          {note}
         </Text>
       )}
     </Box>
@@ -317,14 +324,12 @@ export function Settings() {
           <NotificationSettings />
         </Row>
 
-        {desktopNotificationsSupported() && (
-          <Row
-            title="Desktop notifications"
-            description="What the bell tells you, shown by your computer too while GitMetrics is in the background. A GitMetrics tab or window needs to stay open."
-          >
-            <DesktopNotificationsSetting />
-          </Row>
-        )}
+        <Row
+          title="Desktop notifications"
+          description="What the bell tells you, shown by your computer too, under GitMetrics' name, while GitMetrics runs, even with no GitMetrics tab open."
+        >
+          <DesktopNotificationsSetting />
+        </Row>
 
         <Row
           title="Time zone"

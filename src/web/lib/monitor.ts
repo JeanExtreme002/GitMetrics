@@ -3,11 +3,12 @@ import type {
   MineSettings,
   MineKind,
   MonitorKind,
-  MonitorNotification,
   MonitorResponse,
   RepoMonitorKind,
 } from '../../shared/types';
 import { api, post, put } from './api';
+
+export { KIND_VERB, describe, inAppPath } from '../../shared/notifications';
 
 /**
  * Who you monitor and what they did. Asked of the local server only, so it's free to ask often: every
@@ -17,7 +18,15 @@ import { api, post, put } from './api';
 export const useMonitor = () =>
   useQuery({
     queryKey: ['monitor'],
-    queryFn: () => api<MonitorResponse>('/monitor'),
+    // Says whether GitMetrics is being looked at: then the bell tells what's new, and the computer's
+    // own notifications stay quiet.
+    queryFn: () =>
+      api<MonitorResponse>('/monitor', {
+        headers:
+          document.visibilityState === 'visible' && document.hasFocus()
+            ? { 'x-gitmetrics-looking': '1' }
+            : {},
+      }),
     refetchInterval: 15_000,
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: true,
@@ -103,21 +112,6 @@ export const KIND_GROUPS: { title: string; note?: string; kinds: { kind: Monitor
     },
   ];
 
-/** What each kind says in a notification, after the person's login. */
-export const KIND_VERB: Record<MonitorKind, string> = {
-  'pr-opened': 'opened',
-  'pr-pushed': 'pushed to',
-  'pr-merged': 'merged',
-  'pr-closed': 'closed',
-  'pr-reviewed': 'reviewed',
-  'pr-commented': 'commented on',
-  'issue-opened': 'opened',
-  'issue-closed': 'closed',
-  'issue-commented': 'commented on',
-  'created-ref': 'created',
-  released: 'released',
-};
-
 /**
  * A repository's kinds, as its popup groups them: what comes into it first. Traffic's need push
  * access, as GitHub's own do.
@@ -152,57 +146,6 @@ export const REPO_KIND_GROUPS: {
     ],
   },
 ];
-
-/**
- * What a notification says, in three parts: who or what, in bold; what happened; and to what. A
- * person's starts with their login; a repository's with its name, the site or the workflow.
- */
-export function describe(n: MonitorNotification): { lead: string; verb: string; title: string } {
-  const name = n.repo.split('/').pop() ?? n.repo;
-  switch (n.kind) {
-    case 'new-star':
-      return { lead: n.login, verb: 'starred', title: name };
-    case 'stars-burst':
-      return { lead: name, verb: 'got', title: n.title };
-    case 'views-burst':
-      return { lead: name, verb: 'had', title: n.title };
-    case 'new-referrer':
-      return { lead: n.title, verb: 'started sending visitors to', title: name };
-    case 'first-contribution':
-      return { lead: n.login, verb: 'opened their first pull request:', title: n.title };
-    case 'repo-issue':
-      return { lead: n.login, verb: 'opened', title: n.title };
-    case 'repo-release':
-      return { lead: n.login || name, verb: 'released', title: n.title };
-    case 'actions-failed':
-      return { lead: n.title, verb: 'started failing', title: '' };
-    case 'mine-approved':
-      return { lead: n.login || 'Someone', verb: 'approved', title: n.title };
-    case 'mine-changes':
-      return { lead: n.login || 'Someone', verb: 'requested changes on', title: n.title };
-    case 'mine-conflicts':
-      return { lead: n.title, verb: 'has conflicts with its base branch', title: '' };
-    case 'mine-checks':
-      return { lead: n.title, verb: 'has failing checks', title: '' };
-    case 'review-waiting':
-      return { lead: n.login || 'Someone', verb: 'is still waiting on your review:', title: n.title };
-    default:
-      return { lead: n.login, verb: KIND_VERB[n.kind], title: n.title };
-  }
-}
-
-/** Where a notification opens in GitMetrics, when it has a page there; otherwise GitHub. */
-export function inAppPath(n: MonitorNotification): string | null {
-  const pull =
-    n.kind.startsWith('pr-') ||
-    n.kind.startsWith('mine-') ||
-    n.kind === 'first-contribution' ||
-    n.kind === 'review-waiting';
-  if (pull && n.number != null) return `/r/${n.repo}/pull/${n.number}`;
-  if (n.kind === 'new-star' || n.kind === 'stars-burst') return `/r/${n.repo}/stars`;
-  if (n.kind === 'views-burst' || n.kind === 'new-referrer') return `/r/${n.repo}/traffic`;
-  return null;
-}
 
 /** What you can be told about your own pull requests, as Settings lists them. */
 export const MINE_CHOICES: { kind: MineKind; label: string }[] = [

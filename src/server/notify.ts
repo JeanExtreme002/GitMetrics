@@ -1,0 +1,519 @@
+import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { describe, inAppPath } from '../shared/notifications.js';
+import type { MonitorNotification } from '../shared/types.js';
+import { writeIcns } from './launch.js';
+
+/*
+ * The computer's own notifications, under GitMetrics' name and icon, each done the way its system
+ * does it, with nothing to install:
+ *
+ * - macOS: a small app of its own (GitMetrics.app, no Dock icon) put together in the data folder
+ *   around the helper built from native/macos/notifier.swift, signed on this computer, posting
+ *   through UserNotifications. macOS asks once whether to allow it. A click opens the page.
+ * - Windows: a toast from PowerShell's Windows Runtime, under an app id registered for the current
+ *   user with GitMetrics' name and icon. A click opens the page (protocol activation).
+ * - Linux: the freedesktop notification service, over D-Bus with gdbus, which follows the clicks;
+ *   notify-send instead where there's no gdbus, without clicks.
+ *
+ * Each system tool is run through `run`, and gdbus' watch through `watch`, so tests stand in for them.
+ */
+
+export interface DesktopItem {
+  /** Unique: the notification's own id. */
+  id: string;
+  title: string;
+  body: string;
+  /** Opened on a click: a page of GitMetrics, or GitHub. */
+  url: string;
+}
+
+/** Whether notifications can be shown here, and whether the system lets GitMetrics show them. */
+export interface DesktopAvailability {
+  /** False where this system or build has no way to show them. */
+  available: boolean;
+  /** granted: shown; denied: turned off in the system's settings; default: not asked yet. */
+  permission: 'granted' | 'denied' | 'default';
+  /** What to do about it, when there's something to do. */
+  note: string | null;
+}
+
+export type Runner = (file: string, args: string[], timeout?: number) => Promise<string>;
+/** Starts a long-running tool and hands over each line it prints; stops it when GitMetrics ends. */
+export type Watcher = (file: string, args: string[], line: (text: string) => void) => void;
+
+export interface NotifyEnvironment {
+  platform: NodeJS.Platform;
+  /** The data folder: the macOS app and the icon are kept there. */
+  dataDir: string;
+  /** GitMetrics' icon as a PNG. */
+  icon: string | null;
+  /** The macOS helper's executable, built from native/macos; null where it wasn't built. */
+  helper: string | null;
+  run?: Runner;
+  watch?: Watcher;
+  /** Opens a page in the browser (Linux, on a click). */
+  open?: (url: string) => void;
+}
+
+const NAME = 'GitMetrics';
+/** The macOS app's bundle id, and Windows' app id: notifications are filed under it. */
+const MAC_ID = 'app.gitmetrics.notifier';
+const WINDOWS_ID = 'app.gitmetrics';
+const MAC_EXECUTABLE = 'gitmetrics-notifier';
+const LSREGISTER =
+  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+/** How long macOS may wait on you to answer whether to allow notifications. */
+const ASKING_MS = 120_000;
+
+const runTool: Runner = (file, args, timeout = 30_000) =>
+  new Promise((resolve, reject) => {
+    execFile(file, args, { timeout, windowsHide: true }, (error, stdout) =>
+      error ? reject(error) : resolve(String(stdout)),
+    );
+  });
+
+const watchTool: Watcher = (file, args, line) => {
+  const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  child.on('error', () => {});
+  child.unref();
+  createInterface({ input: child.stdout }).on('line', line);
+  process.once('exit', () => child.kill());
+};
+
+const openTool = (url: string) => {
+  const child = spawn('xdg-open', [url], { stdio: 'ignore', detached: true });
+  child.on('error', () => {});
+  child.unref();
+};
+
+const unavailable = (note: string): DesktopAvailability => ({
+  available: false,
+  permission: 'default',
+  note,
+});
+const granted: DesktopAvailability = { available: true, permission: 'granted', note: null };
+
+// macOS -------------------------------------------------------------------------------------------
+
+const xml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The macOS app's Info.plist: its name and id, and no Dock icon, as it only shows notifications. */
+export function notifierInfo(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>${xml(NAME)}</string>
+  <key>CFBundleDisplayName</key>
+  <string>${xml(NAME)}</string>
+  <key>CFBundleIdentifier</key>
+  <string>${MAC_ID}</string>
+  <key>CFBundleExecutable</key>
+  <string>${MAC_EXECUTABLE}</string>
+  <key>CFBundleIconFile</key>
+  <string>${NAME}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>LSUIElement</key>
+  <true/>
+</dict>
+</plist>
+`;
+}
+
+/** What the helper says of its permission, as GitMetrics tells it. */
+export function macAvailability(said: string): DesktopAvailability {
+  switch (said.trim()) {
+    case 'authorized':
+      return granted;
+    case 'not-determined':
+      return { available: true, permission: 'default', note: null };
+    case 'silenced':
+      return {
+        available: true,
+        permission: 'denied',
+        note: 'macOS lets GitMetrics notify but shows nothing: in System Settings › Notifications › GitMetrics, choose Banners or Alerts.',
+      };
+    default:
+      return {
+        available: true,
+        permission: 'denied',
+        note: 'macOS blocks them: allow GitMetrics in System Settings › Notifications.',
+      };
+  }
+}
+
+class MacNotifier {
+  private readonly app: string;
+  private readonly executable: string;
+  /** The helper the app was put together from, by its hash: signing changes the copy inside it. */
+  private readonly built: string;
+
+  constructor(private readonly e: NotifyEnvironment) {
+    this.app = path.join(e.dataDir, 'notifier', `${NAME}.app`);
+    this.executable = path.join(this.app, 'Contents', 'MacOS', MAC_EXECUTABLE);
+    this.built = path.join(e.dataDir, 'notifier', 'helper.sha256');
+  }
+
+  private get run() {
+    return this.e.run ?? runTool;
+  }
+
+  /**
+   * The app, put together once and again whenever the helper changes (a new version of GitMetrics),
+   * then signed on this computer, as macOS wants of anything it runs, and made known to it, so a click
+   * finds it.
+   */
+  private async install(): Promise<boolean> {
+    const helper = this.e.helper;
+    if (!helper || !existsSync(helper)) return false;
+    const hash = createHash('sha256').update(readFileSync(helper)).digest('hex');
+    const fresh =
+      existsSync(this.executable) && existsSync(this.built) && readFileSync(this.built, 'utf8') === hash;
+    if (fresh) return true;
+    rmSync(this.app, { recursive: true, force: true });
+    rmSync(this.built, { force: true });
+    const contents = path.join(this.app, 'Contents');
+    mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
+    mkdirSync(path.join(contents, 'Resources'), { recursive: true });
+    writeFileSync(path.join(contents, 'Info.plist'), notifierInfo());
+    copyFileSync(helper, this.executable);
+    chmodSync(this.executable, 0o755);
+    if (this.e.icon) {
+      await writeIcns(
+        this.run,
+        this.e.icon,
+        path.dirname(this.app),
+        path.join(contents, 'Resources', `${NAME}.icns`),
+      );
+    }
+    await this.run('codesign', ['--force', '--sign', '-', this.app]);
+    await this.run(LSREGISTER, ['-f', this.app]).catch(() => {});
+    // Only once it's whole: one cut short is put together again next time.
+    writeFileSync(this.built, hash);
+    return true;
+  }
+
+  async availability(): Promise<DesktopAvailability> {
+    if (!(await this.install()))
+      return unavailable('This copy of GitMetrics was built without its macOS notifier.');
+    return macAvailability(await this.run(this.executable, ['status']));
+  }
+
+  async prepare(): Promise<DesktopAvailability> {
+    if (!(await this.install()))
+      return unavailable('This copy of GitMetrics was built without its macOS notifier.');
+    return macAvailability(await this.run(this.executable, ['authorize'], ASKING_MS));
+  }
+
+  async show(items: DesktopItem[]) {
+    if (!(await this.install())) return;
+    await this.run(this.executable, ['show', JSON.stringify(items)], ASKING_MS);
+  }
+}
+
+// Windows -----------------------------------------------------------------------------------------
+
+/** A PowerShell single-quoted string: nothing in it is read as code. */
+const ps = (text: string) => `'${text.replace(/'/g, "''")}'`;
+
+/** A toast's XML: the title and body, and a click opening the page (protocol activation). */
+export function toastXml(item: DesktopItem): string {
+  return (
+    `<toast activationType="protocol" launch="${xml(item.url)}">` +
+    '<visual><binding template="ToastGeneric">' +
+    `<text>${xml(item.title)}</text><text>${xml(item.body)}</text>` +
+    '</binding></visual></toast>'
+  );
+}
+
+/**
+ * The PowerShell that shows the toasts: the app id registered for the current user, with its name
+ * and icon, as Windows files a toast under the app that sent it; then each one; then whether the
+ * system lets GitMetrics show them (Enabled, or why not).
+ */
+export function windowsScript(icon: string | null, items: DesktopItem[]): string {
+  const key = `HKCU:\\Software\\Classes\\AppUserModelId\\${WINDOWS_ID}`;
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `New-Item -Path ${ps(key)} -Force | Out-Null`,
+    `Set-ItemProperty -Path ${ps(key)} -Name DisplayName -Value ${ps(NAME)}`,
+    ...(icon ? [`Set-ItemProperty -Path ${ps(key)} -Name IconUri -Value ${ps(icon)}`] : []),
+    '[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]',
+    '[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]',
+    `$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(${ps(WINDOWS_ID)})`,
+    ...items.flatMap((item) => [
+      '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
+      `$xml.LoadXml(${ps(toastXml(item))})`,
+      '$notifier.Show([Windows.UI.Notifications.ToastNotification]::new($xml))',
+    ]),
+    'Write-Output $notifier.Setting',
+  ].join('\n');
+}
+
+/** What Windows says of GitMetrics' toasts, as GitMetrics tells it. */
+export function windowsAvailability(said: string): DesktopAvailability {
+  const setting = said.trim().split(/\s+/).pop() ?? '';
+  if (setting === 'Enabled') return granted;
+  if (setting === 'DisabledByGroupPolicy') {
+    return {
+      available: true,
+      permission: 'denied',
+      note: 'Notifications are turned off by your organization.',
+    };
+  }
+  return {
+    available: true,
+    permission: 'denied',
+    note:
+      setting === 'DisabledForApplication'
+        ? 'Windows blocks them: turn GitMetrics on in Settings › System › Notifications.'
+        : 'Windows blocks them: turn notifications on in Settings › System › Notifications.',
+  };
+}
+
+class WindowsNotifier {
+  private readonly icon: string | null;
+
+  constructor(private readonly e: NotifyEnvironment) {
+    this.icon = e.icon ? path.join(e.dataDir, 'notifier', 'gitmetrics.png') : null;
+  }
+
+  private async powershell(items: DesktopItem[]) {
+    if (this.e.icon && this.icon && !existsSync(this.icon)) {
+      mkdirSync(path.dirname(this.icon), { recursive: true });
+      copyFileSync(this.e.icon, this.icon);
+    }
+    const script = windowsScript(this.icon, items);
+    // Encoded, as PowerShell takes it: nothing in the text is read by a shell on the way.
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    return (this.e.run ?? runTool)('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-EncodedCommand',
+      encoded,
+    ]);
+  }
+
+  async availability() {
+    try {
+      return windowsAvailability(await this.powershell([]));
+    } catch {
+      return unavailable('Windows could not be asked to show notifications.');
+    }
+  }
+
+  prepare() {
+    return this.availability();
+  }
+
+  async show(items: DesktopItem[]) {
+    await this.powershell(items);
+  }
+}
+
+// Linux -------------------------------------------------------------------------------------------
+
+/** A GVariant string, as gdbus reads its arguments. */
+const gstring = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+/** The body may be read as markup by the notification service: what's text stays text. */
+const markup = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const DBUS = [
+  '--session',
+  '--dest',
+  'org.freedesktop.Notifications',
+  '--object-path',
+  '/org/freedesktop/Notifications',
+];
+
+/** gdbus' arguments for one notification: GitMetrics' name and icon, and a default action for a click. */
+export function gdbusNotify(icon: string | null, item: DesktopItem): string[] {
+  return [
+    'call',
+    ...DBUS,
+    '--method',
+    'org.freedesktop.Notifications.Notify',
+    gstring(NAME),
+    'uint32 0',
+    gstring(icon ?? ''),
+    gstring(item.title),
+    gstring(markup(item.body)),
+    `@as [${gstring('default')}, ${gstring('Open')}]`,
+    `@a{sv} {${gstring('desktop-entry')}: <${gstring('gitmetrics')}>}`,
+    'int32 -1',
+  ];
+}
+
+/** The id the service gave a notification, from gdbus' answer: "(uint32 7,)". */
+export function notifiedId(said: string): number | null {
+  const found = /uint32 (\d+)/.exec(said);
+  return found ? Number(found[1]) : null;
+}
+
+/** A click, from gdbus' watch: which notification, and on what. */
+export function invokedAction(line: string): { id: number; action: string } | null {
+  const found = /ActionInvoked \(uint32 (\d+), '((?:[^'\\]|\\.)*)'\)/.exec(line);
+  return found ? { id: Number(found[1]), action: found[2] ?? '' } : null;
+}
+
+const LINUX_KEPT = 100;
+
+class LinuxNotifier {
+  /** What each shown notification opens, by the id the service gave it, while it may be clicked. */
+  private readonly links = new Map<number, string>();
+  private watching = false;
+  private tool: 'gdbus' | 'notify-send' | null | undefined;
+
+  constructor(private readonly e: NotifyEnvironment) {}
+
+  private get run() {
+    return this.e.run ?? runTool;
+  }
+
+  /** gdbus where it is and a notification service answers; notify-send otherwise; or nothing. */
+  private async which(): Promise<'gdbus' | 'notify-send' | null> {
+    if (this.tool !== undefined) return this.tool;
+    try {
+      await this.run('gdbus', [
+        'call',
+        ...DBUS,
+        '--method',
+        'org.freedesktop.Notifications.GetServerInformation',
+      ]);
+      this.tool = 'gdbus';
+    } catch {
+      try {
+        await this.run('notify-send', ['--version']);
+        this.tool = 'notify-send';
+      } catch {
+        this.tool = null;
+      }
+    }
+    return this.tool;
+  }
+
+  async availability(): Promise<DesktopAvailability> {
+    const tool = await this.which();
+    if (!tool) return unavailable('No notification service was found on this desktop.');
+    if (tool === 'notify-send') {
+      return { ...granted, note: 'Clicking one opens nothing here: that needs gdbus (from GLib).' };
+    }
+    return granted;
+  }
+
+  prepare() {
+    this.tool = undefined;
+    return this.availability();
+  }
+
+  private watchClicks() {
+    if (this.watching) return;
+    this.watching = true;
+    (this.e.watch ?? watchTool)('gdbus', ['monitor', ...DBUS], (line) => {
+      const click = invokedAction(line);
+      const url = click && this.links.get(click.id);
+      if (!url || click.action !== 'default') return;
+      this.links.delete(click.id);
+      (this.e.open ?? openTool)(url);
+    });
+  }
+
+  async show(items: DesktopItem[]) {
+    const tool = await this.which();
+    if (tool === 'notify-send') {
+      for (const item of items) {
+        await this.run('notify-send', [
+          '--app-name',
+          NAME,
+          ...(this.e.icon ? ['--icon', this.e.icon] : []),
+          item.title,
+          item.body,
+        ]);
+      }
+      return;
+    }
+    if (tool !== 'gdbus') return;
+    this.watchClicks();
+    for (const item of items) {
+      const id = notifiedId(await this.run('gdbus', gdbusNotify(this.e.icon, item)));
+      if (id === null) continue;
+      this.links.set(id, item.url);
+      // The oldest let go of: one that old won't be clicked.
+      for (const old of this.links.keys()) {
+        if (this.links.size <= LINUX_KEPT) break;
+        this.links.delete(old);
+      }
+    }
+  }
+}
+
+// What's shown -------------------------------------------------------------------------------------
+
+/** At most this many at once; past it, one more says how many others came. */
+export const DESKTOP_AT_ONCE = 3;
+
+/**
+ * What the computer shows of the bell's news: the newest few, each with the bell's words, under its
+ * repository; a click goes through GitMetrics, which marks it read and opens its page.
+ */
+export function desktopBatch(news: MonitorNotification[], appUrl: string, now = Date.now()): DesktopItem[] {
+  const newest = [...news].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const items = newest.slice(0, DESKTOP_AT_ONCE).map((n) => {
+    const said = describe(n);
+    return {
+      id: n.id,
+      title: n.repo,
+      body: [said.lead, said.verb, said.title].filter(Boolean).join(' '),
+      url: `${appUrl}/api/notification/${encodeURIComponent(n.id)}/open`,
+    };
+  });
+  const others = newest.length - items.length;
+  if (others > 0) {
+    items.push({
+      id: `gitmetrics-more-${now}`,
+      title: NAME,
+      body: `And ${others} more in the bell.`,
+      url: `${appUrl}/`,
+    });
+  }
+  return items;
+}
+
+/**
+ * Where a click on one goes, once GitMetrics has marked it read: its page in GitMetrics, or GitHub's;
+ * nothing else that's stored is followed.
+ */
+export function clickedPath(n: MonitorNotification): string {
+  return inAppPath(n) ?? (n.url.startsWith('https://github.com/') ? n.url : '/');
+}
+
+// -------------------------------------------------------------------------------------------------
+
+export interface DesktopNotifier {
+  availability(): Promise<DesktopAvailability>;
+  /** Readies it, asking the system's permission where it asks (macOS). */
+  prepare(): Promise<DesktopAvailability>;
+  show(items: DesktopItem[]): Promise<void>;
+}
+
+/** This system's notifier; on any other, one that says so. */
+export function desktopNotifier(e: NotifyEnvironment): DesktopNotifier {
+  if (e.platform === 'darwin') return new MacNotifier(e);
+  if (e.platform === 'win32') return new WindowsNotifier(e);
+  if (e.platform === 'linux') return new LinuxNotifier(e);
+  const none = async () => unavailable('Not available on this system.');
+  return { availability: none, prepare: none, show: async () => {} };
+}
