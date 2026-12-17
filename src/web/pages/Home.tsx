@@ -468,14 +468,16 @@ function OrganizationHome({ org }: { org: string }) {
   // GitHub refuses it to this sign-in (its single sign-on not authorized now, say) or can't find it:
   // the home page is about you. Refused, for this visit, the choice kept, as it may be authorized
   // again; gone, the choice let go of too.
-  const refused = [list.error, account.error].some(
-    (e) => e instanceof ApiError && (e.status === 403 || e.status === 404),
-  );
+  // Only with nothing read: a refetch refused later (its single sign-on expired, a new network
+  // outside its IP allow list) leaves what's shown in place, its error kept beside its data.
+  const refusal = (q: { data?: unknown; error: unknown }) =>
+    !q.data && q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404);
+  const refused = refusal(list) || refusal(account);
   const setHome = useSetHome();
   // Once: failing to save it, the home page is about you this visit all the same.
   const forNow = useHomeForNow();
   const tried = useRef(false);
-  const gone = account.error instanceof ApiError && account.error.status === 404;
+  const gone = !account.data && account.error instanceof ApiError && account.error.status === 404;
   useEffect(() => {
     // Decided once its own details have answered: its repositories can be refused first, before
     // it's known whether it's gone or only refused.

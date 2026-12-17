@@ -27,7 +27,7 @@ import { useAuth, useRateLimit } from '../lib/queries';
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 import { NotificationSettings } from '../components/monitor';
-import { type HomeChoice, useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
+import { forgetHomeForNow, type HomeChoice, useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
@@ -80,9 +80,14 @@ function HomeSetting() {
       aria-label="Home page"
       data={choices.accounts.map((a) => ({ value: a.login, label: label(a) }))}
       value={picked?.login ?? null}
-      // Against what's saved, not what's shown: with an organization refused for now, you're shown
-      // already, and choosing yourself still has to be saved.
-      onChange={(value) => value && value.toLowerCase() !== auth?.home?.toLowerCase() && choose.mutate(value)}
+      // Against what's saved, not what's shown. The one saved: this visit's stand-in forgotten (an
+      // organization refused for now, tried again). Any other: saved, yourself included when you're
+      // shown already for an organization refused for now.
+      onChange={(value) => {
+        if (!value) return;
+        if (value.toLowerCase() === auth?.home?.toLowerCase()) forgetHomeForNow();
+        else choose.mutate(value);
+      }}
       allowDeselect={false}
       checkIconPosition="right"
       disabled={!choices.ready || choose.isPending}
