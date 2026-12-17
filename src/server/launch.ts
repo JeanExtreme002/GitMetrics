@@ -194,7 +194,12 @@ export function launchAgent(launcher: string): string {
 `;
 }
 
-function appInfo(): string {
+/**
+ * The macOS app's Info.plist. Its executable is a script, whose architecture macOS can't read: it
+ * would open it under Rosetta, as an Intel app, on Apple silicon (and say Intel apps are going
+ * away). arm64 first opens it natively there; Intel Macs have only x86_64, which is theirs.
+ */
+export function appInfo(): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -211,9 +216,32 @@ function appInfo(): string {
   <string>${NAME}</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>LSArchitecturePriority</key>
+  <array>
+    <string>arm64</string>
+    <string>x86_64</string>
+  </array>
 </dict>
 </plist>
 `;
+}
+
+const LSREGISTER =
+  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+
+/**
+ * A macOS app made by an older version, brought up to date: its Info.plist rewritten when it differs
+ * (one made before it asked to open natively), and macOS told to read it again. Only an app that's
+ * there, which you chose to have; whether it was rewritten.
+ */
+export async function refreshMacApp(e: LaunchEnvironment): Promise<boolean> {
+  if (e.platform !== 'darwin') return false;
+  const { shortcut } = launchPaths(e);
+  const info = path.join(shortcut, 'Contents', 'Info.plist');
+  if (!existsSync(info) || readFileSync(info, 'utf8') === appInfo()) return false;
+  writeFileSync(info, appInfo());
+  await (e.run ?? runTool)(LSREGISTER, ['-f', shortcut]).catch(() => {});
+  return true;
 }
 
 /**

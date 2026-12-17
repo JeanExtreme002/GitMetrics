@@ -84,6 +84,7 @@ import {
   setAutostart,
   setShortcut,
   type LaunchEnvironment,
+  refreshMacApp,
 } from './launch.js';
 import { mapLimit } from './util.js';
 import { REVIEW_DAYS } from './monitor-mine.js';
@@ -1036,6 +1037,8 @@ export function createApp(options: AppOptions = {}) {
   // Opening it like an app -------------------------------------------------
 
   const launchEnv = options.launch ? { ...options.launch, dataDir: config.dir } : null;
+  // A macOS app made by an older version opened under Rosetta: brought up to date, in the background.
+  if (launchEnv) void refreshMacApp(launchEnv).catch(() => {});
   const launchState = (): LaunchStatus => {
     const status = launchEnv
       ? launchStatus(launchEnv)
