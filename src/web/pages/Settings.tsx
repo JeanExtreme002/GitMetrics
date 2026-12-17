@@ -311,10 +311,7 @@ export function Settings() {
           <NotificationSettings />
         </Row>
 
-        <Row
-          title="Desktop notifications"
-          description="What the bell tells you, shown by your computer too, under GitMetrics' name, while GitMetrics runs, even with no GitMetrics tab open."
-        >
+        <Row title="Desktop notifications" description="What the bell tells you, shown by your computer too.">
           <DesktopNotificationsSetting />
         </Row>
 
