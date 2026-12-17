@@ -1,16 +1,13 @@
 import { execFile } from 'node:child_process';
 import {
   chmodSync,
-  closeSync,
   copyFileSync,
   existsSync,
-  ftruncateSync,
   mkdirSync,
-  openSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
-  writeSync,
 } from 'node:fs';
 import path from 'node:path';
 import type { LaunchStatus } from '../shared/types.js';
@@ -238,34 +235,45 @@ export function appInfo(): string {
 `;
 }
 
-const LSREGISTER =
+/** macOS' own tool to have Launch Services read an app (again), or forget it. */
+export const LSREGISTER =
   '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 
+/** What an Info.plist says once it asks to open natively: only one without it is brought up to date. */
+const NATIVE_KEY = '<key>LSArchitecturePriority</key>';
+
 /**
- * A macOS app made by an older version, brought up to date: its Info.plist rewritten when it differs
- * (one made before it asked to open natively), and macOS told to read it again. Only an app that's
- * there, which you chose to have; whether it was rewritten.
+ * A macOS app made before it asked to open natively, brought up to date: its Info.plist rewritten,
+ * and macOS told to read it again. Only one without the key: another version's (newer, or older
+ * with it) is left as it is, so two never undo each other. Done only once macOS has read it: if
+ * it couldn't, the old one is put back, and the next start tries again. Only an app that's there,
+ * which you chose to have; whether it was brought up to date.
  */
 export async function refreshMacApp(e: LaunchEnvironment): Promise<boolean> {
   if (e.platform !== 'darwin') return false;
   const { shortcut } = launchPaths(e);
-  // Opened once, then read, compared and written through that one handle: nothing checked first that
-  // could change before it's used. None there (no app), nothing is made.
-  let file: number;
+  const info = path.join(shortcut, 'Contents', 'Info.plist');
+  let current: string;
   try {
-    file = openSync(path.join(shortcut, 'Contents', 'Info.plist'), 'r+');
+    current = readFileSync(info, 'utf8');
   } catch {
+    // None there (no app): nothing is made.
     return false;
   }
+  if (current.includes(NATIVE_KEY)) return false;
+  // Written beside it, then swapped in whole: cut short, it never leaves the app without one.
+  const swap = (text: string) => {
+    const temporary = `${info}.${process.pid}.tmp`;
+    writeFileSync(temporary, text);
+    renameSync(temporary, info);
+  };
+  swap(appInfo());
   try {
-    const wanted = appInfo();
-    if (readFileSync(file, 'utf8') === wanted) return false;
-    ftruncateSync(file, 0);
-    writeSync(file, wanted, 0);
-  } finally {
-    closeSync(file);
+    await (e.run ?? runTool)(LSREGISTER, ['-f', shortcut]);
+  } catch {
+    swap(current);
+    return false;
   }
-  await (e.run ?? runTool)(LSREGISTER, ['-f', shortcut]).catch(() => {});
   return true;
 }
 
