@@ -62,7 +62,7 @@ jobs:
         if: steps.npm.outputs.published != 'true'
         run: |
           node scripts/build-notifier.mjs --required
-          lipo -verify_arch dist/notifier/gitmetrics-notifier arm64 x86_64
+          lipo dist/notifier/gitmetrics-notifier -verify_arch arm64 x86_64
 
       - name: Publish
         if: steps.npm.outputs.published != 'true'
