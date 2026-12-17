@@ -311,6 +311,15 @@ async function main() {
     step('Signed in with the GitHub CLI.');
     // The offer to open it like an app comes after signing in: put off, so it covers no picture.
     await fetch(`${base}/api/launch/offered`, { method: 'POST', headers: { 'x-gitmetrics': '1' } });
+    // So does the first screen asking whose work the home page is about, with your organizations
+    // on it: answered with your own account, so no picture is of it.
+    const { viewer } = await auth.json();
+    const home = await fetch(`${base}/api/home`, {
+      method: 'PUT',
+      headers: { 'x-gitmetrics': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ focus: viewer.login }),
+    });
+    if (!home.ok) throw new Error(`Could not choose the home page (${home.status}).`);
 
     // The overview's chart on commits rather than stars: Mantine keeps the choice as JSON.
     const overview = await open(
