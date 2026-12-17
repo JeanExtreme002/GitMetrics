@@ -218,10 +218,10 @@ function MonitorChoice({ person, onClose }: { person: Person; onClose: () => voi
   );
 }
 
-/** What's offered ticked the first time for a repository: all but Actions and the bursts. */
+/** What's offered ticked the first time for a repository: all but releases and the bursts. */
 const FIRST_REPO_CHOICE: RepoMonitorKind[] = [
   'first-contribution',
-  'repo-release',
+  'actions-failed',
   'repo-issue',
   'new-star',
   'new-referrer',
