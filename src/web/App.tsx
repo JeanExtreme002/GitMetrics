@@ -46,8 +46,8 @@ function RequireAuth() {
     );
   }
   if (!data?.authenticated) return <Navigate to="/login" replace />;
-  // The first time after signing in, before the app itself (and its offer to open like one): whose
-  // work the home page is about. Asked once.
+  // After each sign-in, before the app itself (and its offer to open like one): whose work the home
+  // page is about. Asked once a session.
   if (home === null) return <ChooseHome />;
   return <Outlet />;
 }

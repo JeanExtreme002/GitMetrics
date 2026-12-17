@@ -23,6 +23,22 @@ describe('whose work the home page is about', () => {
     expect(config.homeFor('JANE')).toBe('jane');
   });
 
+  it('lasts a session: signing in again or out lets it go, another account keeps its own', () => {
+    const config = new ConfigStore(dir);
+    const auth = (login: string) => ({ token: 't', source: 'gh' as const, login, scopes: [], createdAt: '' });
+    config.setAuth(auth('octo'));
+    config.setHome('octo', 'acme');
+    config.setHome('jane', 'jane');
+    // Signed in again (any way): asked again.
+    config.setAuth(auth('octo'));
+    expect(config.homeFor('octo')).toBeNull();
+    config.setHome('octo', 'acme');
+    // Signed out, or its token refused: the same.
+    config.clearAuth();
+    expect(config.homeFor('octo')).toBeNull();
+    expect(config.homeFor('jane')).toBe('jane');
+  });
+
   it('is said with the sign-in, chosen once, changed after, and refuses what is not an account', async () => {
     const fetchImpl = (async (input: string | URL | Request) => {
       const path = new URL(String(input)).pathname;
@@ -181,5 +197,66 @@ describe('the repositories read for traffic', () => {
       }) as never;
     const picked = buildPushableRepos([raw(1, true), raw(2, false), raw(3, true, true), raw(4, true)]);
     expect(picked.map((r) => r.fullName)).toEqual(['acme/r1', 'acme/r4']);
+  });
+});
+
+describe('the home page choice and the session', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'gitmetrics-home-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('is kept while signed in, across a restart, and asked again after signing out or a refused token', async () => {
+    let refused = false;
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const path = new URL(String(input)).pathname;
+      if (refused) return Response.json({ message: 'Bad credentials' }, { status: 401 });
+      if (path === '/user')
+        return Response.json({ login: 'octo', name: 'octo', avatar_url: '', html_url: '', followers: 0 });
+      return Response.json({ message: 'Not Found' }, { status: 404 });
+    }) as typeof fetch;
+    const start = () => {
+      const app = createApp({
+        dataDir: dir,
+        fetchImpl,
+        ghToken: async () => 'gho_cli',
+        collectTraffic: false,
+      });
+      return (url: string, init: RequestInit = {}) =>
+        app.request(url, {
+          ...init,
+          headers: {
+            host: 'localhost:4280',
+            'x-gitmetrics': '1',
+            'content-type': 'application/json',
+            ...init.headers,
+          },
+        });
+    };
+    let send = start();
+    const home = async () => (await (await send('/api/auth/status')).json()).home;
+    const choose = () => send('/api/home', { method: 'PUT', body: JSON.stringify({ focus: 'octo' }) });
+
+    expect((await send('/api/auth/gh', { method: 'POST' })).status).toBe(200);
+    await choose();
+    // GitMetrics closed and opened again, still signed in: kept.
+    send = start();
+    expect(await home()).toBe('octo');
+
+    // Signed out, then in again: asked again.
+    await send('/api/auth/logout', { method: 'POST' });
+    expect((await send('/api/auth/gh', { method: 'POST' })).status).toBe(200);
+    expect(await home()).toBeNull();
+
+    // Its token refused (expired, taken back): signed out, and asked again after signing in.
+    await choose();
+    refused = true;
+    // The first request GitHub refuses signs out.
+    expect((await send('/api/owners')).status).toBe(401);
+    expect((await (await send('/api/auth/status')).json()).authenticated).toBe(false);
+    refused = false;
+    expect((await send('/api/auth/gh', { method: 'POST' })).status).toBe(200);
+    expect(await home()).toBeNull();
   });
 });

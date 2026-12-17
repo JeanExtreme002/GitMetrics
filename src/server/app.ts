@@ -831,8 +831,8 @@ export function createApp(options: AppOptions = {}) {
     return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
   });
 
-  // Whose work the home page is about: yours, or one of your organizations'. Chosen once, the
-  // first time after signing in, and changed in Settings.
+  // Whose work the home page is about: yours, or one of your organizations'. Chosen after each
+  // sign-in, kept for the session, and changed in Settings meanwhile.
   app.put('/api/home', async (c) => {
     const body: unknown = await c.req.json().catch(() => null);
     const focus = (body as { focus?: unknown } | null)?.focus;

@@ -63,6 +63,11 @@ export function useHomeForNow() {
  * Whose work the home page is about now: this visit's, if one was set, else what's saved; null
  * when it's to be asked.
  */
+/** A new session begun: the last one's home page for its visit is forgotten, so it's asked again. */
+export function forgetHomeForNow() {
+  setForNow(null);
+}
+
 export function useCurrentHome(): string | null | undefined {
   const { data: auth } = useAuth();
   const now = useSyncExternalStore(subscribe, () => forNow);

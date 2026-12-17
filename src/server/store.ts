@@ -23,7 +23,10 @@ interface StoredConfig {
    * times, and when last), or settled, by a choice made in the offer or in Settings.
    */
   launchOffer?: { declined: number; at: string | null; settled: boolean };
-  /** Whose work each account's home page is about (by its login, lower case): its own or an organization's. */
+  /**
+   * Whose work each account's home page is about (by its login, lower case): its own or an
+   * organization's. Kept for the session: a new sign-in asks again.
+   */
   homes?: Record<string, string>;
   /** Before launchOffer: that it was offered, however it was answered. */
   launchOffered?: boolean;
@@ -79,12 +82,25 @@ export class ConfigStore {
     return this.read().auth;
   }
 
+  /**
+   * A new session: whose work the home page is about is asked again, as it lasts a session (signed
+   * out, a token refused, or signed in again, it's asked once more).
+   */
   setAuth(auth: StoredAuth) {
-    this.update({ auth });
+    this.update({ auth, homes: this.withoutHome(auth.login) });
   }
 
+  /** The session over: its home page choice goes with it. */
   clearAuth() {
-    this.update({ auth: undefined });
+    const login = this.read().auth?.login;
+    this.update({ auth: undefined, homes: login ? this.withoutHome(login) : this.read().homes });
+  }
+
+  /** The choices kept, but this account's. */
+  private withoutHome(login: string) {
+    const homes = { ...this.read().homes };
+    delete homes[login.toLowerCase()];
+    return homes;
   }
 
   private get launchOffer(): NonNullable<StoredConfig['launchOffer']> {

@@ -23,6 +23,7 @@ import type { DevicePoll, DeviceStart } from '../../shared/types';
 import { LoginBackdrop } from '../components/login-backdrop';
 import { Logo } from '../components/ui';
 import { authCheckFailed, post } from '../lib/api';
+import { forgetHomeForNow } from '../lib/home';
 import { useAuth } from '../lib/queries';
 
 const TOKEN_URL =
@@ -84,6 +85,8 @@ export function Login() {
     // Nothing kept from before: the session may have ended on its own (a token expired or taken back)
     // and this may be another account, whose pages mustn't show the last one's.
     client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth' });
+    // Nor the last session's home page for its visit: a new session asks again.
+    forgetHomeForNow();
     await client.invalidateQueries({ queryKey: ['auth'] });
   };
 

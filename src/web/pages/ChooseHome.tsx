@@ -5,9 +5,9 @@ import { useAuth } from '../lib/queries';
 import '../styles/choose-home.css';
 
 /*
- * The first time after signing in, before anything else: whose work the home page is about. Your
- * own account, or one of your organizations', each a tile to pick, as a streaming service asks who's
- * watching. Asked once; Settings changes it after.
+ * After each sign-in, before anything else: whose work the home page is about. Your own account, or
+ * one of your organizations', each a tile to pick, as a streaming service asks who's watching.
+ * Asked once a session; Settings changes it meanwhile.
  */
 export function ChooseHome() {
   const { data: auth } = useAuth();
