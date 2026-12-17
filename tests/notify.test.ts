@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { createApp } from '../src/server/app';
 import { MonitorStore } from '../src/server/monitor';
 import {
   clickedPath,
+  windowsStatusScript,
   desktopBatch,
   desktopNotifier,
   gdbusNotify,
@@ -55,13 +56,13 @@ function fakeRun(answer: (file: string, args: string[]) => string) {
 describe('what the computer shows', () => {
   it('is the newest three, in the bell’s words, and one more saying how many others came', () => {
     const news = ['a', 'b', 'c', 'd', 'e'].map((id, i) => note(id, `2026-12-0${i + 1}T10:00:00Z`));
-    const items = desktopBatch(news, 'http://localhost:4280', 1);
+    const items = desktopBatch(news, 'http://localhost:4280', 'tok', 1);
     expect(items.map((i) => i.id)).toEqual(['e', 'd', 'c', 'gitmetrics-more-1']);
     expect(items[0]).toEqual({
       id: 'e',
       title: 'acme/app',
       body: 'ana starred app',
-      url: 'http://localhost:4280/api/notification/e/open',
+      url: 'http://localhost:4280/api/notification/e/open?t=tok',
     });
     expect(items[3]?.body).toBe('And 2 more in the bell.');
   });
@@ -98,7 +99,17 @@ describe('on macOS', () => {
     });
   });
 
-  it('puts its app together and signs it once, and again only when the helper changes', async () => {
+  it('puts nothing on the computer before being turned on, and only says', async () => {
+    const helper = path.join(dir, 'gitmetrics-notifier');
+    writeFileSync(helper, 'helper v1');
+    const { run, calls } = fakeRun(() => 'authorized');
+    const notifier = desktopNotifier({ platform: 'darwin', dataDir: dir, icon: null, helper, run });
+    expect(await notifier.availability()).toEqual({ available: true, permission: 'default', note: null });
+    expect(calls).toEqual([]);
+    expect(existsSync(path.join(dir, 'notifier'))).toBe(false);
+  });
+
+  it('turned on, puts its app together and signs it once, and again only when the helper changes', async () => {
     const helper = path.join(dir, 'gitmetrics-notifier');
     writeFileSync(helper, 'helper v1');
     const { run, calls } = fakeRun((_, args) =>
@@ -107,7 +118,7 @@ describe('on macOS', () => {
     const notifier = desktopNotifier({ platform: 'darwin', dataDir: dir, icon: null, helper, run });
     const app = path.join(dir, 'notifier', 'GitMetrics.app');
 
-    expect(await notifier.availability()).toEqual({ available: true, permission: 'granted', note: null });
+    expect(await notifier.prepare()).toEqual({ available: true, permission: 'granted', note: null });
     expect(readFileSync(path.join(app, 'Contents', 'Info.plist'), 'utf8')).toContain(
       'app.gitmetrics.notifier',
     );
@@ -116,6 +127,7 @@ describe('on macOS', () => {
     );
     const signed = () => calls.filter((c) => c.file === 'codesign').length;
     expect(signed()).toBe(1);
+    expect(await notifier.availability()).toMatchObject({ permission: 'granted' });
 
     await notifier.show([
       { id: 'n1', title: 'acme/app', body: 'ana starred app', url: 'http://localhost:4280/' },
@@ -127,8 +139,39 @@ describe('on macOS', () => {
     ]);
 
     writeFileSync(helper, 'helper v2');
-    await notifier.availability();
+    await notifier.show([]);
     expect(signed()).toBe(2);
+  });
+
+  it('on, puts its app back if it went, without asking', async () => {
+    const helper = path.join(dir, 'gitmetrics-notifier');
+    writeFileSync(helper, 'helper v1');
+    const { run, calls } = fakeRun(() => 'authorized');
+    const notifier = desktopNotifier({ platform: 'darwin', dataDir: dir, icon: null, helper, run });
+    expect(await notifier.availability(true)).toEqual({ available: true, permission: 'granted', note: null });
+    expect(existsSync(path.join(dir, 'notifier', 'GitMetrics.app'))).toBe(true);
+    expect(calls.some((c) => c.args[0] === 'authorize')).toBe(false);
+  });
+
+  it('puts it together once when asked twice at the same time', async () => {
+    const helper = path.join(dir, 'gitmetrics-notifier');
+    writeFileSync(helper, 'helper v1');
+    const { run, calls } = fakeRun(() => 'authorized');
+    const notifier = desktopNotifier({ platform: 'darwin', dataDir: dir, icon: null, helper, run });
+    await Promise.all([notifier.prepare(), notifier.show([]), notifier.show([])]);
+    expect(calls.filter((c) => c.file === 'codesign')).toHaveLength(1);
+  });
+
+  it('turned off, unregisters its app and takes it off the computer', async () => {
+    const helper = path.join(dir, 'gitmetrics-notifier');
+    writeFileSync(helper, 'helper v1');
+    const { run, calls } = fakeRun(() => 'authorized');
+    const notifier = desktopNotifier({ platform: 'darwin', dataDir: dir, icon: null, helper, run });
+    await notifier.prepare();
+    await notifier.remove();
+    const app = path.join(dir, 'notifier', 'GitMetrics.app');
+    expect(calls.at(-1)).toEqual({ file: expect.stringContaining('lsregister'), args: ['-u', app] });
+    expect(existsSync(path.join(dir, 'notifier'))).toBe(false);
   });
 
   it('says so where this copy was built without its helper', async () => {
@@ -173,15 +216,26 @@ describe('on Windows', () => {
     expect(script.trim().endsWith('Write-Output $notifier.Setting')).toBe(true);
   });
 
-  it('sends the script encoded, so nothing in it is read by a shell', async () => {
+  it('only reads before being turned on, registers once on, and unregisters when off', async () => {
     const { run, calls } = fakeRun(() => 'Enabled\r\n');
     const notifier = desktopNotifier({ platform: 'win32', dataDir: dir, icon: null, helper: null, run });
+    const script = (i: number) => {
+      const args = calls[i]!.args;
+      return Buffer.from(args[args.indexOf('-EncodedCommand') + 1]!, 'base64').toString('utf16le');
+    };
     expect(await notifier.availability()).toEqual({ available: true, permission: 'granted', note: null });
+    expect(calls[0]!.file).toBe('powershell.exe');
+    expect(script(0)).toContain('Test-Path');
+    expect(script(0)).not.toContain('New-Item');
+
+    await notifier.prepare();
+    expect(script(1)).toContain('New-Item');
     await notifier.show([item]);
-    const args = calls[1]!.args;
-    expect(calls[1]!.file).toBe('powershell.exe');
-    const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1]!, 'base64').toString('utf16le');
-    expect(script).toContain('$notifier.Show(');
+    expect(script(2)).toContain('$notifier.Show(');
+    await notifier.remove();
+    expect(script(3)).toContain(
+      "Remove-Item -LiteralPath 'HKCU:\\Software\\Classes\\AppUserModelId\\app.gitmetrics'",
+    );
   });
 
   it('tells what Windows lets it do', () => {
@@ -190,6 +244,11 @@ describe('on Windows', () => {
       note: expect.stringContaining('turn GitMetrics on'),
     });
     expect(windowsAvailability('DisabledByGroupPolicy').note).toContain('organization');
+    expect(windowsAvailability('NotRegistered')).toEqual({
+      available: true,
+      permission: 'default',
+      note: null,
+    });
   });
 
   it.runIf(process.platform === 'win32')('builds a toast Windows itself reads', () => {
@@ -220,6 +279,18 @@ describe('on Windows', () => {
       { encoding: 'utf8' },
     );
     expect(errors.trim()).toBe('0');
+    // Asked before being turned on, it only reads: nothing registered on this machine, it says so.
+    const status = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        Buffer.from(windowsStatusScript(), 'utf16le').toString('base64'),
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(status.trim()).toBe('NotRegistered');
   });
 });
 
@@ -287,6 +358,18 @@ describe('on Linux', () => {
       "/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 99, 'default')",
     );
     expect(opened).toEqual(['http://localhost:4280/api/notification/n2/open']);
+  });
+
+  it('looks again for a service not up yet, as when started with the computer', async () => {
+    let up = false;
+    const { run } = fakeRun(() => {
+      if (!up) throw new Error('org.freedesktop.Notifications was not provided');
+      return '';
+    });
+    const notifier = desktopNotifier({ platform: 'linux', dataDir: dir, icon: null, helper: null, run });
+    expect(await notifier.availability()).toMatchObject({ available: false });
+    up = true;
+    expect(await notifier.availability()).toEqual({ available: true, permission: 'granted', note: null });
   });
 
   it('falls back to notify-send without gdbus, saying a click opens nothing, and to nothing without either', async () => {
@@ -391,16 +474,21 @@ describe('the setting and a click, through GitMetrics', () => {
     expect(await on.json()).toMatchObject({ available: false, enabled: false });
   });
 
-  it('marks one read when clicked and opens its page; anything else opens GitMetrics', async () => {
+  it('opens its page when clicked, marking it read only through its own link', async () => {
     const send = setup(fakeRun(() => '').run);
     await send('/api/auth/gh', { method: 'POST' });
     const store = new MonitorStore(dir, 'octo');
     store.write({ ...store.read(), notifications: [note('star:1', '2026-12-01T10:00:00Z')] });
 
+    // Without the link's token (another site's page): its page opens, nothing is marked.
     const click = await send('/api/notification/star%3A1/open');
     expect(click.status).toBe(302);
     expect(click.headers.get('location')).toBe('/r/acme/app/stars');
-    expect(store.read().notifications[0]?.read).toBe(true);
+    expect(store.read().notifications[0]?.read).toBe(false);
+    expect((await send('/api/notification/star%3A1/open?t=guessed')).headers.get('location')).toBe(
+      '/r/acme/app/stars',
+    );
+    expect(store.read().notifications[0]?.read).toBe(false);
     expect((await send('/api/notification/nothing/open')).headers.get('location')).toBe('/');
   });
 });

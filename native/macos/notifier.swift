@@ -6,7 +6,8 @@
 //
 //   gitmetrics-notifier status          prints authorized, denied, not-determined or silenced
 //   gitmetrics-notifier authorize       asks once, then prints as status does
-//   gitmetrics-notifier show <json>     [{"id","title","body","url"}...]: shows them, prints status
+//   gitmetrics-notifier show <json>     [{"id","title","body","url"}...]: shows them, prints status;
+//                                       never asks: not allowed yet, it shows nothing
 //
 // macOS opens the app again, with no arguments, when one of its notifications is clicked: the
 // click comes to the delegate, which opens the page and ends.
@@ -73,11 +74,11 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     guard let data = json.data(using: .utf8), let items = try? JSONDecoder().decode([Item].self, from: data) else {
       return finish("invalid", code: 2)
     }
+    // Only turning them on in Settings asks: a check in the background never brings up the question.
     center.getNotificationSettings { settings in
-      if settings.authorizationStatus == .notDetermined {
-        self.authorize { self.post(items) }
-      } else {
-        self.post(items)
+      let allowed = [.authorized, .provisional].contains(settings.authorizationStatus)
+      DispatchQueue.main.async {
+        if allowed { self.post(items) } else { self.finish(self.word(settings)) }
       }
     }
   }

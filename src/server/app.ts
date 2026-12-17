@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Hono, type Context } from 'hono';
@@ -186,10 +187,12 @@ export function createApp(options: AppOptions = {}) {
   const notifier = options.notify ? desktopNotifier({ ...options.notify, dataDir: config.dir }) : null;
   const appUrl = options.notify?.appUrl ?? '';
   let lookedAt = 0;
+  // Carried by a click's link: only with it is a notification marked read, so no other site can.
+  const clickToken = randomBytes(16).toString('hex');
   const showOnDesktop = async (news: MonitorNotification[]) => {
     if (!notifier || !news.length || !config.desktopNotifications) return;
     if (Date.now() - lookedAt < LOOKED_AT_MS) return;
-    await notifier.show(desktopBatch(news, appUrl));
+    await notifier.show(desktopBatch(news, appUrl, clickToken));
   };
 
   let checking: Promise<void> | null = null;
@@ -200,7 +203,11 @@ export function createApp(options: AppOptions = {}) {
     const store = monitorFor(viewer);
     const before = new Set(store.read().notifications.map((n) => n.id));
     checking = checkMonitored(gh, store)
-      .then(() => showOnDesktop(store.read().notifications.filter((n) => !n.read && !before.has(n.id))))
+      .then(() => {
+        // Not waited on: the next check doesn't wait on the computer showing this one's news.
+        const news = store.read().notifications.filter((n) => !n.read && !before.has(n.id));
+        void showOnDesktop(news).catch(() => {});
+      })
       .catch(() => {})
       .finally(() => (checking = null));
     return checking;
@@ -363,7 +370,8 @@ export function createApp(options: AppOptions = {}) {
     const store = monitorFor(login);
     const found = store.read().notifications.find((n) => n.id === c.req.param('id'));
     if (!found) return c.redirect('/');
-    store.markRead([found.id]);
+    // Read only through the link GitMetrics gave: opening its page is all another site could do.
+    if (c.req.query('t') === clickToken) store.markRead([found.id]);
     return c.redirect(clickedPath(found));
   });
 
@@ -1099,7 +1107,7 @@ export function createApp(options: AppOptions = {}) {
   const desktopStatus = async () => {
     const availability: DesktopAvailability = notifier
       ? await notifier
-          .availability()
+          .availability(config.desktopNotifications)
           .catch(() => ({ available: false, permission: 'default' as const, note: null }))
       : { available: false, permission: 'default', note: 'Not available on this system.' };
     return { ...availability, enabled: config.desktopNotifications && availability.permission === 'granted' };
@@ -1110,12 +1118,15 @@ export function createApp(options: AppOptions = {}) {
     if (typeof body?.enabled !== 'boolean') return c.json({ error: 'Invalid choice.', status: 400 }, 400);
     if (!body.enabled || !notifier) {
       config.setDesktopNotifications(false);
+      // What was put on the computer for them is taken off.
+      await notifier?.remove().catch(() => {});
       return c.json(await desktopStatus());
     }
     // Asked of the system first (macOS asks you); on only once it lets them show, with one to see.
     const ready = await notifier.prepare().catch(() => null);
     if (!ready?.available || ready.permission !== 'granted') {
       config.setDesktopNotifications(false);
+      await notifier.remove().catch(() => {});
       return c.json({ ...(ready ?? (await desktopStatus())), enabled: false });
     }
     config.setDesktopNotifications(true);

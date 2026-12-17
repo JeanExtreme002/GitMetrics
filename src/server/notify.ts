@@ -68,6 +68,9 @@ const LSREGISTER =
   '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 /** How long macOS may wait on you to answer whether to allow notifications. */
 const ASKING_MS = 120_000;
+/** How long showing some may take, from a check in the background. */
+const SHOWING_MS = 20_000;
+const NO_MAC_HELPER = 'This copy of GitMetrics was built without its macOS notifier.';
 
 const runTool: Runner = (file, args, timeout = 30_000) =>
   new Promise((resolve, reject) => {
@@ -154,19 +157,33 @@ export function macAvailability(said: string): DesktopAvailability {
 }
 
 class MacNotifier {
+  private readonly folder: string;
   private readonly app: string;
   private readonly executable: string;
   /** The helper the app was put together from, by its hash: signing changes the copy inside it. */
   private readonly built: string;
+  /** The install under way: whoever asks meanwhile waits for it, rather than starting another. */
+  private installing: Promise<boolean> | null = null;
 
   constructor(private readonly e: NotifyEnvironment) {
-    this.app = path.join(e.dataDir, 'notifier', `${NAME}.app`);
+    this.folder = path.join(e.dataDir, 'notifier');
+    this.app = path.join(this.folder, `${NAME}.app`);
     this.executable = path.join(this.app, 'Contents', 'MacOS', MAC_EXECUTABLE);
-    this.built = path.join(e.dataDir, 'notifier', 'helper.sha256');
+    this.built = path.join(this.folder, 'helper.sha256');
   }
 
   private get run() {
     return this.e.run ?? runTool;
+  }
+
+  private get helper() {
+    const helper = this.e.helper;
+    return helper && existsSync(helper) ? helper : null;
+  }
+
+  private install(): Promise<boolean> {
+    this.installing ??= this.putTogether().finally(() => (this.installing = null));
+    return this.installing;
   }
 
   /**
@@ -174,9 +191,9 @@ class MacNotifier {
    * then signed on this computer, as macOS wants of anything it runs, and made known to it, so a click
    * finds it.
    */
-  private async install(): Promise<boolean> {
-    const helper = this.e.helper;
-    if (!helper || !existsSync(helper)) return false;
+  private async putTogether(): Promise<boolean> {
+    const helper = this.helper;
+    if (!helper) return false;
     const hash = createHash('sha256').update(readFileSync(helper)).digest('hex');
     const fresh =
       existsSync(this.executable) && existsSync(this.built) && readFileSync(this.built, 'utf8') === hash;
@@ -190,12 +207,7 @@ class MacNotifier {
     copyFileSync(helper, this.executable);
     chmodSync(this.executable, 0o755);
     if (this.e.icon) {
-      await writeIcns(
-        this.run,
-        this.e.icon,
-        path.dirname(this.app),
-        path.join(contents, 'Resources', `${NAME}.icns`),
-      );
+      await writeIcns(this.run, this.e.icon, this.folder, path.join(contents, 'Resources', `${NAME}.icns`));
     }
     await this.run('codesign', ['--force', '--sign', '-', this.app]);
     await this.run(LSREGISTER, ['-f', this.app]).catch(() => {});
@@ -204,21 +216,33 @@ class MacNotifier {
     return true;
   }
 
-  async availability(): Promise<DesktopAvailability> {
-    if (!(await this.install()))
-      return unavailable('This copy of GitMetrics was built without its macOS notifier.');
+  /**
+   * Only says, while they're off: nothing is put on the computer before they're turned on. On, the
+   * app is put together again if it went (a new version, or its folder deleted), never asking.
+   */
+  async availability(on = false): Promise<DesktopAvailability> {
+    if (!this.helper) return unavailable(NO_MAC_HELPER);
+    if (on) await this.install();
+    if (!existsSync(this.executable)) return { available: true, permission: 'default', note: null };
     return macAvailability(await this.run(this.executable, ['status']));
   }
 
   async prepare(): Promise<DesktopAvailability> {
-    if (!(await this.install()))
-      return unavailable('This copy of GitMetrics was built without its macOS notifier.');
+    if (!(await this.install())) return unavailable(NO_MAC_HELPER);
     return macAvailability(await this.run(this.executable, ['authorize'], ASKING_MS));
   }
 
+  /** Never asks (the helper doesn't from show), and gives up soon: a check mustn't wait on it. */
   async show(items: DesktopItem[]) {
     if (!(await this.install())) return;
-    await this.run(this.executable, ['show', JSON.stringify(items)], ASKING_MS);
+    await this.run(this.executable, ['show', JSON.stringify(items)], SHOWING_MS);
+  }
+
+  /** Turned off: the app unregistered and gone. What macOS keeps of its permission is the system's. */
+  async remove() {
+    await this.installing?.catch(() => {});
+    if (existsSync(this.app)) await this.run(LSREGISTER, ['-u', this.app]).catch(() => {});
+    rmSync(this.folder, { recursive: true, force: true });
   }
 }
 
@@ -242,8 +266,10 @@ export function toastXml(item: DesktopItem): string {
  * and icon, as Windows files a toast under the app that sent it; then each one; then whether the
  * system lets GitMetrics show them (Enabled, or why not).
  */
+const WINDOWS_KEY = `HKCU:\\Software\\Classes\\AppUserModelId\\${WINDOWS_ID}`;
+
 export function windowsScript(icon: string | null, items: DesktopItem[]): string {
-  const key = `HKCU:\\Software\\Classes\\AppUserModelId\\${WINDOWS_ID}`;
+  const key = WINDOWS_KEY;
   return [
     "$ErrorActionPreference = 'Stop'",
     `New-Item -Path ${ps(key)} -Force | Out-Null`,
@@ -261,10 +287,29 @@ export function windowsScript(icon: string | null, items: DesktopItem[]): string
   ].join('\n');
 }
 
+/**
+ * Only reads: whether GitMetrics' app id is registered (it is once they're turned on), and then
+ * whether Windows lets it show toasts. Nothing is written.
+ */
+export function windowsStatusScript(): string {
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `if (-not (Test-Path -LiteralPath ${ps(WINDOWS_KEY)})) { Write-Output 'NotRegistered'; exit }`,
+    '[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]',
+    `Write-Output ([Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(${ps(WINDOWS_ID)})).Setting`,
+  ].join('\n');
+}
+
+/** Turned off: GitMetrics' app id unregistered. */
+export function windowsRemoveScript(): string {
+  return `Remove-Item -LiteralPath ${ps(WINDOWS_KEY)} -Recurse -Force -ErrorAction SilentlyContinue`;
+}
+
 /** What Windows says of GitMetrics' toasts, as GitMetrics tells it. */
 export function windowsAvailability(said: string): DesktopAvailability {
   const setting = said.trim().split(/\s+/).pop() ?? '';
   if (setting === 'Enabled') return granted;
+  if (setting === 'NotRegistered') return { available: true, permission: 'default', note: null };
   if (setting === 'DisabledByGroupPolicy') {
     return {
       available: true,
@@ -283,18 +328,24 @@ export function windowsAvailability(said: string): DesktopAvailability {
 }
 
 class WindowsNotifier {
+  private readonly folder: string;
   private readonly icon: string | null;
 
   constructor(private readonly e: NotifyEnvironment) {
-    this.icon = e.icon ? path.join(e.dataDir, 'notifier', 'gitmetrics.png') : null;
+    this.folder = path.join(e.dataDir, 'notifier');
+    this.icon = e.icon ? path.join(this.folder, 'gitmetrics.png') : null;
   }
 
-  private async powershell(items: DesktopItem[]) {
+  /** Registers GitMetrics' name and icon, then shows these: only once they're turned on. */
+  private register(items: DesktopItem[]) {
     if (this.e.icon && this.icon && !existsSync(this.icon)) {
-      mkdirSync(path.dirname(this.icon), { recursive: true });
+      mkdirSync(this.folder, { recursive: true });
       copyFileSync(this.e.icon, this.icon);
     }
-    const script = windowsScript(this.icon, items);
+    return this.powershell(windowsScript(this.icon, items));
+  }
+
+  private powershell(script: string) {
     // Encoded, as PowerShell takes it: nothing in the text is read by a shell on the way.
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
     return (this.e.run ?? runTool)('powershell.exe', [
@@ -309,20 +360,31 @@ class WindowsNotifier {
 
   async availability() {
     try {
-      return windowsAvailability(await this.powershell([]));
+      return windowsAvailability(await this.powershell(windowsStatusScript()));
     } catch {
-      return unavailable('Windows could not be asked to show notifications.');
+      return unavailable(NO_WINDOWS);
     }
   }
 
-  prepare() {
-    return this.availability();
+  async prepare() {
+    try {
+      return windowsAvailability(await this.register([]));
+    } catch {
+      return unavailable(NO_WINDOWS);
+    }
   }
 
   async show(items: DesktopItem[]) {
-    await this.powershell(items);
+    await this.register(items);
+  }
+
+  async remove() {
+    await this.powershell(windowsRemoveScript()).catch(() => {});
+    rmSync(this.folder, { recursive: true, force: true });
   }
 }
+
+const NO_WINDOWS = 'Windows could not be asked to show notifications.';
 
 // Linux -------------------------------------------------------------------------------------------
 
@@ -383,9 +445,13 @@ class LinuxNotifier {
     return this.e.run ?? runTool;
   }
 
-  /** gdbus where it is and a notification service answers; notify-send otherwise; or nothing. */
+  /**
+   * gdbus where it is and a notification service answers; notify-send otherwise; or nothing. Only
+   * gdbus answering is remembered: started with the computer, the desktop's service may not be up
+   * yet, so anything less is asked again next time.
+   */
   private async which(): Promise<'gdbus' | 'notify-send' | null> {
-    if (this.tool !== undefined) return this.tool;
+    if (this.tool === 'gdbus') return this.tool;
     try {
       await this.run('gdbus', [
         'call',
@@ -415,9 +481,11 @@ class LinuxNotifier {
   }
 
   prepare() {
-    this.tool = undefined;
     return this.availability();
   }
+
+  /** Nothing of it is kept on the computer. */
+  async remove() {}
 
   private watchClicks() {
     if (this.watching) return;
@@ -448,7 +516,12 @@ class LinuxNotifier {
     if (tool !== 'gdbus') return;
     this.watchClicks();
     for (const item of items) {
-      const id = notifiedId(await this.run('gdbus', gdbusNotify(this.e.icon, item)));
+      const said = await this.run('gdbus', gdbusNotify(this.e.icon, item)).catch((error: unknown) => {
+        // The service went away (the desktop restarted it): found again next time.
+        this.tool = undefined;
+        throw error;
+      });
+      const id = notifiedId(said);
       if (id === null) continue;
       this.links.set(id, item.url);
       // The oldest let go of: one that old won't be clicked.
@@ -467,9 +540,15 @@ export const DESKTOP_AT_ONCE = 3;
 
 /**
  * What the computer shows of the bell's news: the newest few, each with the bell's words, under its
- * repository; a click goes through GitMetrics, which marks it read and opens its page.
+ * repository; a click goes through GitMetrics, which marks it read and opens its page. The link
+ * carries `token`, this run's own: only with it is one marked read, so another site can't.
  */
-export function desktopBatch(news: MonitorNotification[], appUrl: string, now = Date.now()): DesktopItem[] {
+export function desktopBatch(
+  news: MonitorNotification[],
+  appUrl: string,
+  token: string,
+  now = Date.now(),
+): DesktopItem[] {
   const newest = [...news].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const items = newest.slice(0, DESKTOP_AT_ONCE).map((n) => {
     const said = describe(n);
@@ -477,7 +556,7 @@ export function desktopBatch(news: MonitorNotification[], appUrl: string, now = 
       id: n.id,
       title: n.repo,
       body: [said.lead, said.verb, said.title].filter(Boolean).join(' '),
-      url: `${appUrl}/api/notification/${encodeURIComponent(n.id)}/open`,
+      url: `${appUrl}/api/notification/${encodeURIComponent(n.id)}/open?t=${token}`,
     };
   });
   const others = newest.length - items.length;
@@ -503,10 +582,16 @@ export function clickedPath(n: MonitorNotification): string {
 // -------------------------------------------------------------------------------------------------
 
 export interface DesktopNotifier {
-  availability(): Promise<DesktopAvailability>;
-  /** Readies it, asking the system's permission where it asks (macOS). */
+  /**
+   * Only says, while they're off (`on` false): nothing is put on the computer before they're turned
+   * on. On, what they need is put back if it went, without asking.
+   */
+  availability(on?: boolean): Promise<DesktopAvailability>;
+  /** Turned on: readies it, asking the system's permission where it asks (macOS). */
   prepare(): Promise<DesktopAvailability>;
   show(items: DesktopItem[]): Promise<void>;
+  /** Turned off: what was put on the computer for them is taken off. */
+  remove(): Promise<void>;
 }
 
 /** This system's notifier; on any other, one that says so. */
@@ -515,5 +600,5 @@ export function desktopNotifier(e: NotifyEnvironment): DesktopNotifier {
   if (e.platform === 'win32') return new WindowsNotifier(e);
   if (e.platform === 'linux') return new LinuxNotifier(e);
   const none = async () => unavailable('Not available on this system.');
-  return { availability: none, prepare: none, show: async () => {} };
+  return { availability: none, prepare: none, show: async () => {}, remove: async () => {} };
 }
