@@ -265,7 +265,18 @@ const OTHER_COLOR = '#8c959f';
  * Your repositories by primary language: a donut of the main ones and Other, and a legend of the
  * main ones whose fold opens every other language on its own row.
  */
-function Languages({ repos, owned, owner }: { repos: RepoSummary[]; owned: number; owner?: string }) {
+function Languages({
+  repos,
+  owned,
+  owner,
+  read,
+}: {
+  repos: RepoSummary[];
+  owned: number;
+  owner?: string;
+  /** Only this many of them read, the most recently pushed: said, so the count isn't taken for all. */
+  read?: number;
+}) {
   const [active, setActive] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const counts = new Map<string, number>();
@@ -314,7 +325,11 @@ function Languages({ repos, owned, owner }: { repos: RepoSummary[]; owned: numbe
     <Box>
       <SectionTitle
         title={owner ? 'Languages it builds with' : 'Languages you build with'}
-        caption={`${num(total)} of ${owner ? 'its' : 'your'} ${num(owned)} repositories, leaving out forks and those without code`}
+        caption={
+          read
+            ? `${num(total)} of the ${num(read)} most recently pushed of its ${num(owned)} repositories, leaving out forks and those without code`
+            : `${num(total)} of ${owner ? 'its' : 'your'} ${num(owned)} repositories, leaving out forks and those without code`
+        }
       />
       {/* Centered beside its legend, as on the other pages: not pressed under the caption. */}
       <Group gap="xl" wrap="nowrap" align="center" mt="lg" className="donut-split home-languages">
@@ -379,15 +394,17 @@ export function Home() {
   const choices = useHomeChoices();
   // The picture it greets with, yours or the organization's (from the quick list of your accounts,
   // so it's known at once): the page waits for it, rather than showing with a hole where it goes.
-  const picture = focus
-    ? choices.accounts.find((a) => a.login.toLowerCase() === focus.toLowerCase())?.avatarUrl
-    : auth?.viewer?.avatarUrl;
   // An organization's own details too (whether it has teams, say), so its row of pages comes in
   // whole rather than one more turning up after.
   // Asked once more if it fails, not three times: the page waits on it.
   const account = useQuery({ ...accountQuery(focus ?? ''), enabled: Boolean(focus), retry: 1 });
+  const picture = focus
+    ? (choices.accounts.find((a) => a.login.toLowerCase() === focus.toLowerCase())?.avatarUrl ??
+      account.data?.avatarUrl)
+    : auth?.viewer?.avatarUrl;
   const details = !focus || !account.isPending;
-  const ready = useImageReady(picture, (Boolean(focus) && !choices.ready) || !details);
+  // The list of your accounts failing has nothing to wait for: the picture comes from its details.
+  const ready = useImageReady(picture, (Boolean(focus) && !choices.ready && !choices.failed) || !details);
   if (!ready) {
     return (
       <Center mih="60vh" aria-busy="true">
@@ -622,7 +639,7 @@ function OrganizationHome({ org }: { org: string }) {
           <TopRepositories repos={sources} owner={org} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }} pl={{ md: 'xl' }} className="lines-between">
-          <Languages repos={sources} owned={repos.length} owner={org} />
+          <Languages repos={sources} owned={total} owner={org} read={partial ? repos.length : undefined} />
         </Grid.Col>
       </Grid>
     </>

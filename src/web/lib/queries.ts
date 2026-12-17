@@ -209,6 +209,9 @@ export const ownersQuery = {
   queryKey: ['owners'],
   queryFn: () => api<{ owners: { login: string; avatarUrl: string; count: number }[] }>('/owners'),
   staleTime: 10 * 60_000,
+  // Asked once more if it fails, not three times: the first screen and the home page wait on it,
+  // and whichever asks, it's one query, so it's said once, here.
+  retry: 1,
 };
 
 /**

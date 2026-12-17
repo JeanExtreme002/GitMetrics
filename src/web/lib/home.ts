@@ -17,11 +17,13 @@ export interface HomeChoice {
  */
 export function useHomeChoices(): { ready: boolean; failed: boolean; accounts: HomeChoice[] } {
   const { data: auth } = useAuth();
-  // Asked once more if it fails, not three times: the first screen waits on it.
-  const owners = useQuery({ ...ownersQuery, retry: 1 });
+  const owners = useQuery(ownersQuery);
   return useMemo(() => {
     const viewer = auth?.viewer;
-    if (!viewer || !owners.data) return { ready: false, failed: owners.isError, accounts: [] };
+    // Failed once with nothing read: so said while it's asked again (each part that needs it asks
+    // anew on showing), not "loading" again each time.
+    const failed = !owners.data && owners.errorUpdatedAt > 0;
+    if (!viewer || !owners.data) return { ready: false, failed, accounts: [] };
     const login = viewer.login.toLowerCase();
     const orgs = owners.data.owners
       .filter((o) => o.login.toLowerCase() !== login)
@@ -32,7 +34,7 @@ export function useHomeChoices(): { ready: boolean; failed: boolean; accounts: H
       failed: false,
       accounts: [{ login: viewer.login, avatarUrl: viewer.avatarUrl, you: true }, ...orgs],
     };
-  }, [auth, owners.data, owners.isError]);
+  }, [auth, owners.data, owners.errorUpdatedAt]);
 }
 
 /**

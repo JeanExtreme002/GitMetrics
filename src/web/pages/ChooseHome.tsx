@@ -26,7 +26,7 @@ export function ChooseHome() {
     choose.mutate(viewer.login);
   }, [onlyYou, viewer, choose]);
   // Your accounts can't be read now: on to your own for this visit, nothing saved, so it's asked
-  // again once they can be.
+  // again on the next visit (a reload), not in the middle of this one.
   useEffect(() => {
     if (choices.failed && viewer) forNow(viewer.login);
   }, [choices.failed, viewer, forNow]);

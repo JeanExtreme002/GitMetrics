@@ -80,7 +80,9 @@ function HomeSetting() {
       aria-label="Home page"
       data={choices.accounts.map((a) => ({ value: a.login, label: label(a) }))}
       value={picked?.login ?? null}
-      onChange={(value) => value && value !== picked?.login && choose.mutate(value)}
+      // Against what's saved, not what's shown: with an organization refused for now, you're shown
+      // already, and choosing yourself still has to be saved.
+      onChange={(value) => value && value.toLowerCase() !== auth?.home?.toLowerCase() && choose.mutate(value)}
       allowDeselect={false}
       checkIconPosition="right"
       disabled={!choices.ready || choose.isPending}

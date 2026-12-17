@@ -70,7 +70,10 @@ export async function getActivityRanking(
   const nodes: ActivityNode[] = [];
   let cursor: string | null = null;
   type Page = {
-    repositories: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ActivityNode[] };
+    repositories: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: (ActivityNode | null)[];
+    };
   };
   for (let page = 0; page < 5; page++) {
     const data: { viewer?: Page; organization?: Page | null } = org
@@ -81,7 +84,8 @@ export async function getActivityRanking(
     // ranked as empty and kept so for half an hour.
     if (!owner && org) throw new GitHubError(403, `GitHub didn't show the ${org} organization.`);
     if (!owner) break;
-    nodes.push(...owner.repositories.nodes);
+    // Null beside the rest: a repository this sign-in can't read (single sign-on, an IP allow list).
+    nodes.push(...owner.repositories.nodes.filter((n): n is ActivityNode => n !== null));
     if (!owner.repositories.pageInfo.hasNextPage) break;
     cursor = owner.repositories.pageInfo.endCursor;
   }

@@ -149,6 +149,8 @@ describe("an organization's rankings", () => {
             nameWithOwner: 'acme/api',
             defaultBranchRef: { target: { history: { totalCount: 30 } } },
           },
+          // One this sign-in can't read: null beside the rest.
+          null,
         ],
       },
     });
