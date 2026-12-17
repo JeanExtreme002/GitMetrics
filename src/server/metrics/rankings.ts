@@ -10,7 +10,7 @@ export const TRAFFIC_WINDOW_DAYS = 14;
 const ACTIVITY_QUERY = `
 query ($cursor: String, $since: GitTimestamp!) {
   viewer {
-    repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, isFork: false) {
+    repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, isFork: false, orderBy: { field: PUSHED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
         name
@@ -25,7 +25,7 @@ query ($cursor: String, $since: GitTimestamp!) {
 const ORG_ACTIVITY_QUERY = `
 query ($cursor: String, $since: GitTimestamp!, $org: String!) {
   organization(login: $org) {
-    repositories(first: 100, after: $cursor, isFork: false) {
+    repositories(first: 100, after: $cursor, isFork: false, orderBy: { field: PUSHED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
         name
@@ -56,7 +56,10 @@ export function buildActivityRanking(nodes: ActivityNode[]): RankingEntry[] {
     .sort(byValue);
 }
 
-/** Commits on each repository's default branch in the last 90 days, in one GraphQL query per 100 repos. */
+/**
+ * Commits on each repository's default branch in the last 90 days, in one GraphQL query per 100
+ * repos, the most recently pushed first: past the 500 read, those left out are the quiet ones.
+ */
 export async function getActivityRanking(
   gh: GitHubClient,
   now: Date = new Date(),

@@ -448,8 +448,9 @@ function OrganizationHome({ org }: { org: string }) {
   // The picture the page waited for, from the list of your accounts: drawn at once, from the cache.
   const choices = useHomeChoices();
   const picture = choices.accounts.find((a) => a.login.toLowerCase() === org.toLowerCase())?.avatarUrl;
-  // GitHub refuses it to this sign-in (a token not authorized for its single sign-on, say) or can't
-  // find it: as if you'd left it, the home page is about you again, and that's kept as the choice.
+  // GitHub refuses it to this sign-in (its single sign-on not authorized now, say) or can't find it:
+  // the home page is about you. Refused, for this visit, the choice kept, as it may be authorized
+  // again; gone, the choice let go of too.
   const refused = [list.error, account.error].some(
     (e) => e instanceof ApiError && (e.status === 403 || e.status === 404),
   );
@@ -457,11 +458,13 @@ function OrganizationHome({ org }: { org: string }) {
   // Once: failing to save it, the home page is about you this visit all the same.
   const forNow = useHomeForNow();
   const tried = useRef(false);
+  const gone = account.error instanceof ApiError && account.error.status === 404;
   useEffect(() => {
     if (!refused || !viewer || tried.current) return;
     tried.current = true;
-    setHome.mutate(viewer.login, { onError: () => forNow(viewer.login) });
-  }, [refused, viewer, setHome, forNow]);
+    if (gone) setHome.mutate(viewer.login, { onError: () => forNow(viewer.login) });
+    else forNow(viewer.login);
+  }, [refused, gone, viewer, setHome, forNow]);
   // Stars and forks of every repository: summed from the list when it holds them all; past the
   // thousand it reads, the account's own totals, or none rather than a part's.
   const partial = list.data?.complete === false;
