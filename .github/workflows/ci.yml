@@ -44,9 +44,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # The macOS notifier still builds (Swift), where it can.
-      - run: node scripts/build-notifier.mjs --required
+      # The macOS notifier still builds (Swift), where it can, for both architectures: the same check
+      # publishing runs, so it's run on every pull request, not first on the day of a release.
+      - name: Build the macOS notifier for both architectures
         if: matrix.os == 'macos-latest'
+        run: |
+          node scripts/build-notifier.mjs --required
+          lipo dist/notifier/gitmetrics-notifier -verify_arch arm64 x86_64
       - run: npm run test:coverage
       - name: Upload coverage
         if: matrix.os == 'ubuntu-latest'
