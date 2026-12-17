@@ -43,7 +43,13 @@ export interface DesktopAvailability {
 
 export type Runner = (file: string, args: string[], timeout?: number) => Promise<string>;
 /** Starts a long-running tool and hands over each line it prints; stops it when GitMetrics ends. */
-export type Watcher = (file: string, args: string[], line: (text: string) => void) => void;
+export type Watcher = (
+  file: string,
+  args: string[],
+  line: (text: string) => void,
+  /** Called once when it ends or couldn't start. */
+  ended: () => void,
+) => void;
 
 export interface NotifyEnvironment {
   platform: NodeJS.Platform;
@@ -79,9 +85,16 @@ const runTool: Runner = (file, args, timeout = 30_000) =>
     );
   });
 
-const watchTool: Watcher = (file, args, line) => {
+const watchTool: Watcher = (file, args, line, ended) => {
   const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-  child.on('error', () => {});
+  let over = false;
+  const end = () => {
+    if (over) return;
+    over = true;
+    ended();
+  };
+  child.on('error', end);
+  child.on('exit', end);
   child.unref();
   createInterface({ input: child.stdout }).on('line', line);
   process.once('exit', () => child.kill());
@@ -249,7 +262,14 @@ class MacNotifier {
 // Windows -----------------------------------------------------------------------------------------
 
 /** A PowerShell single-quoted string: nothing in it is read as code. */
-const ps = (text: string) => `'${text.replace(/'/g, "''")}'`;
+const ps = (text: string) => `'${text.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`;
+
+/**
+ * Text handed to PowerShell as data: base64 of its UTF-8, an alphabet with no quote of any kind, so
+ * nothing in it (a title anyone on GitHub wrote) can end the string and be read as code.
+ */
+const psData = (text: string) =>
+  `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text, 'utf8').toString('base64')}'))`;
 
 /** A toast's XML: the title and body, and a click opening the page (protocol activation). */
 export function toastXml(item: DesktopItem): string {
@@ -274,17 +294,30 @@ export function windowsScript(icon: string | null, items: DesktopItem[]): string
     "$ErrorActionPreference = 'Stop'",
     `New-Item -Path ${ps(key)} -Force | Out-Null`,
     `Set-ItemProperty -Path ${ps(key)} -Name DisplayName -Value ${ps(NAME)}`,
-    ...(icon ? [`Set-ItemProperty -Path ${ps(key)} -Name IconUri -Value ${ps(icon)}`] : []),
+    ...(icon ? [`Set-ItemProperty -Path ${ps(key)} -Name IconUri -Value (${psData(icon)})`] : []),
     '[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]',
     '[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]',
     `$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(${ps(WINDOWS_ID)})`,
-    ...items.flatMap((item) => [
-      '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
-      `$xml.LoadXml(${ps(toastXml(item))})`,
-      '$notifier.Show([Windows.UI.Notifications.ToastNotification]::new($xml))',
-    ]),
+    ...windowsToasts(items),
+    'foreach ($toast in $toasts) { $notifier.Show($toast) }',
     'Write-Output $notifier.Setting',
   ].join('\n');
+}
+
+/**
+ * The toasts, made in PowerShell from their XML, which comes as data (`psData`): `$toasts`, one for
+ * each, in order.
+ */
+export function windowsToasts(items: DesktopItem[]): string[] {
+  return [
+    // In parentheses: Windows PowerShell 5.1 hands on a JSON list whole, not one by one, otherwise.
+    // In parentheses: Windows PowerShell 5.1 hands a JSON list on whole, not one by one, otherwise.
+    `$toasts = @((${psData(JSON.stringify(items.map(toastXml)))} | ConvertFrom-Json) | ForEach-Object {`,
+    '  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
+    '  $xml.LoadXml($_)',
+    '  [Windows.UI.Notifications.ToastNotification]::new($xml)',
+    '})',
+  ];
 }
 
 /**
@@ -330,6 +363,8 @@ export function windowsAvailability(said: string): DesktopAvailability {
 class WindowsNotifier {
   private readonly folder: string;
   private readonly icon: string | null;
+  /** The send under way, if any: a removal waits for it. */
+  private sending: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly e: NotifyEnvironment) {
     this.folder = path.join(e.dataDir, 'notifier');
@@ -358,9 +393,11 @@ class WindowsNotifier {
     ]);
   }
 
-  async availability() {
+  /** Off, it only reads. On, it registers again if the key went (a registry cleanup), as a send would. */
+  async availability(on = false) {
     try {
-      return windowsAvailability(await this.powershell(windowsStatusScript()));
+      const said = windowsAvailability(await this.powershell(windowsStatusScript()));
+      return on && said.permission === 'default' ? await this.prepare() : said;
     } catch {
       return unavailable(NO_WINDOWS);
     }
@@ -375,10 +412,14 @@ class WindowsNotifier {
   }
 
   async show(items: DesktopItem[]) {
-    await this.register(items);
+    const sending = this.register(items);
+    this.sending = sending.catch(() => {});
+    await sending;
   }
 
+  /** After any send under way, so its registration can't come back once this is gone. */
   async remove() {
+    await this.sending;
     await this.powershell(windowsRemoveScript()).catch(() => {});
     rmSync(this.folder, { recursive: true, force: true });
   }
@@ -490,13 +531,19 @@ class LinuxNotifier {
   private watchClicks() {
     if (this.watching) return;
     this.watching = true;
-    (this.e.watch ?? watchTool)('gdbus', ['monitor', ...DBUS], (line) => {
-      const click = invokedAction(line);
-      const url = click && this.links.get(click.id);
-      if (!url || click.action !== 'default') return;
-      this.links.delete(click.id);
-      (this.e.open ?? openTool)(url);
-    });
+    (this.e.watch ?? watchTool)(
+      'gdbus',
+      ['monitor', ...DBUS],
+      (line) => {
+        const click = invokedAction(line);
+        const url = click && this.links.get(click.id);
+        if (!url || click.action !== 'default') return;
+        this.links.delete(click.id);
+        (this.e.open ?? openTool)(url);
+      },
+      // Ended (the session's bus or the desktop restarted): watched again with the next one.
+      () => (this.watching = false),
+    );
   }
 
   async show(items: DesktopItem[]) {
@@ -508,7 +555,7 @@ class LinuxNotifier {
           NAME,
           ...(this.e.icon ? ['--icon', this.e.icon] : []),
           item.title,
-          item.body,
+          markup(item.body),
         ]);
       }
       return;

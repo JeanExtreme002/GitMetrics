@@ -5,9 +5,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
 import { MonitorStore } from '../src/server/monitor';
+import { ConfigStore } from '../src/server/store';
 import {
   clickedPath,
   windowsStatusScript,
+  windowsToasts,
   desktopBatch,
   desktopNotifier,
   gdbusNotify,
@@ -204,16 +206,59 @@ describe('on Windows', () => {
   });
 
   it('registers GitMetrics’ name and icon for the current user, then shows each toast', () => {
-    const script = windowsScript('C:\\Users\\ana\\.gitmetrics\\notifier\\gitmetrics.png', [item]);
+    const icon = 'C:\\Users\\Ana’s\\.gitmetrics\\notifier\\gitmetrics.png';
+    const script = windowsScript(icon, [item]);
     expect(script).toContain(
       "New-Item -Path 'HKCU:\\Software\\Classes\\AppUserModelId\\app.gitmetrics' -Force",
     );
     expect(script).toContain("-Name DisplayName -Value 'GitMetrics'");
-    expect(script).toContain("-Name IconUri -Value 'C:\\Users\\ana\\.gitmetrics\\notifier\\gitmetrics.png'");
-    // A quote in the text closes nothing: PowerShell's own doubling.
-    expect(script).toContain("<text>acme/app''s</text>");
+    expect(script).toContain(Buffer.from(icon, 'utf8').toString('base64'));
+    expect(script).toContain('foreach ($toast in $toasts) { $notifier.Show($toast) }');
     expect(script).toContain("CreateToastNotifier('app.gitmetrics')");
     expect(script.trim().endsWith('Write-Output $notifier.Setting')).toBe(true);
+  });
+
+  it('never puts a title in the script as text, whatever quotes it has', () => {
+    const hostile = { ...item, title: 'x’); Start-Process calc; (’', body: 'Don’t crash ‘it’ ‚ ‛ \' "' };
+    const script = windowsScript(null, [hostile]);
+    expect(script).not.toContain('Start-Process');
+    expect(script).not.toContain('Don');
+    expect(script).not.toMatch(/[‘’‚‛]/);
+  });
+
+  it('on, registers again if the key went, as a send would', async () => {
+    let registered = false;
+    const { run } = fakeRun((_, args) => {
+      const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1]!, 'base64').toString('utf16le');
+      if (script.includes('New-Item')) registered = true;
+      return registered ? 'Enabled' : 'NotRegistered';
+    });
+    const notifier = desktopNotifier({ platform: 'win32', dataDir: dir, icon: null, helper: null, run });
+    expect(await notifier.availability()).toMatchObject({ permission: 'default' });
+    expect(registered).toBe(false);
+    expect(await notifier.availability(true)).toMatchObject({ permission: 'granted' });
+    expect(registered).toBe(true);
+  });
+
+  it('turned off during a send, unregisters only after it', async () => {
+    const order: string[] = [];
+    let finishSend: () => void = () => {};
+    const run: Runner = (_, args) => {
+      const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1]!, 'base64').toString('utf16le');
+      if (script.includes('Remove-Item')) {
+        order.push('removed');
+        return Promise.resolve('');
+      }
+      order.push('sending');
+      return new Promise((resolve) => (finishSend = () => (order.push('sent'), resolve('Enabled'))));
+    };
+    const notifier = desktopNotifier({ platform: 'win32', dataDir: dir, icon: null, helper: null, run });
+    const sent = notifier.show([item]);
+    const removed = notifier.remove();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    finishSend();
+    await Promise.all([sent, removed]);
+    expect(order).toEqual(['sending', 'sent', 'removed']);
   });
 
   it('only reads before being turned on, registers once on, and unregisters when off', async () => {
@@ -286,6 +331,34 @@ describe('on Windows', () => {
         { encoding: 'utf8' },
       );
       expect(errors.trim()).toBe('0');
+      // Titles anyone on GitHub writes come back exactly as written, as text: none ends a string.
+      const titles = [
+        'x’); Start-Process calc; (’',
+        'Don’t crash',
+        'it\'s ‘quoted’ ‚low‛ "double" `tick` $(1+1)',
+      ];
+      for (const some of [titles.slice(0, 1), titles]) {
+        const items = some.map((title, i) => ({ ...item, id: `t${i}`, title, body: title }));
+        const read = [
+          "$ErrorActionPreference = 'Stop'",
+          '[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]',
+          '[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]',
+          ...windowsToasts(items),
+          '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+          "foreach ($t in $toasts) { Write-Output $t.Content.GetElementsByTagName('text').Item(0).InnerText }",
+        ].join('\n');
+        const out = execFileSync(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-EncodedCommand',
+            Buffer.from(read, 'utf16le').toString('base64'),
+          ],
+          { encoding: 'utf8' },
+        );
+        expect(out.trim().split(/\r?\n/)).toEqual(some);
+      }
       // Asked before being turned on, it only reads: nothing registered on this machine, it says so.
       const status = execFileSync(
         'powershell.exe',
@@ -370,6 +443,27 @@ describe('on Linux', () => {
     expect(opened).toEqual(['http://localhost:4280/api/notification/n2/open']);
   });
 
+  it('watches the clicks again once the watch ended', async () => {
+    const { run } = fakeRun((_, args) =>
+      args.includes('org.freedesktop.Notifications.Notify') ? '(uint32 1,)' : '',
+    );
+    const ends: (() => void)[] = [];
+    const notifier = desktopNotifier({
+      platform: 'linux',
+      dataDir: dir,
+      icon: null,
+      helper: null,
+      run,
+      watch: (_, __, ___, ended) => ends.push(ended),
+    });
+    await notifier.show([item]);
+    await notifier.show([item]);
+    expect(ends).toHaveLength(1);
+    ends[0]!();
+    await notifier.show([item]);
+    expect(ends).toHaveLength(2);
+  });
+
   it('looks again for a service not up yet, as when started with the computer', async () => {
     let up = false;
     const { run } = fakeRun(() => {
@@ -395,7 +489,7 @@ describe('on Linux', () => {
     await notifier.show([item]);
     expect(calls.at(-1)).toEqual({
       file: 'notify-send',
-      args: ['--app-name', 'GitMetrics', '--icon', '/i.png', "acme/app's", 'ana <b> & co'],
+      args: ['--app-name', 'GitMetrics', '--icon', '/i.png', "acme/app's", 'ana &lt;b&gt; &amp; co'],
     });
 
     const none = desktopNotifier({
@@ -499,6 +593,12 @@ describe('the setting and a click, through GitMetrics', () => {
       '/r/acme/app/stars',
     );
     expect(store.read().notifications[0]?.read).toBe(false);
+
+    // Its own link, even from before a restart: the token is kept.
+    const token = new ConfigStore(dir).notificationToken;
+    expect(new ConfigStore(dir).notificationToken).toBe(token);
+    await send(`/api/notification/star%3A1/open?t=${token}`);
+    expect(store.read().notifications[0]?.read).toBe(true);
     expect((await send('/api/notification/nothing/open')).headers.get('location')).toBe('/');
   });
 });

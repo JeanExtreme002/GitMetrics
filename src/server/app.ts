@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Hono, type Context } from 'hono';
@@ -187,12 +186,10 @@ export function createApp(options: AppOptions = {}) {
   const notifier = options.notify ? desktopNotifier({ ...options.notify, dataDir: config.dir }) : null;
   const appUrl = options.notify?.appUrl ?? '';
   let lookedAt = 0;
-  // Carried by a click's link: only with it is a notification marked read, so no other site can.
-  const clickToken = randomBytes(16).toString('hex');
   const showOnDesktop = async (news: MonitorNotification[]) => {
     if (!notifier || !news.length || !config.desktopNotifications) return;
     if (Date.now() - lookedAt < LOOKED_AT_MS) return;
-    await notifier.show(desktopBatch(news, appUrl, clickToken));
+    await notifier.show(desktopBatch(news, appUrl, config.notificationToken));
   };
 
   let checking: Promise<void> | null = null;
@@ -371,7 +368,7 @@ export function createApp(options: AppOptions = {}) {
     const found = store.read().notifications.find((n) => n.id === c.req.param('id'));
     if (!found) return c.redirect('/');
     // Read only through the link GitMetrics gave: opening its page is all another site could do.
-    if (c.req.query('t') === clickToken) store.markRead([found.id]);
+    if (c.req.query('t') === config.notificationToken) store.markRead([found.id]);
     return c.redirect(clickedPath(found));
   });
 
