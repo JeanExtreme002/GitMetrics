@@ -131,9 +131,9 @@ export const REPO_KIND_GROUPS: {
     title: 'Activity',
     kinds: [
       { kind: 'first-contribution', label: 'First-time contributors' },
-      { kind: 'repo-release', label: 'Releases' },
-      { kind: 'repo-issue', label: 'New issues' },
       { kind: 'actions-failed', label: 'Actions failing on the default branch' },
+      { kind: 'repo-issue', label: 'New issues' },
+      { kind: 'repo-release', label: 'Releases' },
     ],
   },
   {
