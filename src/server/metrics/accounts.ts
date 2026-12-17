@@ -285,6 +285,38 @@ export async function getAccountRepos(
   return { repos: repos.map(toSummary), complete: repos.length < MAX_SOURCES };
 }
 
+/** An organization's repositories whose traffic is read for its ranking, at most. */
+export const MAX_TRAFFIC_REPOS = 100;
+
+/**
+ * An organization's original repositories you can push to, the most recently pushed first, as
+ * many as its traffic ranking reads: GitHub shows traffic only to those who can push, and reading
+ * it is one request a repository.
+ */
+export async function getPushableRepos(gh: GitHubClient, org: string): Promise<RepoSummary[]> {
+  const read: RawRepo[] = [];
+  // A page at a time, the most recently pushed first, until there are enough: not every page.
+  for (let page = 1; page <= MAX_LIST_PAGES; page++) {
+    const { data, lastPage } = await gh.request<RawRepo[]>(`/orgs/${org}/repos`, {
+      query: { type: 'all', sort: 'pushed', per_page: 100, page },
+    });
+    read.push(...data);
+    if (buildPushableRepos(read).length >= MAX_TRAFFIC_REPOS || page >= lastPage) break;
+  }
+  return buildPushableRepos(read);
+}
+
+/** Of repositories read, the originals you can push to, as many as the traffic ranking reads. */
+export function buildPushableRepos(repos: RawRepo[]): RepoSummary[] {
+  return repos
+    .filter((r) => !r.fork && r.permissions?.push)
+    .slice(0, MAX_TRAFFIC_REPOS)
+    .map(toSummary);
+}
+
+/** Pages of an organization's repositories read for its traffic ranking, at most. */
+const MAX_LIST_PAGES = 10;
+
 /** Accounts whose login matches, for the quick search; people alone when `users` is set. */
 export async function searchAccounts(
   gh: GitHubClient,

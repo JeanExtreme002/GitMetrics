@@ -19,6 +19,11 @@ export interface AuthStatus {
   source?: AuthSource;
   scopes?: string[];
   methods: { device: boolean; gh: boolean };
+  /**
+   * Whose work the home page is about: your login, or one of your organizations'. Null until it's
+   * chosen, after each sign-in: it lasts the session.
+   */
+  home?: string | null;
 }
 
 export interface DeviceStart {

@@ -1,5 +1,5 @@
 import type { RankingEntry, RankingResponse, RepoSummary } from '../../shared/types.js';
-import { type GitHubClient, optional } from '../github.js';
+import { type GitHubClient, GitHubError, optional } from '../github.js';
 import type { TrafficStore } from '../store.js';
 import { daysAgo, mapLimit } from '../util.js';
 import { toDays } from './traffic.js';
@@ -10,7 +10,22 @@ export const TRAFFIC_WINDOW_DAYS = 14;
 const ACTIVITY_QUERY = `
 query ($cursor: String, $since: GitTimestamp!) {
   viewer {
-    repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, isFork: false) {
+    repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, isFork: false, orderBy: { field: PUSHED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        name
+        nameWithOwner
+        defaultBranchRef { target { ... on Commit { history(since: $since) { totalCount } } } }
+      }
+    }
+  }
+}`;
+
+/** The same for an organization's repositories, for a home page about it. */
+const ORG_ACTIVITY_QUERY = `
+query ($cursor: String, $since: GitTimestamp!, $org: String!) {
+  organization(login: $org) {
+    repositories(first: 100, after: $cursor, isFork: false, orderBy: { field: PUSHED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
         name
@@ -41,20 +56,38 @@ export function buildActivityRanking(nodes: ActivityNode[]): RankingEntry[] {
     .sort(byValue);
 }
 
-/** Commits on each repository's default branch in the last 90 days, in one GraphQL query per 100 repos. */
-export async function getActivityRanking(gh: GitHubClient, now: Date = new Date()): Promise<RankingResponse> {
+/**
+ * Commits on each repository's default branch in the last 90 days, in one GraphQL query per 100
+ * repos, the most recently pushed first: past the 500 read, those left out are the quiet ones.
+ */
+export async function getActivityRanking(
+  gh: GitHubClient,
+  now: Date = new Date(),
+  /** An organization's repositories rather than your own. */
+  org?: string,
+): Promise<RankingResponse> {
   const since = daysAgo(ACTIVITY_WINDOW_DAYS, now).toISOString();
   const nodes: ActivityNode[] = [];
   let cursor: string | null = null;
+  type Page = {
+    repositories: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: (ActivityNode | null)[];
+    };
+  };
   for (let page = 0; page < 5; page++) {
-    const data: {
-      viewer: {
-        repositories: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ActivityNode[] };
-      };
-    } = await gh.graphql(ACTIVITY_QUERY, { cursor, since });
-    nodes.push(...data.viewer.repositories.nodes);
-    if (!data.viewer.repositories.pageInfo.hasNextPage) break;
-    cursor = data.viewer.repositories.pageInfo.endCursor;
+    const data: { viewer?: Page; organization?: Page | null } = org
+      ? await gh.graphql(ORG_ACTIVITY_QUERY, { cursor, since, org })
+      : await gh.graphql(ACTIVITY_QUERY, { cursor, since });
+    const owner = org ? data.organization : data.viewer;
+    // An organization GitHub won't show (its single sign-on, or none of that name): said, not
+    // ranked as empty and kept so for half an hour.
+    if (!owner && org) throw new GitHubError(403, `GitHub didn't show the ${org} organization.`);
+    if (!owner) break;
+    // Null beside the rest: a repository this sign-in can't read (single sign-on, an IP allow list).
+    nodes.push(...owner.repositories.nodes.filter((n): n is ActivityNode => n !== null));
+    if (!owner.repositories.pageInfo.hasNextPage) break;
+    cursor = owner.repositories.pageInfo.endCursor;
   }
   return { mode: 'activity', windowDays: ACTIVITY_WINDOW_DAYS, entries: buildActivityRanking(nodes) };
 }

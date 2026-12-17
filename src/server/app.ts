@@ -25,6 +25,7 @@ import { GitHubClient, GitHubError } from './github.js';
 import {
   getAccount,
   getAccountRepos,
+  getPushableRepos,
   getAccountTotals,
   getApp,
   ownOrganizations,
@@ -289,6 +290,7 @@ export function createApp(options: AppOptions = {}) {
       viewer: user.viewer,
       scopes: user.scopes,
       source: config.auth!.source,
+      home: config.homeFor(config.auth!.login),
     } satisfies AuthStatus);
   });
 
@@ -793,6 +795,24 @@ export function createApp(options: AppOptions = {}) {
     const gh = github()!;
     const login = config.auth!.login;
     const mode = c.req.param('mode');
+    // An organization's, for a home page about it: its repositories rather than yours.
+    const org = c.req.query('owner');
+    if (org !== undefined) {
+      if (!ACCOUNT.test(org)) return c.json({ error: 'Invalid account.', status: 400 }, 400);
+      const key = `${login}:ranking:${mode}:org:${org.toLowerCase()}`;
+      if (mode === 'activity') {
+        return c.json(await memory.wrap(key, 30 * MINUTE, () => getActivityRanking(gh, new Date(), org)));
+      }
+      if (mode === 'traffic') {
+        return c.json(
+          await memory.wrap(key, 30 * MINUTE, async () => {
+            // Only where it can be read, and not hundreds: one request each.
+            return getTrafficRanking(gh, traffic, await getPushableRepos(gh, org));
+          }),
+        );
+      }
+      return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
+    }
     if (mode === 'activity') {
       return c.json(
         await memory.wrap(`${login}:ranking:activity`, 30 * MINUTE, () => getActivityRanking(gh)),
@@ -809,6 +829,26 @@ export function createApp(options: AppOptions = {}) {
       );
     }
     return c.json({ error: 'Unknown ranking.', status: 404 }, 404);
+  });
+
+  // Whose work the home page is about: yours, or one of your organizations'. Chosen after each
+  // sign-in, kept for the session, and changed in Settings meanwhile.
+  app.put('/api/home', async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    const focus = (body as { focus?: unknown } | null)?.focus;
+    if (typeof focus !== 'string' || !ACCOUNT.test(focus)) {
+      return c.json({ error: 'Invalid home.', status: 400 }, 400);
+    }
+    // You, or one of your organizations: the list the first screen shows, as it's cached.
+    const login = config.auth!.login;
+    if (focus.toLowerCase() !== login.toLowerCase()) {
+      const owners = await memory.wrap(`${login}:owners`, 10 * MINUTE, () => listOwners(github()!));
+      if (!owners.some((o) => o.login.toLowerCase() === focus.toLowerCase())) {
+        return c.json({ error: 'That is not one of your organizations.', status: 400 }, 400);
+      }
+    }
+    config.setHome(login, focus);
+    return c.json({ home: focus });
   });
 
   // Your pinned repositories, from this computer alone: the sidebar lists them at once, before

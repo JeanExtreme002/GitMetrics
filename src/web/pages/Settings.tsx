@@ -27,6 +27,7 @@ import { useAuth, useRateLimit } from '../lib/queries';
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 import { NotificationSettings } from '../components/monitor';
+import { forgetHomeForNow, type HomeChoice, useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
@@ -60,6 +61,50 @@ function TimeZoneSetting() {
       // About as wide as a long zone's name, not the whole column; the full width on a phone.
       w={{ base: '100%', sm: 300 }}
       comboboxProps={{ withinPortal: true }}
+    />
+  );
+}
+
+/** Whose work the home page is about: yours, or one of your organizations'. */
+function HomeSetting() {
+  const { data: auth } = useAuth();
+  const choices = useHomeChoices();
+  const choose = useSetHome();
+  // What the home page shows: the organization chosen, or you, as when it's not among yours now.
+  const focus = useHomeFocus();
+  const current = focus ?? auth?.viewer?.login ?? null;
+  const picked = choices.accounts.find((a) => a.login.toLowerCase() === current?.toLowerCase());
+  const label = (a: HomeChoice) => (a.you ? `${a.login} (you)` : a.login);
+  return (
+    <Select
+      aria-label="Home page"
+      data={choices.accounts.map((a) => ({ value: a.login, label: label(a) }))}
+      value={picked?.login ?? null}
+      // Against what's saved, not what's shown. The one saved: this visit's stand-in forgotten (an
+      // organization refused for now, tried again). Any other: saved, yourself included when you're
+      // shown already for an organization refused for now.
+      onChange={(value) => {
+        if (!value) return;
+        if (value.toLowerCase() === auth?.home?.toLowerCase()) forgetHomeForNow();
+        else choose.mutate(value);
+      }}
+      allowDeselect={false}
+      checkIconPosition="right"
+      disabled={!choices.ready || choose.isPending}
+      placeholder={choices.ready ? undefined : 'Loading…'}
+      leftSection={picked ? <Avatar src={picked.avatarUrl} size={18} radius="sm" /> : null}
+      renderOption={({ option }) => {
+        const a = choices.accounts.find((x) => x.login === option.value);
+        return (
+          <Group gap={8} wrap="nowrap">
+            {a && <Avatar src={a.avatarUrl} size={18} radius="sm" />}
+            <Text size="sm">{option.label}</Text>
+          </Group>
+        );
+      }}
+      w={{ base: '100%', sm: 300 }}
+      comboboxProps={{ withinPortal: true }}
+      error={choose.error?.message}
     />
   );
 }
@@ -105,6 +150,8 @@ export function Settings() {
   const navigate = useNavigate();
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const viewer = data?.viewer;
+  const homeChoices = useHomeChoices();
+  const homeChoosable = homeChoices.ready && homeChoices.accounts.length > 1;
   // Come from the bell's Settings: its part of the page in view.
   const { hash } = useLocation();
   useEffect(() => {
@@ -195,6 +242,16 @@ export function Settings() {
       )}
 
       <div className="settings-list">
+        {/* Only with something to choose: an organization of yours. */}
+        {homeChoosable && (
+          <Row
+            title="Home page"
+            description="Whose work your home page is about: your own, or one of your organizations'."
+          >
+            <HomeSetting />
+          </Row>
+        )}
+
         <Row title="Appearance" description="Follow your system, or pick a theme.">
           <SegmentedControl
             value={colorScheme}
