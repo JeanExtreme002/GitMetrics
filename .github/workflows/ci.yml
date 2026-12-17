@@ -44,6 +44,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The macOS notifier still builds (Swift), where it can.
+      - run: node scripts/build-notifier.mjs --required
+        if: matrix.os == 'macos-latest'
       - run: npm run test:coverage
       - name: Upload coverage
         if: matrix.os == 'ubuntu-latest'

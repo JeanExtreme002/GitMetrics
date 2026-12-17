@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -23,6 +23,13 @@ interface StoredConfig {
    * times, and when last), or settled, by a choice made in the offer or in Settings.
    */
   launchOffer?: { declined: number; at: string | null; settled: boolean };
+  /** Whether what the bell tells is shown by the computer too, as its own notifications. */
+  desktopNotifications?: boolean;
+  /**
+   * Carried by the link a click on one opens: only with it is a notification marked read, so no other
+   * site can. Kept, so one shown before GitMetrics restarted still is.
+   */
+  notificationToken?: string;
   /**
    * Whose work each account's home page is about (by its login, lower case): its own or an
    * organization's. Kept for the session: a new sign-in asks again.
@@ -101,6 +108,22 @@ export class ConfigStore {
     const homes = { ...this.read().homes };
     delete homes[login.toLowerCase()];
     return homes;
+  }
+
+  get desktopNotifications(): boolean {
+    return this.read().desktopNotifications === true;
+  }
+
+  setDesktopNotifications(on: boolean) {
+    this.update({ desktopNotifications: on || undefined });
+  }
+
+  get notificationToken(): string {
+    const kept = this.read().notificationToken;
+    if (kept) return kept;
+    const token = randomBytes(16).toString('hex');
+    this.update({ notificationToken: token });
+    return token;
   }
 
   private get launchOffer(): NonNullable<StoredConfig['launchOffer']> {

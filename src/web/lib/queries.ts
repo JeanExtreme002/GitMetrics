@@ -29,8 +29,9 @@ import type {
   RateLimitInfo,
   RepoBaseline,
   ReposResponse,
+  DesktopStatus,
 } from '../../shared/types';
-import { api, post } from './api';
+import { api, post, put } from './api';
 
 export const useAuth = () =>
   useQuery({ queryKey: ['auth'], queryFn: () => api<AuthStatus>('/auth/status'), staleTime: 60_000 });
@@ -433,3 +434,19 @@ export const useActivityCommented = (login: string, where: string, range: string
     staleTime: 10 * 60_000,
     retry: false,
   });
+
+/** Settings' Desktop notifications: whether they're on, and whether this system lets them show. */
+export const useDesktopNotifications = () =>
+  useQuery({
+    queryKey: ['desktop-notifications'],
+    queryFn: () => api<DesktopStatus>('/notifications/desktop'),
+  });
+
+/** Turns them on (the system may ask you first) or off (what was put on the computer goes). */
+export function useSetDesktopNotifications() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => put<DesktopStatus>('/notifications/desktop', { enabled }),
+    onSuccess: (data) => client.setQueryData(['desktop-notifications'], data),
+  });
+}

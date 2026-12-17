@@ -14,7 +14,9 @@ permissions:
 jobs:
   publish:
     name: Build and publish
-    runs-on: ubuntu-latest
+    # macOS, so the package carries the macOS notifier, which only builds there (Swift); the rest of
+    # the build is the same on any system.
+    runs-on: macos-latest
     timeout-minutes: 10
     environment: npm
     permissions:
@@ -56,6 +58,11 @@ jobs:
         if: steps.npm.outputs.published != 'true'
       - run: npm run build
         if: steps.npm.outputs.published != 'true'
+      - name: Check the macOS notifier is in the package
+        if: steps.npm.outputs.published != 'true'
+        run: |
+          node scripts/build-notifier.mjs --required
+          lipo -verify_arch dist/notifier/gitmetrics-notifier arm64 x86_64
 
       - name: Publish
         if: steps.npm.outputs.published != 'true'

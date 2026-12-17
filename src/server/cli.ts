@@ -321,6 +321,20 @@ async function start(args: Args, initial: UpdateInfo | undefined) {
           },
         }),
     quit: () => process.exit(0),
+    // The computer's own notifications. Built, the macOS helper sits beside the server; from the
+    // source (npm run dev), it's wherever the last build put it, and the page is Vite's.
+    notify: {
+      platform: process.platform,
+      icon:
+        [icon, path.join(here, '..', 'web', 'public', 'icon-512.png')].find((file) => existsSync(file)) ??
+        null,
+      helper:
+        [
+          path.join(here, 'notifier', 'gitmetrics-notifier'),
+          path.join(here, '..', '..', 'dist', 'notifier', 'gitmetrics-notifier'),
+        ].find((file) => existsSync(file)) ?? null,
+      appUrl: args.dev ? 'http://localhost:5173' : `http://localhost:${port}`,
+    },
     // Checked every hour; it collects once a day.
     collectEvery: 60 * 60_000,
     // The people you monitor, checked every minute: one search query for everyone at once.

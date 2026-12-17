@@ -6,6 +6,9 @@ import type {
   ActivityScope,
   MineKind,
   MonitorKind,
+  MonitorNotification,
+  DesktopAvailability,
+  DesktopStatus,
   RepoMonitorKind,
   AuthStatus,
   KnownPerson,
@@ -85,6 +88,7 @@ import {
 import { mapLimit } from './util.js';
 import { REVIEW_DAYS } from './monitor-mine.js';
 import { MonitorStore, checkMonitored } from './monitor.js';
+import { clickedPath, desktopBatch, desktopNotifier, type NotifyEnvironment } from './notify.js';
 
 const MINUTE = 60_000;
 const TABS = new Set<string>(['all', 'authored', 'assigned', 'involved', 'review', 'owned']);
@@ -122,7 +126,15 @@ export interface AppOptions {
   launch?: Omit<LaunchEnvironment, 'dataDir'>;
   /** Ends GitMetrics, for the Quit in Settings: the CLI's, as a test must not end. */
   quit?: () => void;
+  /**
+   * The computer's own notifications: how to show them on this system, and where GitMetrics is
+   * opened (a click goes there). Off when not given, as in most tests.
+   */
+  notify?: Omit<NotifyEnvironment, 'dataDir'> & { appUrl: string };
 }
+
+/** Looked at this recently (the page says so as it asks the bell), nothing is shown: the bell tells it. */
+const LOOKED_AT_MS = 25_000;
 
 type Section = (gh: GitHubClient, owner: string, repo: string, c: Context) => Promise<unknown>;
 
@@ -165,12 +177,30 @@ export function createApp(options: AppOptions = {}) {
   // Monitoring: the people you watch, checked on a clock; one check at a time. Each account keeps
   // its own, and a check writes to the account it began for, even if another signs in meanwhile.
   const monitorFor = (viewer: string) => new MonitorStore(config.dir, viewer);
+
+  // The computer's own notifications: what each check finds, shown while GitMetrics isn't looked at.
+  const notifier = options.notify ? desktopNotifier({ ...options.notify, dataDir: config.dir }) : null;
+  const appUrl = options.notify?.appUrl ?? '';
+  let lookedAt = 0;
+  const showOnDesktop = async (news: MonitorNotification[]) => {
+    if (!notifier || !news.length || !config.desktopNotifications) return;
+    if (Date.now() - lookedAt < LOOKED_AT_MS) return;
+    await notifier.show(desktopBatch(news, appUrl, config.notificationToken));
+  };
+
   let checking: Promise<void> | null = null;
   const checkMonitor = () => {
     const gh = github();
     const viewer = config.auth?.login;
     if (!gh || !viewer || checking) return checking;
-    checking = checkMonitored(gh, monitorFor(viewer))
+    const store = monitorFor(viewer);
+    const before = new Set(store.read().notifications.map((n) => n.id));
+    checking = checkMonitored(gh, store)
+      .then(() => {
+        // Not waited on: the next check doesn't wait on the computer showing this one's news.
+        const news = store.read().notifications.filter((n) => !n.read && !before.has(n.id));
+        void showOnDesktop(news).catch(() => {});
+      })
       .catch(() => {})
       .finally(() => (checking = null));
     return checking;
@@ -323,6 +353,19 @@ export function createApp(options: AppOptions = {}) {
     memory.clear();
     client = null;
     return c.json({ ok: true });
+  });
+
+  // A click on one of the computer's notifications: it's read, and its page opens (GitHub's when
+  // GitMetrics has none). Signed out meanwhile, GitMetrics opens, where signing in is.
+  app.get('/api/notification/:id/open', (c) => {
+    const login = config.auth?.login;
+    if (!login) return c.redirect('/');
+    const store = monitorFor(login);
+    const found = store.read().notifications.find((n) => n.id === c.req.param('id'));
+    if (!found) return c.redirect('/');
+    // Read only through the link GitMetrics gave: opening its page is all another site could do.
+    if (c.req.query('t') === config.notificationToken) store.markRead([found.id]);
+    return c.redirect(clickedPath(found));
   });
 
   // Everything below needs a signed-in user.
@@ -1048,7 +1091,54 @@ export function createApp(options: AppOptions = {}) {
 
   // Behind sign-in, like everything here: the signed-in account's own.
   const monitorOf = () => monitorFor(config.auth!.login);
-  app.get('/api/monitor', (c) => c.json(monitorOf().view()));
+  app.get('/api/monitor', (c) => {
+    if (c.req.header('x-gitmetrics-looking') === '1') lookedAt = Date.now();
+    return c.json(monitorOf().view());
+  });
+
+  // The computer's own notifications: whether they're on, and whether this system lets them show.
+  // `enabled` is your choice, as kept: on even while the system blocks them (the note says what to
+  // do), so the switch can always turn them off and undo what was put on the computer.
+  const desktopStatus = async (): Promise<DesktopStatus> => {
+    const availability: DesktopAvailability = notifier
+      ? await notifier
+          .availability(() => config.desktopNotifications)
+          .catch(() => ({ available: false, permission: 'default' as const, note: null }))
+      : { available: false, permission: 'default', note: 'Not available on this system.' };
+    return { ...availability, enabled: config.desktopNotifications };
+  };
+  app.get('/api/notifications/desktop', async (c) => c.json(await desktopStatus()));
+  app.put('/api/notifications/desktop', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { enabled?: unknown } | null;
+    if (typeof body?.enabled !== 'boolean') return c.json({ error: 'Invalid choice.', status: 400 }, 400);
+    if (!body.enabled || !notifier) {
+      config.setDesktopNotifications(false);
+      // What was put on the computer for them is taken off.
+      await notifier?.remove().catch(() => {});
+      return c.json(await desktopStatus());
+    }
+    // Asked of the system first (macOS asks you); on only once it lets them show, with one to see.
+    const ready = await notifier.prepare().catch(() => null);
+    if (!ready?.available || ready.permission !== 'granted') {
+      config.setDesktopNotifications(false);
+      // Blocked by the system, what was put there stays: it's what you'd allow in its settings, as the
+      // note says. With no way to show them, it goes.
+      if (!ready?.available) await notifier.remove().catch(() => {});
+      return c.json({ ...(ready ?? (await desktopStatus())), enabled: false } satisfies DesktopStatus);
+    }
+    config.setDesktopNotifications(true);
+    await notifier
+      .show([
+        {
+          id: `gitmetrics-sample-${Date.now()}`,
+          title: 'GitMetrics',
+          body: 'Notifications are on. What the bell tells you will show here too.',
+          url: `${appUrl}/`,
+        },
+      ])
+      .catch(() => {});
+    return c.json({ ...ready, enabled: true } satisfies DesktopStatus);
+  });
   // Starts monitoring someone, or changes what for; with no kinds, stops.
   app.put('/api/monitor/:login', async (c) => {
     const login = c.req.param('login');

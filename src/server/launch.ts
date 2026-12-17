@@ -323,8 +323,20 @@ async function macApp(e: LaunchEnvironment, app: string, launcher: string) {
   chmodSync(executable, 0o755);
   if (!e.icon) return;
   // Its icon, made the way macOS wants it; without one, it still opens.
-  const run = e.run ?? runTool;
-  const set = path.join(e.dataDir, `${NAME}.iconset`);
+  await writeIcns(e.run ?? runTool, e.icon, e.dataDir, path.join(contents, 'Resources', `${NAME}.icns`));
+}
+
+/**
+ * A macOS icon (.icns) made from a PNG, with the system's own sips and iconutil, in a scratch folder
+ * under `work`; nothing written if they fail, as an app still opens without one.
+ */
+export async function writeIcns(
+  run: (file: string, args: string[]) => Promise<string | void>,
+  png: string,
+  work: string,
+  out: string,
+) {
+  const set = path.join(work, `${NAME}.iconset`);
   try {
     mkdirSync(set, { recursive: true });
     for (const size of [16, 32, 128, 256, 512]) {
@@ -332,7 +344,7 @@ async function macApp(e: LaunchEnvironment, app: string, launcher: string) {
         '-z',
         String(size),
         String(size),
-        e.icon,
+        png,
         '--out',
         path.join(set, `icon_${size}x${size}.png`),
       ]);
@@ -340,12 +352,12 @@ async function macApp(e: LaunchEnvironment, app: string, launcher: string) {
         '-z',
         String(size * 2),
         String(size * 2),
-        e.icon,
+        png,
         '--out',
         path.join(set, `icon_${size}x${size}@2x.png`),
       ]);
     }
-    await run('iconutil', ['-c', 'icns', set, '-o', path.join(contents, 'Resources', `${NAME}.icns`)]);
+    await run('iconutil', ['-c', 'icns', set, '-o', out]);
   } catch {
     // No icon, then.
   } finally {
