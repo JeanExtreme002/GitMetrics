@@ -150,9 +150,31 @@ describe('on macOS', () => {
     writeFileSync(helper, 'helper v1');
     const { run, calls } = fakeRun(() => 'authorized');
     const notifier = desktopNotifier({ platform: 'darwin', dataDir: dir, icon: null, helper, run });
-    expect(await notifier.availability(true)).toEqual({ available: true, permission: 'granted', note: null });
+    expect(await notifier.availability(() => true)).toEqual({
+      available: true,
+      permission: 'granted',
+      note: null,
+    });
     expect(existsSync(path.join(dir, 'notifier', 'GitMetrics.app'))).toBe(true);
     expect(calls.some((c) => c.args[0] === 'authorize')).toBe(false);
+  });
+
+  it('puts nothing back when turned off while a status read waited its turn', async () => {
+    const helper = path.join(dir, 'gitmetrics-notifier');
+    writeFileSync(helper, 'helper v1');
+    const notifier = desktopNotifier({
+      platform: 'darwin',
+      dataDir: dir,
+      icon: null,
+      helper,
+      run: fakeRun(() => 'authorized').run,
+    });
+    await notifier.prepare();
+    let on = true;
+    const reading = notifier.availability(() => on);
+    on = false;
+    await Promise.all([reading, notifier.remove()]);
+    expect(existsSync(path.join(dir, 'notifier'))).toBe(false);
   });
 
   it('puts it together once when asked twice at the same time', async () => {
@@ -236,7 +258,7 @@ describe('on Windows', () => {
     const notifier = desktopNotifier({ platform: 'win32', dataDir: dir, icon: null, helper: null, run });
     expect(await notifier.availability()).toMatchObject({ permission: 'default' });
     expect(registered).toBe(false);
-    expect(await notifier.availability(true)).toMatchObject({ permission: 'granted' });
+    expect(await notifier.availability(() => true)).toMatchObject({ permission: 'granted' });
     expect(registered).toBe(true);
   });
 
@@ -502,6 +524,75 @@ describe('on Linux', () => {
       }).run,
     });
     expect(await none.availability()).toMatchObject({ available: false });
+  });
+});
+
+describe('the setting on macOS, through GitMetrics', () => {
+  const setup = (answer: (args: string[]) => string, helper: string) => {
+    const fetchImpl = (async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === '/user'
+        ? Response.json({ login: 'octo', name: 'octo', avatar_url: '', html_url: '', followers: 0 })
+        : Response.json({ message: 'Not Found' }, { status: 404 })) as typeof fetch;
+    const app = createApp({
+      dataDir: dir,
+      fetchImpl,
+      ghToken: async () => 'gho_cli',
+      collectTraffic: false,
+      notify: {
+        platform: 'darwin',
+        icon: null,
+        helper,
+        run: fakeRun((_, args) => answer(args)).run,
+        appUrl: 'http://localhost:4280',
+      },
+    });
+    return (url: string, init: RequestInit = {}) =>
+      app.request(url, {
+        ...init,
+        headers: {
+          host: 'localhost:4280',
+          'x-gitmetrics': '1',
+          'content-type': 'application/json',
+          ...init.headers,
+        },
+      });
+  };
+  const turn = async (send: ReturnType<typeof setup>, enabled: boolean) =>
+    (await send('/api/notifications/desktop', { method: 'PUT', body: JSON.stringify({ enabled }) })).json();
+  const app = () => path.join(dir, 'notifier', 'GitMetrics.app');
+
+  it('refused by macOS, keeps its app, so it can be allowed in System Settings, and says so after', async () => {
+    const helper = path.join(dir, 'gitmetrics-notifier');
+    writeFileSync(helper, 'helper v1');
+    const send = setup(() => 'denied', helper);
+    await send('/api/auth/gh', { method: 'POST' });
+    expect(await turn(send, true)).toMatchObject({
+      enabled: false,
+      permission: 'denied',
+      note: expect.stringContaining('System Settings'),
+    });
+    expect(existsSync(app())).toBe(true);
+    // Asked again (the window back in front): the note is still there.
+    expect(await (await send('/api/notifications/desktop')).json()).toMatchObject({
+      permission: 'denied',
+      note: expect.stringContaining('System Settings'),
+    });
+  });
+
+  it('on, can be turned off even once it can no longer be shown, taking its app off', async () => {
+    const helper = path.join(dir, 'gitmetrics-notifier');
+    writeFileSync(helper, 'helper v1');
+    const send = setup(() => 'authorized', helper);
+    await send('/api/auth/gh', { method: 'POST' });
+    expect(await turn(send, true)).toMatchObject({ enabled: true });
+    // A build without the helper: not available, but still on, so the switch can turn it off.
+    rmSync(helper);
+    expect(await (await send('/api/notifications/desktop')).json()).toMatchObject({
+      available: false,
+      enabled: true,
+    });
+    expect(await turn(send, false)).toMatchObject({ enabled: false });
+    expect(existsSync(app())).toBe(false);
   });
 });
 

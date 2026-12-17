@@ -4,7 +4,9 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, w
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { describe, inAppPath } from '../shared/notifications.js';
-import type { MonitorNotification } from '../shared/types.js';
+import type { DesktopAvailability, MonitorNotification } from '../shared/types.js';
+
+export type { DesktopAvailability };
 import { writeIcns } from './launch.js';
 
 /*
@@ -29,16 +31,6 @@ export interface DesktopItem {
   body: string;
   /** Opened on a click: a page of GitMetrics, or GitHub. */
   url: string;
-}
-
-/** Whether notifications can be shown here, and whether the system lets GitMetrics show them. */
-export interface DesktopAvailability {
-  /** False where this system or build has no way to show them. */
-  available: boolean;
-  /** granted: shown; denied: turned off in the system's settings; default: not asked yet. */
-  permission: 'granted' | 'denied' | 'default';
-  /** What to do about it, when there's something to do. */
-  note: string | null;
 }
 
 export type Runner = (file: string, args: string[], timeout?: number) => Promise<string>;
@@ -87,17 +79,20 @@ const runTool: Runner = (file, args, timeout = 30_000) =>
 
 const watchTool: Watcher = (file, args, line, ended) => {
   const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  const kill = () => child.kill();
   let over = false;
   const end = () => {
     if (over) return;
     over = true;
+    // No longer to be stopped when GitMetrics ends: so a watch started again doesn't add another.
+    process.off('exit', kill);
     ended();
   };
   child.on('error', end);
   child.on('exit', end);
   child.unref();
   createInterface({ input: child.stdout }).on('line', line);
-  process.once('exit', () => child.kill());
+  process.once('exit', kill);
 };
 
 const openTool = (url: string) => {
@@ -175,8 +170,11 @@ class MacNotifier {
   private readonly executable: string;
   /** The helper the app was put together from, by its hash: signing changes the copy inside it. */
   private readonly built: string;
-  /** The install under way: whoever asks meanwhile waits for it, rather than starting another. */
-  private installing: Promise<boolean> | null = null;
+  /**
+   * What changes the computer, one at a time and in the order asked: putting the app together, and
+   * taking it off. So a removal and an install never cross.
+   */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly e: NotifyEnvironment) {
     this.folder = path.join(e.dataDir, 'notifier');
@@ -194,9 +192,14 @@ class MacNotifier {
     return helper && existsSync(helper) ? helper : null;
   }
 
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(task, task);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
   private install(): Promise<boolean> {
-    this.installing ??= this.putTogether().finally(() => (this.installing = null));
-    return this.installing;
+    return this.serial(() => this.putTogether());
   }
 
   /**
@@ -233,9 +236,10 @@ class MacNotifier {
    * Only says, while they're off: nothing is put on the computer before they're turned on. On, the
    * app is put together again if it went (a new version, or its folder deleted), never asking.
    */
-  async availability(on = false): Promise<DesktopAvailability> {
+  async availability(on?: () => boolean): Promise<DesktopAvailability> {
     if (!this.helper) return unavailable(NO_MAC_HELPER);
-    if (on) await this.install();
+    // Still on when its turn comes: turned off meanwhile, nothing is put back.
+    if (on?.()) await this.serial(async () => (on() ? this.putTogether() : false));
     if (!existsSync(this.executable)) return { available: true, permission: 'default', note: null };
     return macAvailability(await this.run(this.executable, ['status']));
   }
@@ -252,10 +256,11 @@ class MacNotifier {
   }
 
   /** Turned off: the app unregistered and gone. What macOS keeps of its permission is the system's. */
-  async remove() {
-    await this.installing?.catch(() => {});
-    if (existsSync(this.app)) await this.run(LSREGISTER, ['-u', this.app]).catch(() => {});
-    rmSync(this.folder, { recursive: true, force: true });
+  remove() {
+    return this.serial(async () => {
+      if (existsSync(this.app)) await this.run(LSREGISTER, ['-u', this.app]).catch(() => {});
+      rmSync(this.folder, { recursive: true, force: true });
+    });
   }
 }
 
@@ -310,7 +315,6 @@ export function windowsScript(icon: string | null, items: DesktopItem[]): string
  */
 export function windowsToasts(items: DesktopItem[]): string[] {
   return [
-    // In parentheses: Windows PowerShell 5.1 hands on a JSON list whole, not one by one, otherwise.
     // In parentheses: Windows PowerShell 5.1 hands a JSON list on whole, not one by one, otherwise.
     `$toasts = @((${psData(JSON.stringify(items.map(toastXml)))} | ConvertFrom-Json) | ForEach-Object {`,
     '  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
@@ -363,8 +367,14 @@ export function windowsAvailability(said: string): DesktopAvailability {
 class WindowsNotifier {
   private readonly folder: string;
   private readonly icon: string | null;
-  /** The send under way, if any: a removal waits for it. */
-  private sending: Promise<unknown> = Promise.resolve();
+  /** Registering, sending and removing, one at a time and in the order asked: they never cross. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(task, task);
+    this.queue = next.catch(() => {});
+    return next;
+  }
 
   constructor(private readonly e: NotifyEnvironment) {
     this.folder = path.join(e.dataDir, 'notifier');
@@ -393,11 +403,16 @@ class WindowsNotifier {
     ]);
   }
 
-  /** Off, it only reads. On, it registers again if the key went (a registry cleanup), as a send would. */
-  async availability(on = false) {
+  /**
+   * Off, it only reads. On, it registers again if the key went (a registry cleanup), as a send would;
+   * turned off meanwhile, it doesn't.
+   */
+  async availability(on?: () => boolean) {
     try {
       const said = windowsAvailability(await this.powershell(windowsStatusScript()));
-      return on && said.permission === 'default' ? await this.prepare() : said;
+      if (!on?.() || said.permission !== 'default') return said;
+      const again = await this.serial(async () => (on() ? this.register([]) : null));
+      return again === null ? said : windowsAvailability(again);
     } catch {
       return unavailable(NO_WINDOWS);
     }
@@ -405,23 +420,22 @@ class WindowsNotifier {
 
   async prepare() {
     try {
-      return windowsAvailability(await this.register([]));
+      return windowsAvailability(await this.serial(() => this.register([])));
     } catch {
       return unavailable(NO_WINDOWS);
     }
   }
 
   async show(items: DesktopItem[]) {
-    const sending = this.register(items);
-    this.sending = sending.catch(() => {});
-    await sending;
+    await this.serial(() => this.register(items));
   }
 
-  /** After any send under way, so its registration can't come back once this is gone. */
-  async remove() {
-    await this.sending;
-    await this.powershell(windowsRemoveScript()).catch(() => {});
-    rmSync(this.folder, { recursive: true, force: true });
+  /** After anything under way, so a registration can't come back once this is gone. */
+  remove() {
+    return this.serial(async () => {
+      await this.powershell(windowsRemoveScript()).catch(() => {});
+      rmSync(this.folder, { recursive: true, force: true });
+    });
   }
 }
 
@@ -630,10 +644,11 @@ export function clickedPath(n: MonitorNotification): string {
 
 export interface DesktopNotifier {
   /**
-   * Only says, while they're off (`on` false): nothing is put on the computer before they're turned
-   * on. On, what they need is put back if it went, without asking.
+   * Only says, while they're off: nothing is put on the computer before they're turned on. On (`on`
+   * asked again when it's time, so turning off meanwhile wins), what they need is put back if it
+   * went, without asking.
    */
-  availability(on?: boolean): Promise<DesktopAvailability>;
+  availability(on?: () => boolean): Promise<DesktopAvailability>;
   /** Turned on: readies it, asking the system's permission where it asks (macOS). */
   prepare(): Promise<DesktopAvailability>;
   show(items: DesktopItem[]): Promise<void>;

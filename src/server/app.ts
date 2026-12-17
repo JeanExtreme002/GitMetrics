@@ -7,6 +7,8 @@ import type {
   MineKind,
   MonitorKind,
   MonitorNotification,
+  DesktopAvailability,
+  DesktopStatus,
   RepoMonitorKind,
   AuthStatus,
   KnownPerson,
@@ -86,13 +88,7 @@ import {
 import { mapLimit } from './util.js';
 import { REVIEW_DAYS } from './monitor-mine.js';
 import { MonitorStore, checkMonitored } from './monitor.js';
-import {
-  clickedPath,
-  desktopBatch,
-  desktopNotifier,
-  type DesktopAvailability,
-  type NotifyEnvironment,
-} from './notify.js';
+import { clickedPath, desktopBatch, desktopNotifier, type NotifyEnvironment } from './notify.js';
 
 const MINUTE = 60_000;
 const TABS = new Set<string>(['all', 'authored', 'assigned', 'involved', 'review', 'owned']);
@@ -1101,13 +1097,15 @@ export function createApp(options: AppOptions = {}) {
   });
 
   // The computer's own notifications: whether they're on, and whether this system lets them show.
-  const desktopStatus = async () => {
+  // `enabled` is your choice, as kept: on even while the system blocks them (the note says what to
+  // do), so the switch can always turn them off and undo what was put on the computer.
+  const desktopStatus = async (): Promise<DesktopStatus> => {
     const availability: DesktopAvailability = notifier
       ? await notifier
-          .availability(config.desktopNotifications)
+          .availability(() => config.desktopNotifications)
           .catch(() => ({ available: false, permission: 'default' as const, note: null }))
       : { available: false, permission: 'default', note: 'Not available on this system.' };
-    return { ...availability, enabled: config.desktopNotifications && availability.permission === 'granted' };
+    return { ...availability, enabled: config.desktopNotifications };
   };
   app.get('/api/notifications/desktop', async (c) => c.json(await desktopStatus()));
   app.put('/api/notifications/desktop', async (c) => {
@@ -1123,8 +1121,10 @@ export function createApp(options: AppOptions = {}) {
     const ready = await notifier.prepare().catch(() => null);
     if (!ready?.available || ready.permission !== 'granted') {
       config.setDesktopNotifications(false);
-      await notifier.remove().catch(() => {});
-      return c.json({ ...(ready ?? (await desktopStatus())), enabled: false });
+      // Blocked by the system, what was put there stays: it's what you'd allow in its settings, as the
+      // note says. With no way to show them, it goes.
+      if (!ready?.available) await notifier.remove().catch(() => {});
+      return c.json({ ...(ready ?? (await desktopStatus())), enabled: false } satisfies DesktopStatus);
     }
     config.setDesktopNotifications(true);
     await notifier
@@ -1137,7 +1137,7 @@ export function createApp(options: AppOptions = {}) {
         },
       ])
       .catch(() => {});
-    return c.json({ ...ready, enabled: true });
+    return c.json({ ...ready, enabled: true } satisfies DesktopStatus);
   });
   // Starts monitoring someone, or changes what for; with no kinds, stops.
   app.put('/api/monitor/:login', async (c) => {

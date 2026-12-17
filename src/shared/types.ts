@@ -1175,3 +1175,18 @@ export interface MonitorResponse {
   notifications: MonitorNotification[];
   unread: number;
 }
+
+/** Whether the computer's own notifications can be shown here, and whether the system lets GitMetrics. */
+export interface DesktopAvailability {
+  /** False where this system or build has no way to show them. */
+  available: boolean;
+  /** granted: shown; denied: turned off in the system's settings; default: not asked yet. */
+  permission: 'granted' | 'denied' | 'default';
+  /** What to do about it, when there's something to do. */
+  note: string | null;
+}
+
+/** Settings' Desktop notifications: the above, and whether they're turned on (your choice, kept). */
+export interface DesktopStatus extends DesktopAvailability {
+  enabled: boolean;
+}

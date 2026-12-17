@@ -18,13 +18,13 @@ import {
 } from '@mantine/core';
 import { IconCheck, IconLogout, IconSettings, IconTrash } from '@tabler/icons-react';
 import { MarkGithubIcon } from '@primer/octicons-react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { PageHeader, Toast } from '../components/ui';
-import { api, post, put } from '../lib/api';
+import { post } from '../lib/api';
 import { date, num, relative } from '../lib/format';
-import { useAuth, useRateLimit } from '../lib/queries';
+import { useAuth, useDesktopNotifications, useRateLimit, useSetDesktopNotifications } from '../lib/queries';
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 import { NotificationSettings } from '../components/monitor';
@@ -110,29 +110,15 @@ function HomeSetting() {
   );
 }
 
-/** One setting: what it is on the left, the control on the right, separated by hairlines. */
-interface DesktopStatus {
-  available: boolean;
-  permission: 'granted' | 'denied' | 'default';
-  note: string | null;
-  enabled: boolean;
-}
-
 /**
  * Desktop notifications, on or off: shown by the computer itself, under GitMetrics' name. Turning
  * them on asks the system first (macOS asks you), then shows one so you see what they look like.
- * Blocked there, or not available, it says what to do.
+ * Blocked there, or not available, it says what to do. On, it can always be turned off, whatever
+ * the system says: that takes off what was put on the computer for them.
  */
 function DesktopNotificationsSetting() {
-  const client = useQueryClient();
-  const status = useQuery({
-    queryKey: ['desktop-notifications'],
-    queryFn: () => api<DesktopStatus>('/notifications/desktop'),
-  });
-  const turn = useMutation({
-    mutationFn: (enabled: boolean) => put<DesktopStatus>('/notifications/desktop', { enabled }),
-    onSuccess: (data) => client.setQueryData(['desktop-notifications'], data),
-  });
+  const status = useDesktopNotifications();
+  const turn = useSetDesktopNotifications();
   const data = status.data;
   if (!data)
     return status.isError ? (
@@ -148,7 +134,7 @@ function DesktopNotificationsSetting() {
       <Switch
         checked={data.enabled}
         onChange={(e) => turn.mutate(e.currentTarget.checked)}
-        disabled={!data.available || turn.isPending}
+        disabled={(!data.available && !data.enabled) || turn.isPending}
         label={data.enabled ? 'On' : 'Off'}
         aria-label="Desktop notifications"
       />
@@ -161,6 +147,7 @@ function DesktopNotificationsSetting() {
   );
 }
 
+/** One setting: what it is on the left, the control on the right, separated by hairlines. */
 function Row({
   title,
   description,
