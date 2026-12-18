@@ -392,8 +392,9 @@ function TeamMembers({ login, team }: { login: string; team: TeamsResponse['team
           )}
         </>
       )}
-      {/* Once its people are here: not under a placeholder still loading, nor beside a failure. */}
-      {data && (
+      {/* Once its people are here, or couldn't be read (the team on GitHub is then the way to it):
+          not under a placeholder still loading. */}
+      {!query.isLoading && (
         <Anchor
           href={team.url}
           target="_blank"
