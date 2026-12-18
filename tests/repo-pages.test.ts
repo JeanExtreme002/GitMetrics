@@ -126,53 +126,52 @@ describe("a repository's latest pull requests and issues", () => {
     })),
   });
 
-  it('asks for their totals once, beside the pages, and the pages for the list alone', async () => {
-    const queries: string[] = [];
+  it('ask for their totals on the first page only, in the same request', async () => {
+    const asked: { totals: boolean; cursor: string | null }[] = [];
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
       if (url.pathname !== '/graphql') return Response.json({ message: 'Not Found' }, { status: 404 });
-      const body = JSON.parse(String(init?.body)) as { query: string; variables: { cursor?: string | null } };
-      queries.push(body.query);
+      const body = JSON.parse(String(init?.body)) as {
+        query: string;
+        variables: { cursor?: string | null; withTotals?: boolean };
+      };
       if (body.query.includes('search(')) return Response.json({ data: {} });
-      if (body.query.includes('(states: OPEN)'))
-        return Response.json({
-          data: {
-            repository: { open: { totalCount: 5 }, merged: { totalCount: 70 }, closed: { totalCount: 9 } },
-          },
-        });
+      expect(body.query).toContain('@include(if: $withTotals)');
+      const totals = body.variables.withTotals === true;
+      asked.push({ totals, cursor: body.variables.cursor ?? null });
       const n = body.variables.cursor ? Number(body.variables.cursor.slice(1)) + 1 : 0;
-      return Response.json({ data: { repository: { pullRequests: page('pullRequests', n, n === 2) } } });
+      return Response.json({
+        data: {
+          repository: {
+            // As GitHub does: only what's included is answered.
+            ...(totals
+              ? { open: { totalCount: 5 }, merged: { totalCount: 70 }, closed: { totalCount: 9 } }
+              : {}),
+            pullRequests: page('pullRequests', n, n === 2),
+          },
+        },
+      });
     };
     const pulls = await getPulls(new GitHubClient('gho_test', fetchImpl), 'acme', 'app');
     expect(pulls.counts).toEqual({ open: 5, merged: 70, closed: 9 });
-    const lists = queries.filter((q) => q.includes('pullRequests(first'));
-    expect(lists).toHaveLength(3);
-    expect(lists.every((q) => !q.includes('(states:'))).toBe(true);
-    expect(queries.filter((q) => q.includes('(states: OPEN)'))).toHaveLength(1);
+    expect(asked).toEqual([
+      { totals: true, cursor: null },
+      { totals: false, cursor: 'c0' },
+      { totals: false, cursor: 'c1' },
+    ]);
   });
 
-  it("are none where there's no such repository, nothing left unhandled", async () => {
-    const heard: unknown[] = [];
-    const hear = (reason: unknown) => heard.push(reason);
-    process.on('unhandledRejection', hear);
-    try {
-      const fetchImpl: typeof fetch = async (_input, init) => {
-        const body = JSON.parse(String(init?.body)) as { query: string };
-        if (body.query.includes('search(')) return Response.json({ data: {} });
-        // The totals fail; the pages say there's no such repository first.
-        if (body.query.includes('(states: OPEN)')) {
-          await new Promise((resolve) => setTimeout(resolve, 30));
-          return Response.json({ message: 'Server Error' }, { status: 502 });
-        }
-        return Response.json({ data: { repository: null } });
-      };
-      await expect(getIssues(new GitHubClient('gho_test', fetchImpl), 'acme', 'gone')).rejects.toMatchObject({
-        status: 404,
-      });
-      await new Promise((resolve) => setTimeout(resolve, 80));
-      expect(heard).toEqual([]);
-    } finally {
-      process.off('unhandledRejection', hear);
-    }
+  it("are none where there's no such repository, asked once", async () => {
+    let asked = 0;
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { query: string };
+      if (body.query.includes('search(')) return Response.json({ data: {} });
+      asked++;
+      return Response.json({ data: { repository: null } });
+    };
+    await expect(getIssues(new GitHubClient('gho_test', fetchImpl), 'acme', 'gone')).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(asked).toBe(1);
   });
 });

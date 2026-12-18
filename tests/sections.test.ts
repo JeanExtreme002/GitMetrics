@@ -314,28 +314,26 @@ function fakeGitHub(overrides: Record<string, (init?: RequestInit) => Response> 
         const pull = body.variables?.number === 7 ? DETAIL : null;
         return json({ data: { repository: { pullRequest: pull } } });
       }
-      // The lists' totals, asked once beside their pages.
-      if (query.includes('pullRequests(states: OPEN)')) {
-        return json({
-          data: {
-            repository: { open: { totalCount: 1 }, merged: { totalCount: 1 }, closed: { totalCount: 1 } },
-          },
-        });
-      }
-      if (query.includes('issues(states: OPEN)')) {
-        return json({ data: { repository: { open: { totalCount: 2 }, closed: { totalCount: 1 } } } });
-      }
       if (query.includes('pullRequests(first')) {
         return json({
           data: {
-            repository: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: PULLS } },
+            repository: {
+              open: { totalCount: 1 },
+              merged: { totalCount: 1 },
+              closed: { totalCount: 1 },
+              pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: PULLS },
+            },
           },
         });
       }
       if (query.includes('issues(first')) {
         return json({
           data: {
-            repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: ISSUES } },
+            repository: {
+              open: { totalCount: 2 },
+              closed: { totalCount: 1 },
+              issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: ISSUES },
+            },
           },
         });
       }
