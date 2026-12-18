@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GitHubClient } from '../src/server/github';
+import { getIssues, getPulls } from '../src/server/metrics/pulls';
 import { getDeployments } from '../src/server/metrics/releases';
 
 /**
@@ -103,5 +104,74 @@ describe("a repository's deployments", () => {
     } finally {
       process.off('unhandledRejection', hear);
     }
+  });
+});
+
+describe("a repository's latest pull requests and issues", () => {
+  const page = (field: 'pullRequests' | 'issues', n: number, last: boolean) => ({
+    pageInfo: { hasNextPage: !last, endCursor: last ? null : `c${n}` },
+    nodes: Array.from({ length: 2 }, (_, i) => ({
+      number: n * 10 + i,
+      title: 'A change',
+      url: '',
+      state: 'OPEN',
+      createdAt: new Date().toISOString(),
+      mergedAt: null,
+      closedAt: null,
+      additions: 1,
+      deletions: 1,
+      isDraft: false,
+      author: { __typename: 'User', login: 'ana', avatarUrl: '' },
+      ...(field === 'issues' ? { comments: { totalCount: 0 }, labels: { nodes: [] } } : {}),
+    })),
+  });
+
+  it('ask for their totals on the first page only, in the same request', async () => {
+    const asked: { totals: boolean; cursor: string | null }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname !== '/graphql') return Response.json({ message: 'Not Found' }, { status: 404 });
+      const body = JSON.parse(String(init?.body)) as {
+        query: string;
+        variables: { cursor?: string | null; withTotals?: boolean };
+      };
+      if (body.query.includes('search(')) return Response.json({ data: {} });
+      expect(body.query).toContain('@include(if: $withTotals)');
+      const totals = body.variables.withTotals === true;
+      asked.push({ totals, cursor: body.variables.cursor ?? null });
+      const n = body.variables.cursor ? Number(body.variables.cursor.slice(1)) + 1 : 0;
+      return Response.json({
+        data: {
+          repository: {
+            // As GitHub does: only what's included is answered.
+            ...(totals
+              ? { open: { totalCount: 5 }, merged: { totalCount: 70 }, closed: { totalCount: 9 } }
+              : {}),
+            pullRequests: page('pullRequests', n, n === 2),
+          },
+        },
+      });
+    };
+    const pulls = await getPulls(new GitHubClient('gho_test', fetchImpl), 'acme', 'app');
+    expect(pulls.counts).toEqual({ open: 5, merged: 70, closed: 9 });
+    expect(asked).toEqual([
+      { totals: true, cursor: null },
+      { totals: false, cursor: 'c0' },
+      { totals: false, cursor: 'c1' },
+    ]);
+  });
+
+  it("are none where there's no such repository, asked once", async () => {
+    let asked = 0;
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { query: string };
+      if (body.query.includes('search(')) return Response.json({ data: {} });
+      asked++;
+      return Response.json({ data: { repository: null } });
+    };
+    await expect(getIssues(new GitHubClient('gho_test', fetchImpl), 'acme', 'gone')).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(asked).toBe(1);
   });
 });

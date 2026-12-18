@@ -398,6 +398,11 @@ export function Home() {
   // whole rather than one more turning up after.
   // Asked once more if it fails, not three times: the page waits on it.
   const account = useQuery({ ...accountQuery(focus ?? ''), enabled: Boolean(focus), retry: 1 });
+  // Its repositories, which its page shows, asked beside its details rather than once the page is
+  // shown after them: the same query, read there from what's already on its way. Only once it's
+  // known to be still one of yours (your accounts read), as its list may take several pages.
+  // Asked once more if it fails, as its details are: the page waits on it.
+  useAccountRepos(focus ?? '', Boolean(focus) && choices.ready, true, 1);
   const picture = focus
     ? (choices.accounts.find((a) => a.login.toLowerCase() === focus.toLowerCase())?.avatarUrl ??
       account.data?.avatarUrl)
@@ -457,7 +462,7 @@ function OrganizationHome({ org }: { org: string }) {
   const { data: auth } = useAuth();
   const viewer = auth?.viewer;
   const account = useQuery({ ...accountQuery(org), retry: 1 });
-  const list = useAccountRepos(org, true, true);
+  const list = useAccountRepos(org, true, true, 1);
   const saved = useSavedFavorites();
   const repos = useMemo(() => list.data?.repos ?? [], [list.data]);
   const sources = useMemo(() => repos.filter((r) => !r.fork).sort((a, b) => b.stars - a.stars), [repos]);

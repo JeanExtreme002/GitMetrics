@@ -350,8 +350,8 @@ export const accountReposQuery = (login: string, organization = false) => ({
 });
 
 /** The repositories of an account outside your own list. */
-export const useAccountRepos = (login: string, enabled: boolean, organization = false) =>
-  useQuery({ ...accountReposQuery(login, organization), enabled });
+export const useAccountRepos = (login: string, enabled: boolean, organization = false, retry?: number) =>
+  useQuery({ ...accountReposQuery(login, organization), enabled, ...(retry === undefined ? {} : { retry }) });
 
 /** Accounts whose login matches, for the quick search; people alone, with `users`. */
 export const useAccountSearch = (text: string, enabled: boolean, { users = false } = {}) =>

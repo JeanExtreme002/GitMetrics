@@ -38,12 +38,14 @@ export interface RawIssue {
   labels: { nodes: { name: string; color: string }[] };
 }
 
+// The totals only on the first page (`withTotals`): counted once, in the same request, rather than
+// on each page, where only the last page's were used.
 const PULLS_QUERY = `
-query ($owner: String!, $name: String!, $cursor: String) {
+query ($owner: String!, $name: String!, $cursor: String, $withTotals: Boolean!) {
   repository(owner: $owner, name: $name) {
-    open: pullRequests(states: OPEN) { totalCount }
-    merged: pullRequests(states: MERGED) { totalCount }
-    closed: pullRequests(states: CLOSED) { totalCount }
+    open: pullRequests(states: OPEN) @include(if: $withTotals) { totalCount }
+    merged: pullRequests(states: MERGED) @include(if: $withTotals) { totalCount }
+    closed: pullRequests(states: CLOSED) @include(if: $withTotals) { totalCount }
     pullRequests(first: 100, after: $cursor, orderBy: { field: CREATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -55,10 +57,10 @@ query ($owner: String!, $name: String!, $cursor: String) {
 }`;
 
 const ISSUES_QUERY = `
-query ($owner: String!, $name: String!, $cursor: String) {
+query ($owner: String!, $name: String!, $cursor: String, $withTotals: Boolean!) {
   repository(owner: $owner, name: $name) {
-    open: issues(states: OPEN) { totalCount }
-    closed: issues(states: CLOSED) { totalCount }
+    open: issues(states: OPEN) @include(if: $withTotals) { totalCount }
+    closed: issues(states: CLOSED) @include(if: $withTotals) { totalCount }
     issues(first: 100, after: $cursor, orderBy: { field: CREATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -78,6 +80,11 @@ interface Connection<T> {
 
 type Counts = Record<string, { totalCount: number }>;
 
+/**
+ * The latest pull requests or issues, a page after another as their cursor goes, and their totals:
+ * on the first page only, rather than on each (only the last page's were used, and counting a big
+ * repository's is far from free), in the same request, so no request more is made for them.
+ */
 async function collect<T>(
   gh: GitHubClient,
   query: string,
@@ -93,11 +100,12 @@ async function collect<T>(
       owner,
       name,
       cursor,
+      withTotals: page === 0,
     });
     const repo = data.repository;
     // Renamed, deleted or out of reach: GitHub's GraphQL answers with none rather than failing.
     if (!repo) throw new GitHubError(404, 'Repository not found.');
-    counts = repo as Counts;
+    if (page === 0) counts = repo as Counts;
     const connection = repo[field] as Connection<T>;
     nodes.push(...connection.nodes);
     if (!connection.pageInfo.hasNextPage) break;
