@@ -294,9 +294,26 @@ export function buildLanguages(languages: Record<string, number>) {
     .map(([name, bytes]) => ({ name, bytes, share: total ? bytes / total : 0 }));
 }
 
-export async function getOverview(gh: GitHubClient, owner: string, name: string): Promise<OverviewResponse> {
+export async function getOverview(
+  gh: GitHubClient,
+  owner: string,
+  name: string,
+  /** The repository itself: the server's, read once for all that need it. */
+  readRepo: () => Promise<RawRepo> = () => getRepo(gh, owner, name),
+): Promise<OverviewResponse> {
+  // The community profile only reports the legacy single ISSUE_TEMPLATE.md. Repositories using the
+  // template folder (issue forms or several templates) come back as null, so the folder is read too:
+  // beside the profile rather than after it, as most need it, so the page doesn't wait on the two in a
+  // row. One request spent where the profile already reports one, or isn't there (private ones).
+  const templates = optional(
+    gh.get<unknown[]>(`/repos/${owner}/${name}/contents/.github/ISSUE_TEMPLATE`),
+    [],
+  );
+  // Not always waited on: a failure then is nobody's to hear, and mustn't go unhandled. Waited on,
+  // it fails the overview as before.
+  templates.catch(() => {});
   const [repo, languages, health, counts, contributors, latest] = await Promise.all([
-    getRepo(gh, owner, name),
+    readRepo(),
     optional(gh.get<Record<string, number>>(`/repos/${owner}/${name}/languages`), {}),
     optional(
       gh.get<{ health_percentage: number; files: Record<string, unknown> }>(
@@ -314,15 +331,10 @@ export async function getOverview(gh: GitHubClient, owner: string, name: string)
     ),
   ]);
 
-  // The community profile only reports the legacy single ISSUE_TEMPLATE.md. Repositories using
-  // the template folder (issue forms or several templates) come back as null, so check the folder.
   const files = { ...health?.files };
   if (health && !files.issue_template) {
-    const templates = await optional(
-      gh.get<unknown[]>(`/repos/${owner}/${name}/contents/.github/ISSUE_TEMPLATE`),
-      [],
-    );
-    if (Array.isArray(templates) && templates.length > 0) files.issue_template = true;
+    const folder = await templates;
+    if (Array.isArray(folder) && folder.length > 0) files.issue_template = true;
   }
 
   const r = counts.repository;
