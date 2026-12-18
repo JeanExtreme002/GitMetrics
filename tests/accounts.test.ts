@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GitHubError, type GitHubClient } from '../src/server/github';
+import { GitHubError } from '../src/server/github';
+import { withErrors } from './fake-github';
 import { listRepos } from '../src/server/metrics/repos';
 import {
   MAX_SOURCES,
@@ -124,19 +125,19 @@ describe('an account', () => {
   });
 
   it('is null when no user or organization has the login', async () => {
-    const gh = { graphql: async () => ({ repositoryOwner: null }) } as unknown as GitHubClient;
+    const gh = withErrors({ graphql: async () => ({ repositoryOwner: null }) });
     expect(await getAccount(gh, 'nobody')).toBeNull();
   });
 
   describe('the app behind a name with no account', () => {
     const answering = (answer: () => unknown) => {
       const asked: string[] = [];
-      const gh = {
+      const gh = withErrors({
         get: async (path: string) => {
           asked.push(path);
           return answer();
         },
-      } as unknown as GitHubClient;
+      });
       return { gh, asked };
     };
 
@@ -196,7 +197,7 @@ describe("an account's totals", () => {
   const paged = (total: number, count = total) => {
     const all = Array.from({ length: count }, (_, i) => node(i, 'Go'));
     let calls = 0;
-    const gh = {
+    const gh = withErrors({
       graphql: async (_query: string, { after }: { after: string | null }) => {
         calls++;
         const start = after ? Number(after) : 0;
@@ -212,7 +213,7 @@ describe("an account's totals", () => {
           },
         };
       },
-    } as unknown as GitHubClient;
+    });
     return { gh, calls: () => calls };
   };
 
@@ -230,7 +231,7 @@ describe("an account's totals", () => {
   });
 
   it("adds up the ones you can see when GitHub couldn't give some, as single sign-on does", async () => {
-    const gh = {
+    const gh = withErrors({
       graphql: async () => ({
         repositoryOwner: {
           sources: {
@@ -240,7 +241,7 @@ describe("an account's totals", () => {
           },
         },
       }),
-    } as unknown as GitHubClient;
+    });
     expect(await getAccountTotals(gh, 'octo')).toMatchObject({ stars: 3, forks: 2 });
   });
 });
@@ -249,36 +250,36 @@ describe('repositories and search', () => {
   it("lists an outside account's repositories, saying when there were more than read", async () => {
     const rawRepo = { id: 1, name: 'a', full_name: 'octo/a', owner: { login: 'octo', avatar_url: '' } };
     let asked = '';
-    const gh = {
+    const gh = withErrors({
       pages: async (path: string) => {
         asked = path;
         return [[rawRepo]];
       },
-    } as unknown as GitHubClient;
+    });
     const result = await getAccountRepos(gh, 'octo');
     expect(asked).toBe('/users/octo/repos');
     expect(result).toMatchObject({ complete: true, repos: [{ fullName: 'octo/a' }] });
 
     // An organization's: its own list, every one you can see, not only its public ones.
     let query: Record<string, unknown> = {};
-    const org = {
+    const org = withErrors({
       pages: async (path: string, q: Record<string, unknown>) => {
         asked = path;
         query = q;
         return [[rawRepo]];
       },
-    } as unknown as GitHubClient;
+    });
     await getAccountRepos(org, 'acme', true);
     expect(asked).toBe('/orgs/acme/repos');
     expect(query.type).toBe('all');
 
     const full = { pages: async () => [Array.from({ length: MAX_SOURCES }, () => rawRepo)] };
-    expect((await getAccountRepos(full as unknown as GitHubClient, 'octo')).complete).toBe(false);
+    expect((await getAccountRepos(withErrors(full), 'octo')).complete).toBe(false);
   });
 
   it('finds accounts by login, telling users and organizations apart', async () => {
     let query: Record<string, unknown> = {};
-    const gh = {
+    const gh = withErrors({
       get: async (_path: string, q: Record<string, unknown>) => {
         query = q;
         return {
@@ -288,7 +289,7 @@ describe('repositories and search', () => {
           ],
         };
       },
-    } as unknown as GitHubClient;
+    });
     expect(await searchAccounts(gh, 'octo')).toEqual([
       { login: 'octo', avatarUrl: 'a', kind: 'user' },
       { login: 'octo-org', avatarUrl: 'b', kind: 'organization' },
@@ -321,7 +322,7 @@ describe('your repositories', () => {
   });
 
   it("adds each organization's own list, where its public and internal ones are", async () => {
-    const gh = {
+    const gh = withErrors({
       paginate: async (path: string) =>
         path === '/user/orgs'
           ? [{ login: 'acme' }, { login: 'sso' }]
@@ -333,7 +334,7 @@ describe('your repositories', () => {
           [raw(2, 'acme/given', '2026-01-01T00:00:00Z'), raw(3, 'acme/internal', '2026-01-02T00:00:00Z')],
         ];
       },
-    } as unknown as GitHubClient;
+    });
     // Each once, pushed to most recently first.
     expect((await listRepos(gh)).map((r) => r.fullName)).toEqual(['me/tool', 'acme/internal', 'acme/given']);
   });

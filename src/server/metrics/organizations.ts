@@ -10,7 +10,8 @@ import type {
   TeamsResponse,
 } from '../../shared/types.js';
 import { SEVERITIES } from '../../shared/types.js';
-import type { GitHubClient } from '../github.js';
+import { appRestricted, type GitHubClient } from '../github.js';
+import { type RawRepo, readOrgReposRest } from './repos.js';
 import { mapLimit, present } from '../util.js';
 
 /*
@@ -42,15 +43,19 @@ async function readPages<T>(
   pick: (data: unknown) => Page<T> | null | undefined,
   /** Only all of it is any use, as for totals: stop as soon as there's more than can be read. */
   allOrNothing = false,
-): Promise<{ items: T[]; total: number; complete: boolean; found: boolean }> {
+): Promise<{ items: T[]; total: number; complete: boolean; found: boolean; restricted?: true }> {
   const items: T[] = [];
   let unreadable = 0;
   let after: string | null = null;
   let total = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const data = await gh.graphql<unknown>(query, { ...variables, after });
+    const { data, errors } = await gh.graphqlWithErrors<unknown>(query, { ...variables, after });
     const connection = pick(data);
-    if (!connection) return { items, total, complete: false, found: false };
+    if (!connection) {
+      // Not none: an organization keeping it from this sign-in's app.
+      const restricted = !after && appRestricted(errors) ? ({ restricted: true } as const) : {};
+      return { items, total, complete: false, found: false, ...restricted };
+    }
     total = connection.totalCount;
     // More than can be read: no use reading the rest when only all of it would do. A list still
     // shows what was read, saying there's more.
@@ -413,18 +418,22 @@ const noSeverity = (): SeverityCounts => ({ critical: 0, high: 0, moderate: 0, l
  * Open Dependabot alerts over an organization's active repositories. `alerts` holds each one's
  * count, by full name, for those you can see them on.
  */
-export function buildSecurity(repos: RawHealthRepo[], alerts: Map<string, number>): SecurityResponse {
+export function buildSecurity(repos: RawHealthRepo[], alerts: Map<string, number | null>): SecurityResponse {
   const active = repos.filter((r) => !r.isFork && !r.isArchived).length;
-  const readable = alertable(repos);
+  const writable = alertable(repos);
+  // Those whose alerts the organization keeps from this sign-in's app aren't read: said apart, not
+  // counted as having none, nor as ones you can't write to.
+  const readable = writable.filter((r) => alerts.get(r.nameWithOwner) !== null);
   const withAlerts = readable
     .map((r) => ({ fullName: r.nameWithOwner, open: alerts.get(r.nameWithOwner) ?? 0 }))
     .filter((r) => r.open > 0)
     .sort((a, b) => b.open - a.open || a.fullName.localeCompare(b.fullName));
   return {
     active,
-    alerts: readable.length
+    alerts: writable.length
       ? {
           readable: readable.length,
+          kept: writable.length - readable.length,
           open: withAlerts.reduce((sum, r) => sum + r.open, 0),
           repositories: withAlerts,
         }
@@ -435,12 +444,15 @@ export function buildSecurity(repos: RawHealthRepo[], alerts: Map<string, number
 /** Repositories asked about in one query, each under its own alias. */
 const ALERTS_AT_ONCE = 25;
 
-/** How many open alerts each repository has: a batch of repositories per query, a few at once. */
-export async function openAlerts(gh: GitHubClient, fullNames: string[]): Promise<Map<string, number>> {
+/**
+ * How many open alerts each repository has: a batch of repositories per query, a few at once. Null
+ * for those an organization keeps from this sign-in's app (see `appRestricted`).
+ */
+export async function openAlerts(gh: GitHubClient, fullNames: string[]): Promise<Map<string, number | null>> {
   const batches: string[][] = [];
   for (let i = 0; i < fullNames.length; i += ALERTS_AT_ONCE)
     batches.push(fullNames.slice(i, i + ALERTS_AT_ONCE));
-  const counts = new Map<string, number>();
+  const counts = new Map<string, number | null>();
   await mapLimit(batches, 4, async (batch) => {
     const variables: Record<string, string> = {};
     const fields = batch.map((fullName, i) => {
@@ -450,10 +462,14 @@ export async function openAlerts(gh: GitHubClient, fullNames: string[]): Promise
       return `r${i}: repository(owner: $o${i}, name: $n${i}) { vulnerabilityAlerts(states: OPEN) { totalCount } }`;
     });
     const params = batch.map((_, i) => `$o${i}: String!, $n${i}: String!`).join(', ');
-    const data = await gh.graphql<
+    const { data, errors } = await gh.graphqlWithErrors<
       Record<string, { vulnerabilityAlerts: { totalCount: number } | null } | null>
     >(`query (${params}) { ${fields.join(' ')} }`, variables);
-    batch.forEach((fullName, i) => counts.set(fullName, data[`r${i}`]?.vulnerabilityAlerts?.totalCount ?? 0));
+    const kept = new Set(errors.filter((e) => appRestricted([e])).map((e) => e.path?.[0]));
+    batch.forEach((fullName, i) => {
+      const count = data[`r${i}`]?.vulnerabilityAlerts?.totalCount;
+      counts.set(fullName, count === undefined && kept.has(`r${i}`) ? null : (count ?? 0));
+    });
   });
   return counts;
 }
@@ -622,8 +638,41 @@ export async function readOrgRepos(gh: GitHubClient, login: string): Promise<Raw
         ?.repositories,
     true,
   );
+  if (read.restricted) {
+    // An organization keeping its repositories from this sign-in's app: the same, through REST.
+    const repos = await readOrgReposRest(gh, login, MAX_PAGES * 100);
+    return repos ? repos.map(healthFromRest) : null;
+  }
   return read.found && read.complete ? read.items : null;
 }
+
+/** Your permission on a repository, as GraphQL names it, from REST's flags: the highest you have. */
+const permissionOf = (p: RawRepo['permissions']): RawHealthRepo['viewerPermission'] =>
+  p?.admin
+    ? 'ADMIN'
+    : p?.maintain
+      ? 'MAINTAIN'
+      : p?.push
+        ? 'WRITE'
+        : p?.triage
+          ? 'TRIAGE'
+          : p?.pull
+            ? 'READ'
+            : null;
+
+/** A repository as the health query reads it, from REST's answer. */
+export const healthFromRest = (r: RawRepo): RawHealthRepo => ({
+  nameWithOwner: r.full_name,
+  isFork: r.fork,
+  isArchived: r.archived,
+  pushedAt: r.pushed_at,
+  description: r.description,
+  viewerPermission: permissionOf(r.permissions),
+  hasIssuesEnabled: r.has_issues ?? true,
+  licenseInfo: r.license ? { spdxId: r.license.spdx_id, name: r.license.name } : null,
+  primaryLanguage: r.language ? { name: r.language } : null,
+  repositoryTopics: { totalCount: r.topics?.length ?? 0 },
+});
 
 /** Open Dependabot alerts over those repositories, counted where GitHub shows them. */
 export async function getSecurity(gh: GitHubClient, repos: RawHealthRepo[]): Promise<SecurityResponse> {

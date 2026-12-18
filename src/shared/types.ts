@@ -116,6 +116,12 @@ export interface AccountResponse {
   repos: RepoSummary[];
   /** The most starred repositories that aren't forks, those with no star left out. */
   top: RepoSummary[];
+  /**
+   * An organization that lets only the OAuth apps it has approved read its repositories, this
+   * sign-in's app not among them: they're counted by search, and its private and internal ones,
+   * which it keeps from the app, aren't counted.
+   */
+  restricted?: true;
 }
 
 /**
@@ -206,11 +212,16 @@ export interface SecurityResponse {
   active: number;
   /**
    * Open Dependabot alerts, counted only on the active repositories you can write to: GitHub shows
-   * them to people with write access alone. Null when there are none of those.
+   * them to people with write access alone. Null when you can write to none of them.
    */
   alerts: {
     /** Active repositories you can see the alerts of. */
     readable: number;
+    /**
+     * Active repositories you can write to whose alerts the organization keeps from this sign-in's
+     * app (it lets only the apps it has approved read them): unknown, not none.
+     */
+    kept: number;
     open: number;
     /** Those with open alerts, most first. */
     repositories: { fullName: string; open: number }[];

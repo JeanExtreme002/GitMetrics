@@ -89,7 +89,12 @@ function Stats({ account, totals }: { account: AccountResponse; totals: AccountT
         label="Repositories"
         icon={IconBook2}
         value={num(account.repositories.total)}
-        hint={`${num(account.repositories.sources)} of its own, ${num(account.repositories.forks)} forks`}
+        hint={
+          account.restricted
+            ? // Counted by search, as it lets only the apps it has approved list them.
+              `${num(account.repositories.sources)} of its own, ${num(account.repositories.forks)} forks. Public ones only: it lets only apps it has approved see the rest, so sign in with the GitHub CLI or a token for those`
+            : `${num(account.repositories.sources)} of its own, ${num(account.repositories.forks)} forks`
+        }
       />
       {/* Added up over every repository: left out when there are too many to add up exactly. */}
       {totals !== null && (
@@ -129,8 +134,7 @@ function Owns({ account }: { account: AccountResponse }) {
     },
   ];
   const share = (value: number) => (r.total ? value / r.total : 0);
-  const bars = [
-    { name: 'Archived', value: r.archived, color: 'yellow.6', hint: 'Read-only, kept for reference' },
+  const visibility = [
     // Always shown, zero included: none of them is an answer too. Each counts those you can see.
     {
       name: 'Private',
@@ -144,6 +148,11 @@ function Owns({ account }: { account: AccountResponse }) {
       color: 'indigo.4',
       hint: 'Everyone in its enterprise sees them; counted are those you can see',
     },
+  ];
+  const bars = [
+    { name: 'Archived', value: r.archived, color: 'yellow.6', hint: 'Read-only, kept for reference' },
+    // Not where the organization keeps them from this sign-in's app: there they're unknown, not none.
+    ...(account.restricted ? [] : visibility),
   ];
   return (
     <Box>

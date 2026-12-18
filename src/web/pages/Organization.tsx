@@ -1163,6 +1163,26 @@ function Alerts({ login, alerts }: { login: string; alerts: SecurityResponse['al
       </Box>
     );
   }
+  // You can write to some, but the organization keeps all their alerts from this sign-in's app.
+  if (!alerts.readable) {
+    return (
+      <Box>
+        <SectionTitle title="Dependabot alerts" />
+        <Group gap="sm" wrap="nowrap" align="flex-start">
+          <IconLock
+            size={18}
+            stroke={1.6}
+            color="var(--mantine-color-dimmed)"
+            style={{ flex: 'none', marginTop: 2 }}
+          />
+          <Text size="sm" c="dimmed">
+            {login} lets only apps it has approved read the Dependabot alerts of the {num(alerts.kept)} active
+            repositories you can write to. Sign in with the GitHub CLI or a token to see them.
+          </Text>
+        </Group>
+      </Box>
+    );
+  }
   const affected = alerts.repositories.length;
   const clean = alerts.readable - affected;
   const packages = severities.data?.details?.packages;
@@ -1170,7 +1190,13 @@ function Alerts({ login, alerts }: { login: string; alerts: SecurityResponse['al
     <Box>
       <SectionTitle
         title="Dependabot alerts"
-        caption={`On the ${num(alerts.readable)} active repositories you can write to, the only ones GitHub shows alerts for`}
+        caption={
+          `On the ${num(alerts.readable)} active repositories you can write to, the only ones GitHub shows alerts for` +
+          // Those it keeps from this sign-in's app: left out, and said so.
+          (alerts.kept
+            ? `, leaving out ${num(alerts.kept)} whose alerts it lets only apps it has approved read`
+            : '')
+        }
       />
       <SimpleGrid cols={3} spacing={0} verticalSpacing="lg" className="quality-strip alert-strip">
         <AlertStat value={alerts.open} label="Open alerts" color={alerts.open ? 'red.5' : 'teal.5'} />

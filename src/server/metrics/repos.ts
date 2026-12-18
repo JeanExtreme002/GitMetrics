@@ -27,7 +27,29 @@ export interface RawRepo {
   subscribers_count?: number;
   visibility?: string;
   /** Yours, on it: only when signed in. */
-  permissions?: { push?: boolean };
+  permissions?: { admin?: boolean; maintain?: boolean; push?: boolean; triage?: boolean; pull?: boolean };
+  has_issues?: boolean;
+}
+
+/**
+ * Every repository of an organization through REST, most recently pushed first: for one that keeps
+ * its repositories from this sign-in's app on GraphQL (see `appRestricted`). Null when there are
+ * more than `limit`, or when some were created or deleted while read, rather than only part of them.
+ */
+export async function readOrgReposRest(
+  gh: GitHubClient,
+  login: string,
+  limit: number,
+): Promise<RawRepo[] | null> {
+  const path = `/orgs/${login}/repos`;
+  const total = await gh.count(path, { type: 'all' });
+  if (total > limit) return null;
+  const repos = await gh.paginate<RawRepo>(
+    path,
+    { type: 'all', sort: 'pushed' },
+    { maxPages: Math.ceil(limit / 100) },
+  );
+  return repos.length === total ? repos : null;
 }
 
 /** A repository's visibility as GitHub names it, from older answers too, which only say private. */
