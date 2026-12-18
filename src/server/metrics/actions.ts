@@ -44,11 +44,14 @@ export async function getDailyRunCounts(
   base: string,
   days: string[],
   today: string = toDay(new Date()),
+  /** Whether what they're for has failed: then no day still to count is asked for. */
+  given: () => boolean = () => false,
 ): Promise<DailyRuns[]> {
   const count = async (day: string, status: string) =>
     (await gh.get<{ total_count: number }>(`${base}/runs`, { created: day, status, per_page: 1 }))
       .total_count;
   return mapLimit(days, 4, async (day) => {
+    if (given()) throw new Error('Not needed: the runs could not be read.');
     const key = `${base}:${day}`;
     const hit = dailyCache.get(key);
     if (hit && day !== today && Date.now() - hit.at < PAST_DAY_TTL) return hit.value;
@@ -216,7 +219,12 @@ export async function getActions(gh: GitHubClient, owner: string, repo: string):
   const base = `/repos/${owner}/${repo}/actions`;
   const since = toDay(daysAgo(ACTIONS_WINDOW_DAYS - 1));
   // Too many runs for one query: count each day separately so the chart covers the whole window.
-  const daily = () => getDailyRunCounts(gh, base, lastDays(ACTIONS_WINDOW_DAYS)).catch(() => undefined);
+  // Given up once the rest has failed: no more days are asked for an answer that won't be.
+  let failed = false;
+  const daily = () =>
+    getDailyRunCounts(gh, base, lastDays(ACTIONS_WINDOW_DAYS), undefined, () => failed).catch(
+      () => undefined,
+    );
   let early: ReturnType<typeof daily> | null = null;
   try {
     const [workflows, runPages] = await Promise.all([
@@ -240,6 +248,7 @@ export async function getActions(gh: GitHubClient, owner: string, repo: string):
     const exactDaily = early ? await early : total > runs.length ? await daily() : undefined;
     return buildActions(workflows.workflows, runs, ACTIONS_WINDOW_DAYS, new Date(), total, exactDaily);
   } catch (error) {
+    failed = true;
     if (error instanceof GitHubError && (error.status === 403 || error.status === 404)) {
       return { ...buildActions([], []), available: false };
     }

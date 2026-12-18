@@ -8,7 +8,7 @@ describe("an account's repositories, outside your list or in it", () => {
   const listed = ['octo', 'acme'];
   it("are another person's own, known at once, without waiting on your list", () => {
     expect(
-      outsideYourList({ owner: 'torvalds', fixed: true, organization: false, viewer: 'octo', listed: null }),
+      outsideYourList({ owner: 'jane-doe', fixed: true, organization: false, viewer: 'octo', listed: null }),
     ).toBe(true);
     // Yours, on your own page: in your list, however it's typed.
     expect(
@@ -209,5 +209,60 @@ describe("a repository's Actions", () => {
     const { gh, asked } = actions(150, 100);
     await getActions(gh, 'acme', 'app');
     expect(asked.filter((a) => a.path === 'runs-day')).toEqual([]);
+  });
+});
+
+describe('reads given up once the page has failed', () => {
+  it("stops counting an Actions page's days once its runs couldn't be read", async () => {
+    const { gh, asked } = github(async (path, _query, search) => {
+      if (path.endsWith('/actions/workflows')) return Response.json({ workflows: [] });
+      if (path.endsWith('/actions/runs') && search.get('created')?.startsWith('>=')) {
+        const page = Number(search.get('page') ?? 1);
+        if (page > 1) {
+          await later(40);
+          return Response.json({ message: 'Server Error' }, { status: 502 });
+        }
+        return Response.json(
+          { total_count: 5000, workflow_runs: [] },
+          { headers: { link: `<https://api.github.com${path}?page=50>; rel="last"` } },
+        );
+      }
+      // Each day's count takes a while: without giving up, all 30 days (120 requests) would be asked.
+      await later(60);
+      return Response.json({ total_count: 1, workflow_runs: [] });
+    });
+    await expect(getActions(gh, 'acme', 'app')).rejects.toThrow();
+    await later(400);
+    const days = asked.filter((a) => a.path === 'runs-day').length;
+    expect(days).toBeGreaterThan(0);
+    expect(days).toBeLessThan(120);
+  });
+
+  it("stops reading an organization's names once the page has failed", async () => {
+    const logins = Array.from({ length: 1000 }, (_, i) => ({ login: `p${i}`, avatar_url: '' }));
+    const { gh, asked } = github(async (path, query, search) => {
+      if (path === '/graphql' && query.includes('viewerIsAMember')) {
+        await later(30);
+        return Response.json({ message: 'Server Error' }, { status: 502 });
+      }
+      if (path === '/graphql' && query.includes('enterpriseOwners'))
+        return Response.json({ data: { organization: null } });
+      if (path === '/graphql') {
+        await later(80);
+        return Response.json({ data: {} });
+      }
+      if (path === '/orgs/acme/members') {
+        const page = Number(search.get('page') ?? 1);
+        const headers =
+          page === 1 ? { link: `<https://api.github.com${path}?page=10>; rel="last"` } : undefined;
+        return Response.json(logins.slice((page - 1) * 100, page * 100), { headers });
+      }
+      return Response.json({ message: 'Not Found' }, { status: 404 });
+    });
+    await expect(getPeople(gh, 'acme')).rejects.toThrow();
+    await later(400);
+    // Ten batches of names; once the page failed, those not yet asked aren't.
+    const batches = asked.filter((a) => a.path === 'graphql:names').length;
+    expect(batches).toBeLessThan(10);
   });
 });

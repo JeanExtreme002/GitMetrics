@@ -256,11 +256,6 @@ const VISIBILITY_ICON: Record<Visibility | 'all', typeof IconWorld> = {
 };
 
 /**
- * Every repository you can reach, or one account's. `owner` fixes the account, as on an
- * organization's own Repositories page, where there's no account to pick; an `organization`'s are
- * read as its own list, every one you can see, rather than the part of your list that it owns.
- */
-/**
  * Whether an account's repositories are outside your own list, and so read apart. An organization's
  * own page reads its own list: yours holds only the repositories you were given access to, not its
  * public and internal ones. A person's own page is outside it unless it's yours: your list holds only
@@ -288,6 +283,11 @@ export function outsideYourList({
   return listed !== null && !listed.some((login) => login.toLowerCase() === owner.toLowerCase());
 }
 
+/**
+ * Every repository you can reach, or one account's. `owner` fixes the account, as on an
+ * organization's own Repositories page, where there's no account to pick; an `organization`'s are
+ * read as its own list, every one you can see, rather than the part of your list that it owns.
+ */
 export function Repositories({
   owner: fixed,
   organization = false,
