@@ -52,6 +52,7 @@ import {
   readOrgRepos,
   getMemberTeams,
   getPeople,
+  getTeamMembers,
   getSponsors,
   getTeams,
 } from './metrics/organizations.js';
@@ -655,6 +656,23 @@ export function createApp(options: AppOptions = {}) {
       () => getMemberTeams(github()!, login, member),
     );
     if (!result) return c.json({ error: 'No organization has this name.', status: 404 }, 404);
+    return c.json(result);
+  });
+
+  // The people in one of its teams, read when the team is opened on its Teams page. A team's slug is
+  // its name made into a word: letters, digits and the dashes, underscores and dots between them.
+  const TEAM_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+  app.get('/api/accounts/:login/teams/:slug/members', async (c) => {
+    const { login, slug } = c.req.param();
+    if (!ACCOUNT.test(login) || !TEAM_SLUG.test(slug)) {
+      return c.json({ error: 'Invalid team.', status: 400 }, 400);
+    }
+    const result = await memory.wrap(
+      `${config.auth!.login}:team-members:${login.toLowerCase()}:${slug.toLowerCase()}`,
+      10 * MINUTE,
+      () => getTeamMembers(github()!, login, slug),
+    );
+    if (!result) return c.json({ error: 'No such team that you can see.', status: 404 }, 404);
     return c.json(result);
   });
 

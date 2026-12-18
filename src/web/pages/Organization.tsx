@@ -4,6 +4,7 @@ import {
   Badge,
   Box,
   Button,
+  Collapse,
   Grid,
   Group,
   Select,
@@ -13,10 +14,12 @@ import {
   Text,
   TextInput,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import {
   IconBook2,
   IconBuilding,
+  IconChevronDown,
   IconChecklist,
   IconCircleDot,
   IconFileDescription,
@@ -43,6 +46,7 @@ import {
   type QualityMeasure,
   type Severity,
   type SeverityCounts,
+  type TeamsResponse,
 } from '../../shared/types';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
 import { Counter, Counters, EmptyState, ErrorState, PageHeader, PageSkeleton } from '../components/ui';
@@ -55,6 +59,7 @@ import {
   useQuality,
   useSecurity,
   useSponsors,
+  useTeamMembers,
   useTeams,
 } from '../lib/queries';
 import { repoPath } from '../components/repo';
@@ -336,6 +341,75 @@ export function People() {
 
 // Teams -------------------------------------------------------------------------------------------
 
+/** People shown at first in an opened team: six rows of four. */
+const TEAM_PAGE = 24;
+
+/** The people in an opened team, maintainers first, and the team on GitHub. */
+function TeamMembers({ login, team }: { login: string; team: TeamsResponse['teams'][number] }) {
+  const query = useTeamMembers(login, team.slug, true);
+  const data = query.data;
+  // A big team opens with its first few rows of people, not hundreds of them.
+  const [limit, setLimit] = useState(TEAM_PAGE);
+  const maintainers = useMemo(
+    () => new Set(data?.members.filter((m) => m.maintainer).map((m) => m.login)),
+    [data],
+  );
+  return (
+    <Box className="team-fold-body">
+      {query.isLoading ? (
+        <SimpleGrid cols={{ base: 1, xs: 2, md: 3, xl: 4 }} spacing={4} verticalSpacing={4}>
+          {Array.from({ length: Math.min(Math.max(team.members, 1), 4) }, (_, i) => (
+            <Group key={i} gap={12} wrap="nowrap" px={12} py={10}>
+              <Skeleton circle height={40} />
+              <Skeleton height={12} width="60%" />
+            </Group>
+          ))}
+        </SimpleGrid>
+      ) : !data ? (
+        <Group gap="sm" px={12} py={10}>
+          <Text size="sm" c="red">
+            Couldn&apos;t read who is in {team.name}.
+          </Text>
+          <Button size="compact-sm" variant="default" onClick={() => query.refetch()}>
+            Try again
+          </Button>
+        </Group>
+      ) : data.members.length === 0 ? (
+        <Text size="sm" c="dimmed" px={12} py={10}>
+          No one in {team.name} that you can see.
+        </Text>
+      ) : (
+        <>
+          <PeopleGrid
+            people={data.members.slice(0, limit)}
+            tagOf={(member) => (maintainers.has(member) ? 'Maintainer' : undefined)}
+          />
+          <ShowMore left={data.members.length - limit} onClick={() => setLimit((l) => l + TEAM_PAGE)} />
+          {!data.complete && (
+            <Text size="xs" c="dimmed" px={12} pt={4}>
+              Showing the first {num(data.members.length)} of its {num(data.total)} members.
+            </Text>
+          )}
+        </>
+      )}
+      {/* Once its people are here: not under a placeholder still loading, nor beside a failure. */}
+      {data && (
+        <Anchor
+          href={team.url}
+          target="_blank"
+          rel="noreferrer"
+          size="sm"
+          display="inline-block"
+          px={12}
+          pt={8}
+        >
+          Open {team.name} on GitHub
+        </Anchor>
+      )}
+    </Box>
+  );
+}
+
 export function Teams() {
   const { login = '' } = useParams();
   const query = useTeams(login);
@@ -371,6 +445,8 @@ export function Teams() {
     [people.data],
   );
   const secret = query.data?.teams.filter((t) => t.secret).length ?? 0;
+  // The team opened to see its people: one at a time.
+  const [open, setOpen] = useState<string | null>(null);
 
   return (
     <>
@@ -470,58 +546,66 @@ export function Teams() {
               )}
               <div className="rank-list lines-between">
                 {shown.slice(0, limit).map((t) => (
-                  <Anchor
-                    key={t.slug}
-                    href={t.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    underline="never"
-                    c="inherit"
-                    className="account-row account-link"
-                  >
-                    <Box miw={0}>
-                      <Group gap={8} wrap="nowrap">
-                        <Text size="sm" fw={500} truncate>
-                          {t.name}
-                        </Text>
-                        {t.secret && (
-                          <Badge
-                            variant="light"
-                            color="gray"
-                            tt="none"
-                            radius="sm"
-                            size="sm"
-                            style={{ flex: 'none' }}
-                          >
-                            Secret
-                          </Badge>
+                  <Box key={t.slug} className="team-fold">
+                    <UnstyledButton
+                      onClick={() => setOpen((o) => (o === t.slug ? null : t.slug))}
+                      aria-expanded={open === t.slug}
+                      className="account-row account-link"
+                      w="100%"
+                    >
+                      <Box miw={0}>
+                        <Group gap={8} wrap="nowrap">
+                          <Text size="sm" fw={500} truncate>
+                            {t.name}
+                          </Text>
+                          {t.secret && (
+                            <Badge
+                              variant="light"
+                              color="gray"
+                              tt="none"
+                              radius="sm"
+                              size="sm"
+                              style={{ flex: 'none' }}
+                            >
+                              Secret
+                            </Badge>
+                          )}
+                        </Group>
+                        {(t.description || t.parent) && (
+                          <Text size="xs" c="dimmed" truncate>
+                            {[t.parent && `In ${t.parent}`, t.description].filter(Boolean).join(' · ')}
+                          </Text>
                         )}
+                      </Box>
+                      <Group gap="lg" wrap="nowrap" style={{ flex: 'none' }}>
+                        <Tooltip label="Members">
+                          <Group gap={5} wrap="nowrap">
+                            <IconUsers size={14} stroke={1.8} color="var(--mantine-color-dimmed)" />
+                            <Text size="sm" fw={600} className="tabular" w={40}>
+                              {compact(t.members)}
+                            </Text>
+                          </Group>
+                        </Tooltip>
+                        <Tooltip label="Repositories it can reach">
+                          <Group gap={5} wrap="nowrap">
+                            <IconBook2 size={14} stroke={1.8} color="var(--mantine-color-dimmed)" />
+                            <Text size="sm" fw={600} className="tabular" w={40}>
+                              {compact(t.repositories)}
+                            </Text>
+                          </Group>
+                        </Tooltip>
+                        <IconChevronDown
+                          size={16}
+                          stroke={1.7}
+                          className="notify-fold-chevron"
+                          data-open={open === t.slug || undefined}
+                        />
                       </Group>
-                      {(t.description || t.parent) && (
-                        <Text size="xs" c="dimmed" truncate>
-                          {[t.parent && `In ${t.parent}`, t.description].filter(Boolean).join(' · ')}
-                        </Text>
-                      )}
-                    </Box>
-                    <Group gap="lg" wrap="nowrap" style={{ flex: 'none' }}>
-                      <Tooltip label="Members">
-                        <Group gap={5} wrap="nowrap">
-                          <IconUsers size={14} stroke={1.8} color="var(--mantine-color-dimmed)" />
-                          <Text size="sm" fw={600} className="tabular" w={40}>
-                            {compact(t.members)}
-                          </Text>
-                        </Group>
-                      </Tooltip>
-                      <Tooltip label="Repositories it can reach">
-                        <Group gap={5} wrap="nowrap">
-                          <IconBook2 size={14} stroke={1.8} color="var(--mantine-color-dimmed)" />
-                          <Text size="sm" fw={600} className="tabular" w={40}>
-                            {compact(t.repositories)}
-                          </Text>
-                        </Group>
-                      </Tooltip>
-                    </Group>
-                  </Anchor>
+                    </UnstyledButton>
+                    <Collapse expanded={open === t.slug} transitionDuration={180}>
+                      {open === t.slug && <TeamMembers login={login} team={t} />}
+                    </Collapse>
+                  </Box>
                 ))}
               </div>
               {shown.length === 0 && (!member || memberTeams.data) && (

@@ -181,6 +181,15 @@ export interface TeamsResponse {
   complete: boolean;
 }
 
+/** The people in one of an organization's teams, those of the teams inside it too, as GitHub counts them. */
+export interface TeamMembersResponse {
+  /** Its maintainers first, then by name. */
+  members: (AccountPerson & { maintainer: boolean })[];
+  total: number;
+  /** Whether all of them were read: the first thousand are. */
+  complete: boolean;
+}
+
 /** One measure of how well kept an account's repositories are. */
 export interface QualityMeasure {
   key: 'license' | 'description' | 'topics' | 'issues';

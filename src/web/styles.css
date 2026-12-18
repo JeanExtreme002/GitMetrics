@@ -2286,3 +2286,17 @@ input.mantine-Spotlight-search {
     display: none;
   }
 }
+
+/* A team on an organization's Teams page: its row opens the people in it, below it, before the line. */
+.team-fold {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.team-fold > .account-row {
+  border-bottom: none;
+  text-align: left;
+}
+
+.team-fold-body {
+  padding: 2px 0 14px;
+}

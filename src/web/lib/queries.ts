@@ -21,6 +21,7 @@ import type {
   SecurityResponse,
   PeopleResponse,
   SponsorsResponse,
+  TeamMembersResponse,
   TeamsResponse,
   MyPullsResponse,
   PullChurn,
@@ -405,6 +406,15 @@ export const useOrgMembers = (login: string, enabled: boolean) =>
 /** Open Dependabot alerts by severity, asked once the page has found some. */
 export const useAlertDetails = (login: string, enabled: boolean) =>
   useQuery({ ...accountPageQuery<AlertDetailsResponse>(login, 'alerts'), enabled });
+
+/** The people in one of an organization's teams, asked once it's opened. */
+export const useTeamMembers = (login: string, slug: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['team-members', login.toLowerCase(), slug.toLowerCase()],
+    queryFn: () => api<TeamMembersResponse>(`/accounts/${login}/teams/${slug}/members`),
+    enabled,
+    staleTime: 10 * 60_000,
+  });
 
 /** The teams one member of an organization belongs to, by slug. */
 export const useMemberTeams = (login: string, member: string | null) =>
