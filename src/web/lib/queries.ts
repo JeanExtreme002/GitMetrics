@@ -305,10 +305,18 @@ export const usePull = (owner: string, repo: string, number: string) =>
   });
 
 /** Which files and folders a pull request's commits keep coming back to; null past GitHub's limits. */
-export const usePullChurn = (owner: string, repo: string, number: string) =>
+export const usePullChurn = (
+  owner: string,
+  repo: string,
+  number: string,
+  { enabled = true, retry = true }: { enabled?: boolean; retry?: boolean } = {},
+) =>
   useQuery({
     queryKey: ['pull-churn', owner.toLowerCase(), repo.toLowerCase(), number],
     queryFn: () => api<{ churn: PullChurn | null }>(`/repos/${owner}/${repo}/pull/${number}/churn`),
+    enabled: enabled && /^\d+$/.test(number),
+    // retry false: not asked again on failing (the app's usual tries otherwise).
+    ...(retry ? {} : { retry: false }),
     staleTime: 10 * 60_000,
   });
 
