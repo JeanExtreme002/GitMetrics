@@ -1,5 +1,5 @@
 import type { RankingEntry, RankingResponse, RepoSummary } from '../../shared/types.js';
-import { type GitHubClient, GitHubError, optional } from '../github.js';
+import { appRestricted, type GitHubClient, GitHubError, type GraphQLIssue, optional } from '../github.js';
 import type { TrafficStore } from '../store.js';
 import { daysAgo, mapLimit } from '../util.js';
 import { toDays } from './traffic.js';
@@ -76,13 +76,21 @@ export async function getActivityRanking(
     };
   };
   for (let page = 0; page < 5; page++) {
-    const data: { viewer?: Page; organization?: Page | null } = org
-      ? await gh.graphql(ORG_ACTIVITY_QUERY, { cursor, since, org })
-      : await gh.graphql(ACTIVITY_QUERY, { cursor, since });
-    const owner = org ? data.organization : data.viewer;
+    const read: { data: { viewer?: Page; organization?: Page | null }; errors: GraphQLIssue[] } = org
+      ? await gh.graphqlWithErrors(ORG_ACTIVITY_QUERY, { cursor, since, org })
+      : await gh.graphqlWithErrors(ACTIVITY_QUERY, { cursor, since });
+    const { data, errors } = read;
+    const owner: Page | null | undefined = org ? data.organization : data.viewer;
     // An organization GitHub won't show (its single sign-on, or none of that name): said, not
     // ranked as empty and kept so for half an hour.
-    if (!owner && org) throw new GitHubError(403, `GitHub didn't show the ${org} organization.`);
+    if (!owner && org) {
+      throw new GitHubError(
+        403,
+        appRestricted(errors)
+          ? `The ${org} organization only lets apps it has approved read its repositories. Sign in with the GitHub CLI or a token to see them.`
+          : `GitHub didn't show the ${org} organization.`,
+      );
+    }
     if (!owner) break;
     // Null beside the rest: a repository this sign-in can't read (single sign-on, an IP allow list).
     nodes.push(...owner.repositories.nodes.filter((n): n is ActivityNode => n !== null));

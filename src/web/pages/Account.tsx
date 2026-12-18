@@ -89,7 +89,12 @@ function Stats({ account, totals }: { account: AccountResponse; totals: AccountT
         label="Repositories"
         icon={IconBook2}
         value={num(account.repositories.total)}
-        hint={`${num(account.repositories.sources)} of its own, ${num(account.repositories.forks)} forks`}
+        hint={
+          account.restricted
+            ? // Counted by search, as it lets only the apps it has approved list them.
+              `${num(account.repositories.sources)} of its own, ${num(account.repositories.forks)} forks. Public ones only: it lets only apps it has approved see the rest, so sign in with the GitHub CLI or a token for those`
+            : `${num(account.repositories.sources)} of its own, ${num(account.repositories.forks)} forks`
+        }
       />
       {/* Added up over every repository: left out when there are too many to add up exactly. */}
       {totals !== null && (

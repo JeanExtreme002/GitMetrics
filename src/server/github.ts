@@ -4,6 +4,20 @@ import { sleep } from './util.js';
 export const GITHUB_API = 'https://api.github.com';
 export const USER_AGENT = 'GitMetrics';
 
+/** Something GitHub said it couldn't give, in a GraphQL answer. */
+export interface GraphQLIssue {
+  type?: string;
+  message: string;
+}
+
+/**
+ * GitHub refused because the organization lets only the OAuth apps it has approved read its
+ * repositories through GraphQL, and this sign-in's app isn't one: they're still there, and its
+ * REST lists and search still show them.
+ */
+export const appRestricted = (errors: GraphQLIssue[]) =>
+  errors.some((e) => e.type === 'FORBIDDEN' && /OAuth App access restrictions/i.test(e.message));
+
 export class GitHubError extends Error {
   /** The client whose request GitHub refused, when one made it: which sign-in it was. */
   from?: GitHubClient;
@@ -150,14 +164,25 @@ export class GitHubClient {
   }
 
   async graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const { data } = await this.request<{ data?: T; errors?: { message: string }[] }>('/graphql', {
+    return (await this.graphqlWithErrors<T>(query, variables)).data;
+  }
+
+  /**
+   * The same, with what GitHub said it couldn't give beside what it gave: for an answer where a
+   * null can mean nothing there, or something there it won't show (see `appRestricted`).
+   */
+  async graphqlWithErrors<T>(
+    query: string,
+    variables: Record<string, unknown> = {},
+  ): Promise<{ data: T; errors: GraphQLIssue[] }> {
+    const { data } = await this.request<{ data?: T; errors?: GraphQLIssue[] }>('/graphql', {
       method: 'POST',
       body: { query, variables },
     });
     if (data.errors?.length && !data.data) {
       throw new GitHubError(502, data.errors.map((e) => e.message).join('; '));
     }
-    return data.data as T;
+    return { data: data.data as T, errors: data.errors ?? [] };
   }
 
   /**

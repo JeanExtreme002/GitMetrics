@@ -116,6 +116,12 @@ export interface AccountResponse {
   repos: RepoSummary[];
   /** The most starred repositories that aren't forks, those with no star left out. */
   top: RepoSummary[];
+  /**
+   * An organization that lets only the OAuth apps it has approved read its repositories, this
+   * sign-in's app not among them: they're counted by search, and its private and internal ones,
+   * which it keeps from the app, aren't counted.
+   */
+  restricted?: true;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GitHubClient } from '../src/server/github';
+import { withErrors } from './fake-github';
 import {
   alertable,
   buildAlertDetails,
@@ -35,7 +35,7 @@ const repo = (name: string, over: Partial<RawHealthRepo> = {}): RawHealthRepo =>
 /** A GitHub answering one connection in pages of two, found under `wrap`. */
 const paged = <T>(items: T[], wrap: (page: unknown) => unknown, total = items.length) => {
   let calls = 0;
-  const gh = {
+  const gh = withErrors({
     graphql: async (_query: string, { after }: { after: string | null }) => {
       calls++;
       const start = after ? Number(after) : 0;
@@ -47,7 +47,7 @@ const paged = <T>(items: T[], wrap: (page: unknown) => unknown, total = items.le
         edges: slice,
       });
     },
-  } as unknown as GitHubClient;
+  });
   return { gh, calls: () => calls };
 };
 
@@ -123,7 +123,7 @@ describe('quality and security', () => {
 
   it('asks for alerts in batches, each repository under its own alias', async () => {
     const queries: Record<string, string>[] = [];
-    const gh = {
+    const gh = withErrors({
       graphql: async (_query: string, variables: Record<string, string>) => {
         queries.push(variables);
         const answer: Record<string, unknown> = {};
@@ -134,7 +134,7 @@ describe('quality and security', () => {
               : { vulnerabilityAlerts: { totalCount: Number(variables[key]) } };
         return answer;
       },
-    } as unknown as GitHubClient;
+    });
     const names = [...Array.from({ length: 30 }, (_, i) => `acme/${i}`), 'acme/gone'];
     const counts = await openAlerts(gh, names);
     expect(queries).toHaveLength(2);
@@ -148,7 +148,7 @@ describe('quality and security', () => {
     const big = paged([repo('a')], wrap, 1001);
     expect(await readOrgRepos(big.gh, 'acme')).toBeNull();
     expect(big.calls()).toBe(1);
-    const none = { graphql: async () => ({ repositoryOwner: null }) } as unknown as GitHubClient;
+    const none = withErrors({ graphql: async () => ({ repositoryOwner: null }) });
     expect(await readOrgRepos(none, 'nobody')).toBeNull();
     const all = paged([repo('a'), repo('b'), repo('c')], wrap);
     const repos = await readOrgRepos(all.gh, 'acme');
@@ -181,7 +181,7 @@ describe('people and teams', () => {
   } = {}) => {
     const logins = ['bo', 'zed', 'al'];
     const asked: string[] = [];
-    const gh = {
+    const gh = withErrors({
       graphql: async (query: string, variables: Record<string, string>) => {
         if (query.includes('enterpriseOwners')) return { organization: { enterpriseOwners: owners } };
         if (query.includes('membersWithRole'))
@@ -198,7 +198,7 @@ describe('people and teams', () => {
         const list = query.role === 'admin' ? admins : logins;
         return [list.map((login) => ({ login, avatar_url: `https://avatars/${login}` }))];
       },
-    } as unknown as GitHubClient;
+    });
     return { gh, asked };
   };
 
@@ -234,12 +234,12 @@ describe('people and teams', () => {
     expect(many).toMatchObject({ total: 5000, complete: false });
     expect(many?.people).toHaveLength(3);
     // No such organization: GitHub has none of it, its members' list included (asked beside the rest).
-    const none = {
+    const none = withErrors({
       graphql: async () => ({ organization: null }),
       pages: async () => {
         throw new Error('Not Found');
       },
-    } as unknown as GitHubClient;
+    });
     expect(await getPeople(none, 'octo')).toBeNull();
     expect(await getTeams(none, 'octo')).toBeNull();
   });
@@ -288,7 +288,7 @@ describe('alert severities', () => {
   /** A GitHub answering each repository's alerts in pages of two, with these severities. */
   const github = (alerts: Record<string, string[]>) => {
     const calls: string[] = [];
-    const gh = {
+    const gh = withErrors({
       graphql: async (
         _query: string,
         { owner, name, after }: { owner: string; name: string; after: string | null },
@@ -308,7 +308,7 @@ describe('alert severities', () => {
           },
         };
       },
-    } as unknown as GitHubClient;
+    });
     return { gh, calls };
   };
 
@@ -389,7 +389,7 @@ describe('alert severities', () => {
 describe("a member's teams", () => {
   it('asks GitHub for the teams of that member only, by slug', async () => {
     let asked: Record<string, unknown> = {};
-    const gh = {
+    const gh = withErrors({
       graphql: async (query: string, variables: Record<string, unknown>) => {
         asked = variables;
         expect(query).toContain('userLogins: [$member]');
@@ -403,10 +403,10 @@ describe("a member's teams", () => {
           },
         };
       },
-    } as unknown as GitHubClient;
+    });
     expect(await getMemberTeams(gh, 'acme', 'bo')).toEqual({ teams: ['web', 'ops'], complete: true });
     expect(asked).toMatchObject({ login: 'acme', member: 'bo' });
-    const none = { graphql: async () => ({ organization: null }) } as unknown as GitHubClient;
+    const none = withErrors({ graphql: async () => ({ organization: null }) });
     expect(await getMemberTeams(none, 'octo', 'bo')).toBeNull();
   });
 });
@@ -414,21 +414,21 @@ describe("a member's teams", () => {
 describe('sponsors', () => {
   it('lists who it sponsors and who sponsors it, saying when some are not shown', async () => {
     const who = (login: string) => ({ login, name: '', avatarUrl: '' });
-    const gh = {
+    const gh = withErrors({
       graphql: async () => ({
         repositoryOwner: {
           sponsoring: { totalCount: 1, nodes: [who('a')] },
           sponsors: { totalCount: 3, nodes: [who('b')] },
         },
       }),
-    } as unknown as GitHubClient;
+    });
     expect(await getSponsors(gh, 'acme')).toEqual({
       sponsoring: [{ login: 'a', name: null, avatarUrl: '' }],
       sponsors: [{ login: 'b', name: null, avatarUrl: '' }],
       totals: { sponsoring: 1, sponsors: 3 },
       complete: false,
     });
-    const none = { graphql: async () => ({ repositoryOwner: null }) } as unknown as GitHubClient;
+    const none = withErrors({ graphql: async () => ({ repositoryOwner: null }) });
     expect(await getSponsors(none, 'nobody')).toBeNull();
   });
 });

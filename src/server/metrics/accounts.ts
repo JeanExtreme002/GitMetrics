@@ -5,8 +5,8 @@ import type {
   AccountTotals,
   RepoSummary,
 } from '../../shared/types.js';
-import { GitHubError, type GitHubClient } from '../github.js';
-import { type RawRepo, toSummary } from './repos.js';
+import { appRestricted, GitHubError, type GitHubClient, type GraphQLIssue } from '../github.js';
+import { type RawRepo, readOrgReposRest, toSummary } from './repos.js';
 import { present } from '../util.js';
 
 /*
@@ -24,9 +24,8 @@ const REPO = `
   watchers { totalCount } issues(states: OPEN) { totalCount }
   repositoryTopics(first: 10) { nodes { topic { name } } }`;
 
-const ACCOUNT_QUERY = `
-query ($login: String!) {
-  repositoryOwner(login: $login) {
+/** Who the account is, apart from its repositories. */
+const PROFILE = `
     __typename login avatarUrl url
     ... on User {
       name bio company location websiteUrl twitterUsername createdAt
@@ -40,7 +39,12 @@ query ($login: String!) {
       viewerIsAMember
       teams { totalCount }
       sponsoring { totalCount } sponsors { totalCount }
-    }
+    }`;
+
+const ACCOUNT_QUERY = `
+query ($login: String!) {
+  repositoryOwner(login: $login) {
+    ${PROFILE}
     all: repositories(ownerAffiliations: OWNER) { totalCount }
     forks: repositories(ownerAffiliations: OWNER, isFork: true) { totalCount }
     archived: repositories(ownerAffiliations: OWNER, isArchived: true) { totalCount }
@@ -95,6 +99,11 @@ interface SourceNode {
   stargazerCount: number;
   forkCount: number;
   primaryLanguage: { name: string } | null;
+}
+
+interface SourcesRead {
+  data: { repositoryOwner: { sources: SourcesPage } | null };
+  errors: GraphQLIssue[];
 }
 
 interface SourcesPage {
@@ -198,8 +207,66 @@ export function buildAccount(raw: RawAccount): AccountResponse {
 
 /** One account, or null when no user or organization has that login. */
 export async function getAccount(gh: GitHubClient, login: string): Promise<AccountResponse | null> {
-  const data = await gh.graphql<{ repositoryOwner: RawAccount | null }>(ACCOUNT_QUERY, { login });
-  return data.repositoryOwner ? buildAccount(data.repositoryOwner) : null;
+  const { data, errors } = await gh.graphqlWithErrors<{ repositoryOwner: RawAccount | null }>(ACCOUNT_QUERY, {
+    login,
+  });
+  if (data.repositoryOwner) return buildAccount(data.repositoryOwner);
+  // Not none of that name: an organization keeping its repositories from this sign-in's app.
+  return appRestricted(errors) ? getRestrictedAccount(gh, login) : null;
+}
+
+/**
+ * The same counts and lists by search, which counts an organization's repositories when GraphQL
+ * won't list them (see `appRestricted`): its forks as all of them less its own, as search leaves
+ * forks out unless asked. The latest pushed, through REST, as search can't order by it.
+ */
+const RESTRICTED_ACCOUNT = `
+query ($login: String!, $own: String!, $all: String!, $archived: String!) {
+  repositoryOwner(login: $login) {
+    ${PROFILE}
+  }
+  own: search(type: REPOSITORY, query: $own, first: 3) {
+    repositoryCount
+    nodes { ... on Repository { ${REPO} } }
+  }
+  all: search(type: REPOSITORY, query: $all, first: 0) { repositoryCount }
+  archived: search(type: REPOSITORY, query: $archived, first: 0) { repositoryCount }
+}`;
+
+type Profile = Omit<RawAccount, 'all' | 'forks' | 'archived' | 'private' | 'privateOnly' | 'repos' | 'top'>;
+
+async function getRestrictedAccount(gh: GitHubClient, login: string): Promise<AccountResponse | null> {
+  const org = `org:${login}`;
+  const [data, latest] = await Promise.all([
+    gh.graphql<{
+      repositoryOwner: Profile | null;
+      own: { repositoryCount: number; nodes: (RawGraphRepo | null)[] };
+      all: { repositoryCount: number };
+      archived: { repositoryCount: number };
+    }>(RESTRICTED_ACCOUNT, {
+      login,
+      // Its own, the most starred first: the top three come with the count.
+      own: `${org} fork:false sort:stars-desc`,
+      all: `${org} fork:true`,
+      archived: `${org} fork:true archived:true`,
+    }),
+    gh.get<RawRepo[]>(`/orgs/${login}/repos`, { type: 'all', sort: 'pushed', per_page: 6 }),
+  ]);
+  if (!data.repositoryOwner) return null;
+  const all = data.all.repositoryCount;
+  const own = data.own.repositoryCount;
+  const account = buildAccount({
+    ...data.repositoryOwner,
+    all: { totalCount: all },
+    forks: { totalCount: Math.max(0, all - own) },
+    archived: { totalCount: data.archived.repositoryCount },
+    // Private and internal ones are what the restriction keeps from this app.
+    private: { totalCount: 0 },
+    privateOnly: { totalCount: 0 },
+    repos: { nodes: [] },
+    top: { nodes: data.own.nodes },
+  });
+  return { ...account, repos: latest.map(toSummary), restricted: true };
 }
 
 /**
@@ -249,12 +316,11 @@ export async function getAccountTotals(gh: GitHubClient, login: string): Promise
   let after: string | null = null;
   let total = 0;
   do {
-    const data: { repositoryOwner: { sources: SourcesPage } | null } = await gh.graphql(SOURCES, {
-      login,
-      after,
-    });
-    const page = data.repositoryOwner?.sources;
-    if (!page) return null;
+    const read: SourcesRead = await gh.graphqlWithErrors(SOURCES, { login, after });
+    const { data, errors } = read;
+    const page: SourcesPage | undefined = data.repositoryOwner?.sources;
+    // An organization keeping its repositories from this sign-in's app: the same, through REST.
+    if (!page) return !after && appRestricted(errors) ? restrictedTotals(gh, login) : null;
     total = page.totalCount ?? total;
     if (total > MAX_SOURCES) return null;
     // One GitHub couldn't give (its organization's single sign-on not allowed for the token) is left
@@ -266,6 +332,20 @@ export async function getAccountTotals(gh: GitHubClient, login: string): Promise
   } while (after);
   // Repositories created or deleted while reading would make the totals uneven: none then.
   return nodes.length + unreadable === total ? buildTotals(nodes) : null;
+}
+
+async function restrictedTotals(gh: GitHubClient, login: string): Promise<AccountTotals | null> {
+  const repos = await readOrgReposRest(gh, login, MAX_SOURCES);
+  return repos
+    ? buildTotals(
+        repos.map((r) => ({
+          isFork: r.fork,
+          stargazerCount: r.stargazers_count,
+          forkCount: r.forks_count,
+          primaryLanguage: r.language ? { name: r.language } : null,
+        })),
+      )
+    : null;
 }
 
 /**

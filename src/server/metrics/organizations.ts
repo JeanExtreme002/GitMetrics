@@ -10,7 +10,8 @@ import type {
   TeamsResponse,
 } from '../../shared/types.js';
 import { SEVERITIES } from '../../shared/types.js';
-import type { GitHubClient } from '../github.js';
+import { appRestricted, type GitHubClient } from '../github.js';
+import { type RawRepo, readOrgReposRest } from './repos.js';
 import { mapLimit, present } from '../util.js';
 
 /*
@@ -42,15 +43,19 @@ async function readPages<T>(
   pick: (data: unknown) => Page<T> | null | undefined,
   /** Only all of it is any use, as for totals: stop as soon as there's more than can be read. */
   allOrNothing = false,
-): Promise<{ items: T[]; total: number; complete: boolean; found: boolean }> {
+): Promise<{ items: T[]; total: number; complete: boolean; found: boolean; restricted?: true }> {
   const items: T[] = [];
   let unreadable = 0;
   let after: string | null = null;
   let total = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const data = await gh.graphql<unknown>(query, { ...variables, after });
+    const { data, errors } = await gh.graphqlWithErrors<unknown>(query, { ...variables, after });
     const connection = pick(data);
-    if (!connection) return { items, total, complete: false, found: false };
+    if (!connection) {
+      // Not none: an organization keeping it from this sign-in's app.
+      const restricted = !after && appRestricted(errors) ? ({ restricted: true } as const) : {};
+      return { items, total, complete: false, found: false, ...restricted };
+    }
     total = connection.totalCount;
     // More than can be read: no use reading the rest when only all of it would do. A list still
     // shows what was read, saying there's more.
@@ -622,8 +627,41 @@ export async function readOrgRepos(gh: GitHubClient, login: string): Promise<Raw
         ?.repositories,
     true,
   );
+  if (read.restricted) {
+    // An organization keeping its repositories from this sign-in's app: the same, through REST.
+    const repos = await readOrgReposRest(gh, login, MAX_PAGES * 100);
+    return repos ? repos.map(healthFromRest) : null;
+  }
   return read.found && read.complete ? read.items : null;
 }
+
+/** Your permission on a repository, as GraphQL names it, from REST's flags: the highest you have. */
+const permissionOf = (p: RawRepo['permissions']): RawHealthRepo['viewerPermission'] =>
+  p?.admin
+    ? 'ADMIN'
+    : p?.maintain
+      ? 'MAINTAIN'
+      : p?.push
+        ? 'WRITE'
+        : p?.triage
+          ? 'TRIAGE'
+          : p?.pull
+            ? 'READ'
+            : null;
+
+/** A repository as the health query reads it, from REST's answer. */
+export const healthFromRest = (r: RawRepo): RawHealthRepo => ({
+  nameWithOwner: r.full_name,
+  isFork: r.fork,
+  isArchived: r.archived,
+  pushedAt: r.pushed_at,
+  description: r.description,
+  viewerPermission: permissionOf(r.permissions),
+  hasIssuesEnabled: r.has_issues ?? true,
+  licenseInfo: r.license ? { spdxId: r.license.spdx_id, name: r.license.name } : null,
+  primaryLanguage: r.language ? { name: r.language } : null,
+  repositoryTopics: { totalCount: r.topics?.length ?? 0 },
+});
 
 /** Open Dependabot alerts over those repositories, counted where GitHub shows them. */
 export async function getSecurity(gh: GitHubClient, repos: RawHealthRepo[]): Promise<SecurityResponse> {
