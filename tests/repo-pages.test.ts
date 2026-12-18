@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GitHubClient } from '../src/server/github';
+import { getIssues, getPulls } from '../src/server/metrics/pulls';
 import { getDeployments } from '../src/server/metrics/releases';
 
 /**
@@ -99,6 +100,76 @@ describe("a repository's deployments", () => {
       expect(failedList.by()).toBe('the list failing');
       // At most the first round, already on its way; not the 30.
       expect(statuses).toBeLessThanOrEqual(8);
+      expect(heard).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', hear);
+    }
+  });
+});
+
+describe("a repository's latest pull requests and issues", () => {
+  const page = (field: 'pullRequests' | 'issues', n: number, last: boolean) => ({
+    pageInfo: { hasNextPage: !last, endCursor: last ? null : `c${n}` },
+    nodes: Array.from({ length: 2 }, (_, i) => ({
+      number: n * 10 + i,
+      title: 'A change',
+      url: '',
+      state: 'OPEN',
+      createdAt: new Date().toISOString(),
+      mergedAt: null,
+      closedAt: null,
+      additions: 1,
+      deletions: 1,
+      isDraft: false,
+      author: { __typename: 'User', login: 'ana', avatarUrl: '' },
+      ...(field === 'issues' ? { comments: { totalCount: 0 }, labels: { nodes: [] } } : {}),
+    })),
+  });
+
+  it('asks for their totals once, beside the pages, and the pages for the list alone', async () => {
+    const queries: string[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname !== '/graphql') return Response.json({ message: 'Not Found' }, { status: 404 });
+      const body = JSON.parse(String(init?.body)) as { query: string; variables: { cursor?: string | null } };
+      queries.push(body.query);
+      if (body.query.includes('search(')) return Response.json({ data: {} });
+      if (body.query.includes('(states: OPEN)'))
+        return Response.json({
+          data: {
+            repository: { open: { totalCount: 5 }, merged: { totalCount: 70 }, closed: { totalCount: 9 } },
+          },
+        });
+      const n = body.variables.cursor ? Number(body.variables.cursor.slice(1)) + 1 : 0;
+      return Response.json({ data: { repository: { pullRequests: page('pullRequests', n, n === 2) } } });
+    };
+    const pulls = await getPulls(new GitHubClient('gho_test', fetchImpl), 'acme', 'app');
+    expect(pulls.counts).toEqual({ open: 5, merged: 70, closed: 9 });
+    const lists = queries.filter((q) => q.includes('pullRequests(first'));
+    expect(lists).toHaveLength(3);
+    expect(lists.every((q) => !q.includes('(states:'))).toBe(true);
+    expect(queries.filter((q) => q.includes('(states: OPEN)'))).toHaveLength(1);
+  });
+
+  it("are none where there's no such repository, nothing left unhandled", async () => {
+    const heard: unknown[] = [];
+    const hear = (reason: unknown) => heard.push(reason);
+    process.on('unhandledRejection', hear);
+    try {
+      const fetchImpl: typeof fetch = async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as { query: string };
+        if (body.query.includes('search(')) return Response.json({ data: {} });
+        // The totals fail; the pages say there's no such repository first.
+        if (body.query.includes('(states: OPEN)')) {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return Response.json({ message: 'Server Error' }, { status: 502 });
+        }
+        return Response.json({ data: { repository: null } });
+      };
+      await expect(getIssues(new GitHubClient('gho_test', fetchImpl), 'acme', 'gone')).rejects.toMatchObject({
+        status: 404,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 80));
       expect(heard).toEqual([]);
     } finally {
       process.off('unhandledRejection', hear);

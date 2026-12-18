@@ -38,12 +38,19 @@ export interface RawIssue {
   labels: { nodes: { name: string; color: string }[] };
 }
 
-const PULLS_QUERY = `
-query ($owner: String!, $name: String!, $cursor: String) {
+/** The totals, asked once beside the pages, rather than on each of them. */
+const PULLS_TOTALS = `
+query ($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     open: pullRequests(states: OPEN) { totalCount }
     merged: pullRequests(states: MERGED) { totalCount }
     closed: pullRequests(states: CLOSED) { totalCount }
+  }
+}`;
+
+const PULLS_QUERY = `
+query ($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
     pullRequests(first: 100, after: $cursor, orderBy: { field: CREATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -54,11 +61,17 @@ query ($owner: String!, $name: String!, $cursor: String) {
   }
 }`;
 
-const ISSUES_QUERY = `
-query ($owner: String!, $name: String!, $cursor: String) {
+const ISSUES_TOTALS = `
+query ($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     open: issues(states: OPEN) { totalCount }
     closed: issues(states: CLOSED) { totalCount }
+  }
+}`;
+
+const ISSUES_QUERY = `
+query ($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
     issues(first: 100, after: $cursor, orderBy: { field: CREATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -78,16 +91,25 @@ interface Connection<T> {
 
 type Counts = Record<string, { totalCount: number }>;
 
+/**
+ * The latest pull requests or issues, a page after another as their cursor goes, and their totals:
+ * asked once, beside the pages, rather than on each (only the last page's were used, and counting a
+ * big repository's is far from free).
+ */
 async function collect<T>(
   gh: GitHubClient,
   query: string,
+  totalsQuery: string,
   field: 'pullRequests' | 'issues',
   owner: string,
   name: string,
 ): Promise<{ counts: Counts; nodes: T[] }> {
+  const totals = gh.graphql<{ repository: Counts | null }>(totalsQuery, { owner, name });
+  // Not waited on if a page fails first: its failure then is nobody's to hear, and mustn't go
+  // unhandled. Waited on, it fails the page as before.
+  totals.catch(() => {});
   let cursor: string | null = null;
   const nodes: T[] = [];
-  let counts: Counts = {};
   for (let page = 0; page < MAX_PAGES; page++) {
     const data: { repository: (Counts & Record<string, Connection<T>>) | null } = await gh.graphql(query, {
       owner,
@@ -97,13 +119,14 @@ async function collect<T>(
     const repo = data.repository;
     // Renamed, deleted or out of reach: GitHub's GraphQL answers with none rather than failing.
     if (!repo) throw new GitHubError(404, 'Repository not found.');
-    counts = repo as Counts;
     const connection = repo[field] as Connection<T>;
     nodes.push(...connection.nodes);
     if (!connection.pageInfo.hasNextPage) break;
     cursor = connection.pageInfo.endCursor;
   }
-  return { counts, nodes };
+  const counted = (await totals).repository;
+  if (!counted) throw new GitHubError(404, 'Repository not found.');
+  return { counts: counted, nodes };
 }
 
 /** The pull requests each list holds: more than the page shows at first, so "Show more" has some. */
@@ -348,7 +371,7 @@ export async function getMonthlyPullCounts(
 
 export async function getPulls(gh: GitHubClient, owner: string, name: string) {
   const [{ counts, nodes }, monthly] = await Promise.all([
-    collect<RawPull>(gh, PULLS_QUERY, 'pullRequests', owner, name),
+    collect<RawPull>(gh, PULLS_QUERY, PULLS_TOTALS, 'pullRequests', owner, name),
     getMonthlyPullCounts(gh, owner, name),
   ]);
   const result = buildPulls(
@@ -379,7 +402,7 @@ export async function getMonthlyIssueCounts(
 
 export async function getIssues(gh: GitHubClient, owner: string, name: string) {
   const [{ counts, nodes }, monthly] = await Promise.all([
-    collect<RawIssue>(gh, ISSUES_QUERY, 'issues', owner, name),
+    collect<RawIssue>(gh, ISSUES_QUERY, ISSUES_TOTALS, 'issues', owner, name),
     getMonthlyIssueCounts(gh, owner, name),
   ]);
   const result = buildIssues(

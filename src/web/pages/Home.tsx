@@ -398,6 +398,9 @@ export function Home() {
   // whole rather than one more turning up after.
   // Asked once more if it fails, not three times: the page waits on it.
   const account = useQuery({ ...accountQuery(focus ?? ''), enabled: Boolean(focus), retry: 1 });
+  // Its repositories, which its page shows, asked beside its details rather than once the page is
+  // shown after them: the same query, read there from what's already on its way.
+  useAccountRepos(focus ?? '', Boolean(focus), true);
   const picture = focus
     ? (choices.accounts.find((a) => a.login.toLowerCase() === focus.toLowerCase())?.avatarUrl ??
       account.data?.avatarUrl)
