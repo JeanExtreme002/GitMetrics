@@ -28,6 +28,7 @@ const H = 1128;
 const WIDTH = 1760;
 const FPS = 25;
 const QUALITY = 80;
+const PASSING_QUALITY = Number(process.argv.find((a) => a.startsWith('--passing='))?.slice(10) ?? 25);
 
 // The tour's beats, in milliseconds from when a page shows, as site/main.ts and style.css have
 // them: the pointer goes to its chart, then to the next page in the sidebar, and presses it.
@@ -39,6 +40,14 @@ const GLIDE = 1100;
 const PRESS_MS = 160;
 const PRESSED_MS = 650;
 const RING_MS = 650;
+/**
+ * The next page dissolving in over the last as it's clicked: in a few steps, as each one changes the
+ * whole picture and so weighs as much as a picture of its own, where the pointer's moves change only
+ * a corner of it. Override with --fade=<ms>,<steps> to try others.
+ */
+const [FADE_MS, FADE_STEPS] = (process.argv.find((a) => a.startsWith('--fade='))?.slice(7) ?? '400,4')
+  .split(',')
+  .map(Number);
 
 /** Each page of the landing page's hero: its picture, where the pointer looks, and its link. */
 function readTour() {
@@ -77,6 +86,7 @@ const bezier = (x1, y1, x2, y2) => (t) => {
 const glide = bezier(0.45, 0, 0.2, 1);
 const ease = bezier(0.25, 0.1, 0.25, 1);
 const easeOut = bezier(0, 0, 0.58, 1);
+const easeInOut = bezier(0.42, 0, 0.58, 1);
 const clamp = (v) => Math.max(0, Math.min(1, v));
 const between = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
 
@@ -97,7 +107,13 @@ function at(frames, ms) {
       : 0.82 + 0.18 * ease(clamp((since - PRESSED_MS) / PRESS_MS));
   const k = since < RING_MS ? easeOut(since / RING_MS) : null;
   const ring = k === null ? null : { opacity: 0.9 * (1 - k), scale: 0.2 + 0.8 * k };
-  return { page, place, scale, ring };
+  // Over the page before it, coming in a step at a time.
+  const before = (page - 1 + frames.length) % frames.length;
+  const fade =
+    t < FADE_MS
+      ? easeInOut(Math.min(FADE_STEPS, Math.floor(t / (FADE_MS / FADE_STEPS)) + 1) / FADE_STEPS)
+      : 1;
+  return { page, before, fade, place, scale, ring };
 }
 
 async function main() {
@@ -115,7 +131,7 @@ async function main() {
     // The pointer as the landing page draws it (site/index.html and style.css).
     await page.setContent(`<!doctype html><html><head><style>
       html, body { margin: 0; background: transparent; overflow: hidden; }
-      .page { position: absolute; inset: 0; width: ${W}px; height: ${H}px; visibility: hidden; }
+      .page { position: absolute; inset: 0; width: ${W}px; height: ${H}px; opacity: 0; }
       #pointer { position: absolute; z-index: 3; width: 2%; }
       #pointer svg { display: block; width: 100%; height: auto; transform-origin: 20% 15%;
                      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
@@ -138,9 +154,10 @@ async function main() {
       const state = at(frames, ms);
       await page.evaluate((s) => {
         const doc = globalThis.document;
-        doc
-          .querySelectorAll('.page')
-          .forEach((img, i) => (img.style.visibility = i === s.page ? 'visible' : 'hidden'));
+        doc.querySelectorAll('.page').forEach((img, i) => {
+          img.style.opacity = i === s.page ? String(s.fade) : i === s.before && s.fade < 1 ? '1' : '0';
+          img.style.zIndex = i === s.page ? '2' : '1';
+        });
         const pointer = doc.getElementById('pointer');
         pointer.style.left = `${s.place[0]}%`;
         pointer.style.top = `${s.place[1]}%`;
@@ -152,11 +169,14 @@ async function main() {
       const shot = await page.screenshot({ omitBackground: true });
       const last = shots.at(-1);
       if (last?.shot.equals(shot)) last.ms += step;
-      else shots.push({ shot, ms: step });
+      else shots.push({ shot, ms: step, passing: state.fade < 1 });
     }
 
-    const args = ['-loop', '0', '-lossy', '-q', String(QUALITY), '-m', '6', '-mixed'];
-    shots.forEach(({ shot, ms }, i) => {
+    const args = ['-loop', '0', '-lossy', '-m', '6', '-mixed'];
+    shots.forEach(({ shot, ms, passing }, i) => {
+      // A picture halfway between two pages is on screen for a moment: kept lighter, as no one
+      // reads it; the pages themselves keep their quality.
+      args.push('-q', String(passing ? PASSING_QUALITY : QUALITY));
       const file = path.join(work, `${String(i).padStart(4, '0')}.png`);
       writeFileSync(file, shot);
       args.push('-d', String(Math.round(ms)), file);
