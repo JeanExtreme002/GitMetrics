@@ -503,11 +503,7 @@ export function createApp(options: AppOptions = {}) {
     if (!NAME.test(owner) || !NAME.test(repo)) {
       return c.json({ error: 'Invalid repository name.', status: 400 }, 400);
     }
-    const details = toDetails(
-      await memory.wrap(`${config.auth!.login}:repo-raw:${owner}/${repo}`.toLowerCase(), 5 * MINUTE, () =>
-        getRepo(github()!, owner, repo),
-      ),
-    );
+    const details = toDetails(await rawRepo(github()!, owner, repo));
     return c.json({
       fullName: details.fullName,
       ownerAvatarUrl: details.ownerAvatarUrl,
@@ -968,9 +964,15 @@ export function createApp(options: AppOptions = {}) {
 
   // Repository sections ---------------------------------------------------
 
+  // A repository as GitHub gives it, read once for all that need it at the same time (its overview,
+  // stars, monthly counts, the monitor's choice): yours, as it holds your permissions on it, and as
+  // fresh as the overview, which shows them.
+  const rawRepo = (gh: GitHubClient, owner: string, repo: string) =>
+    memory.wrap(`${config.auth!.login}:repo:${owner}/${repo}`.toLowerCase(), 5 * MINUTE, () =>
+      getRepo(gh, owner, repo),
+    );
   const repoTotal = async (gh: GitHubClient, owner: string, repo: string) =>
-    (await memory.wrap(`${owner}/${repo}:meta`, 10 * MINUTE, () => getRepo(gh, owner, repo)))
-      .stargazers_count;
+    (await rawRepo(gh, owner, repo)).stargazers_count;
 
   // How long each answer counts as new. Past that it's still shown at once while a newer one is read
   // behind it, so these only say how far behind a page may be: short for what moves fast (pull
@@ -978,7 +980,7 @@ export function createApp(options: AppOptions = {}) {
   // `worth` says whether an answer is whole enough to keep: one that isn't is shown, then read again
   // the next time it's asked for.
   const sections: Record<string, { ttl: number; load: Section; worth?: (answer: unknown) => boolean }> = {
-    overview: { ttl: 5 * MINUTE, load: (gh, o, r) => getOverview(gh, o, r) },
+    overview: { ttl: 5 * MINUTE, load: (gh, o, r) => getOverview(gh, o, r, () => rawRepo(gh, o, r)) },
     stars: { ttl: 30 * MINUTE, load: async (gh, o, r) => getStars(gh, o, r, await repoTotal(gh, o, r)) },
     traffic: { ttl: 30 * MINUTE, load: (gh, o, r) => getTraffic(gh, traffic, o, r) },
     commits: { ttl: 15 * MINUTE, load: (gh, o, r) => getCommits(gh, o, r) },
@@ -1015,7 +1017,7 @@ export function createApp(options: AppOptions = {}) {
     const range = c.req.query('range') ?? '12';
     if (!/^(all|\d{1,3})$/.test(range)) return c.json({ error: 'Unknown range.', status: 400 }, 400);
     const gh = github()!;
-    const meta = await memory.wrap(`${owner}/${repo}:meta`, 10 * MINUTE, () => getRepo(gh, owner, repo));
+    const meta = await rawRepo(gh, owner, repo);
     let months: string[];
     try {
       months = windowMonths(range, meta.created_at);
