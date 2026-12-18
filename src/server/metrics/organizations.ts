@@ -7,6 +7,7 @@ import type {
   AlertDetailsResponse,
   SeverityCounts,
   SponsorsResponse,
+  TeamMembersResponse,
   TeamsResponse,
 } from '../../shared/types.js';
 import { SEVERITIES } from '../../shared/types.js';
@@ -273,6 +274,58 @@ export async function getTeams(gh: GitHubClient, login: string): Promise<TeamsRe
     total: read.total,
     complete: read.complete,
   };
+}
+
+const TEAM_MEMBERS = `
+query ($login: String!, $slug: String!, $after: String) {
+  organization(login: $login) {
+    team(slug: $slug) {
+      members(first: 100, after: $after) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        edges { role node { login name avatarUrl } }
+      }
+    }
+  }
+}`;
+
+interface RawTeamMember {
+  role: 'MAINTAINER' | 'MEMBER';
+  node: { login: string; name: string | null; avatarUrl: string } | null;
+}
+
+/**
+ * The people in one of an organization's teams, read when it's opened: those of the teams inside it
+ * too, as its member count has them. Null when you can see no such team.
+ */
+export async function getTeamMembers(
+  gh: GitHubClient,
+  login: string,
+  slug: string,
+): Promise<TeamMembersResponse | null> {
+  const read = await readPages<RawTeamMember>(
+    gh,
+    TEAM_MEMBERS,
+    { login, slug },
+    (data) =>
+      (data as { organization: { team: { members: Page<RawTeamMember> } | null } | null }).organization?.team
+        ?.members,
+  );
+  if (!read.found) return null;
+  const members = read.items
+    .filter((m): m is RawTeamMember & { node: NonNullable<RawTeamMember['node']> } => m.node !== null)
+    .map((m) => ({
+      login: m.node.login,
+      name: m.node.name?.trim() || null,
+      avatarUrl: m.node.avatarUrl,
+      maintainer: m.role === 'MAINTAINER',
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.maintainer) - Number(a.maintainer) ||
+        (a.name ?? a.login).localeCompare(b.name ?? b.login, undefined, { sensitivity: 'base' }),
+    );
+  return { members, total: read.total, complete: read.complete };
 }
 
 const MEMBER_TEAMS = `
