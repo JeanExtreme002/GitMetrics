@@ -44,11 +44,14 @@ export async function getDailyRunCounts(
   base: string,
   days: string[],
   today: string = toDay(new Date()),
+  /** Whether what they're for has failed: then no day still to count is asked for. */
+  given: () => boolean = () => false,
 ): Promise<DailyRuns[]> {
   const count = async (day: string, status: string) =>
     (await gh.get<{ total_count: number }>(`${base}/runs`, { created: day, status, per_page: 1 }))
       .total_count;
   return mapLimit(days, 4, async (day) => {
+    if (given()) throw new Error('Not needed: the runs could not be read.');
     const key = `${base}:${day}`;
     const hit = dailyCache.get(key);
     if (hit && day !== today && Date.now() - hit.at < PAST_DAY_TTL) return hit.value;
@@ -215,24 +218,37 @@ export function buildActions(
 export async function getActions(gh: GitHubClient, owner: string, repo: string): Promise<ActionsResponse> {
   const base = `/repos/${owner}/${repo}/actions`;
   const since = toDay(daysAgo(ACTIONS_WINDOW_DAYS - 1));
+  // Too many runs for one query: count each day separately so the chart covers the whole window.
+  // Given up once the rest has failed: no more days are asked for an answer that won't be.
+  let failed = false;
+  const daily = () =>
+    getDailyRunCounts(gh, base, lastDays(ACTIONS_WINDOW_DAYS), undefined, () => failed).catch(
+      () => undefined,
+    );
+  let early: ReturnType<typeof daily> | null = null;
   try {
     const [workflows, runPages] = await Promise.all([
       gh.get<{ workflows: RawWorkflow[] }>(`${base}/workflows`, { per_page: 100 }),
       gh.pages<{ total_count: number; workflow_runs: RawRun[] }>(
         `${base}/runs`,
         { created: `>=${since}` },
-        { maxPages: MAX_PAGES },
+        {
+          maxPages: MAX_PAGES,
+          // The first page says how many there are: more than the pages hold, and the days are
+          // counted beside the rest of the pages rather than after them.
+          onFirst: (first) => {
+            if (first.total_count > MAX_PAGES * 100) early = daily();
+          },
+        },
       ),
     ]);
     const runs = runPages.flatMap((p) => p.workflow_runs);
     const total = runPages[0]?.total_count ?? runs.length;
-    // Too many runs for one query: count each day separately so the chart covers the whole window.
-    const exactDaily =
-      total > runs.length
-        ? await getDailyRunCounts(gh, base, lastDays(ACTIONS_WINDOW_DAYS)).catch(() => undefined)
-        : undefined;
+    // Fewer read than it said, though they'd fit: counted now, as before.
+    const exactDaily = early ? await early : total > runs.length ? await daily() : undefined;
     return buildActions(workflows.workflows, runs, ACTIONS_WINDOW_DAYS, new Date(), total, exactDaily);
   } catch (error) {
+    failed = true;
     if (error instanceof GitHubError && (error.status === 403 || error.status === 404)) {
       return { ...buildActions([], []), available: false };
     }

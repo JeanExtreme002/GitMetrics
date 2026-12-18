@@ -112,9 +112,19 @@ export class GitHubClient {
   async pages<T>(
     path: string,
     query: Query = {},
-    { maxPages = 10, accept }: { maxPages?: number; accept?: string } = {},
+    {
+      maxPages = 10,
+      accept,
+      onFirst,
+    }: {
+      maxPages?: number;
+      accept?: string;
+      /** Told the first page as soon as it's here, before the rest are read: to start what it decides. */
+      onFirst?: (data: T) => void;
+    } = {},
   ): Promise<T[]> {
     const first = await this.request<T>(path, { query: { per_page: 100, ...query }, accept });
+    onFirst?.(first.data);
     const count = Math.min(first.lastPage, maxPages);
     const rest = await Promise.all(
       Array.from({ length: count - 1 }, (_, i) =>

@@ -233,7 +233,13 @@ describe('people and teams', () => {
     const many = await getPeople(github({ total: 5000 }).gh, 'acme');
     expect(many).toMatchObject({ total: 5000, complete: false });
     expect(many?.people).toHaveLength(3);
-    const none = { graphql: async () => ({ organization: null }) } as unknown as GitHubClient;
+    // No such organization: GitHub has none of it, its members' list included (asked beside the rest).
+    const none = {
+      graphql: async () => ({ organization: null }),
+      pages: async () => {
+        throw new Error('Not Found');
+      },
+    } as unknown as GitHubClient;
     expect(await getPeople(none, 'octo')).toBeNull();
     expect(await getTeams(none, 'octo')).toBeNull();
   });

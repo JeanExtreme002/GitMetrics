@@ -89,11 +89,17 @@ const NAMES_AT_ONCE = 100;
  * The names of these users, by login, a batch per query, a few at once. A batch that fails leaves
  * its people with their logins alone: names are for show, not counted.
  */
-async function userNames(gh: GitHubClient, logins: string[]): Promise<Map<string, string>> {
+async function userNames(
+  gh: GitHubClient,
+  logins: string[],
+  /** Whether what they're for has failed: then no batch still to read is asked for. */
+  given: () => boolean = () => false,
+): Promise<Map<string, string>> {
   const batches: string[][] = [];
   for (let i = 0; i < logins.length; i += NAMES_AT_ONCE) batches.push(logins.slice(i, i + NAMES_AT_ONCE));
   const names = new Map<string, string>();
   await mapLimit(batches, 5, async (batch) => {
+    if (given()) return;
     const variables: Record<string, string> = {};
     const fields = batch.map((login, i) => {
       variables[`l${i}`] = login;
@@ -122,26 +128,48 @@ async function userNames(gh: GitHubClient, logins: string[]): Promise<Map<string
  * reads in seconds instead of page after page.
  */
 export async function getPeople(gh: GitHubClient, login: string): Promise<PeopleResponse | null> {
+  // Its members, and their names after, read beside whether you're one of them, which only the
+  // admins wait on: so the page doesn't wait on the two in a row. Given up once the page has failed,
+  // or there's no such organization: no more names are asked for a page that won't show them.
+  let failed = false;
+  const members = gh.pages<RawMember[]>(`/orgs/${login}/members`).then(async (pages) => {
+    const list = pages.flat();
+    return {
+      list,
+      names: await userNames(
+        gh,
+        list.map((m) => m.login),
+        () => failed,
+      ),
+    };
+  });
+  // Not waited on when there's no such organization: its failure then is nobody's to hear, and
+  // mustn't go unhandled. Waited on, it fails the page as before.
+  members.catch(() => {});
   const [summary, enterpriseOwners] = await Promise.all([
     gh.graphql<{
       organization: { viewerIsAMember: boolean; membersWithRole: { totalCount: number } } | null;
     }>(PEOPLE, { login }),
     getEnterpriseOwners(gh, login),
-  ]);
+  ]).catch((error: unknown) => {
+    failed = true;
+    throw error;
+  });
   const org = summary.organization;
-  if (!org) return null;
+  if (!org) {
+    failed = true;
+    return null;
+  }
   const member = org.viewerIsAMember;
   // To someone outside, GitHub lists its public members alone; roles are its to show members only.
-  const [pages, adminPages] = await Promise.all([
-    gh.pages<RawMember[]>(`/orgs/${login}/members`),
+  const [{ list, names }, adminPages] = await Promise.all([
+    members,
     member ? gh.pages<RawMember[]>(`/orgs/${login}/members`, { role: 'admin' }) : Promise.resolve([]),
-  ]);
-  const list = pages.flat();
+  ]).catch((error: unknown) => {
+    failed = true;
+    throw error;
+  });
   const admins = new Set(adminPages.flat().map((m) => m.login));
-  const names = await userNames(
-    gh,
-    list.map((m) => m.login),
-  );
   return {
     member,
     people: list
