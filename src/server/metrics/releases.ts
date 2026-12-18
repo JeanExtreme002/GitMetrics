@@ -238,8 +238,11 @@ export async function getDeployments(gh: GitHubClient, owner: string, repo: stri
   const base = `/repos/${owner}/${repo}/deployments`;
   // Statuses cost one request each, so only the most recent deployments get one: all on the first
   // page, newest first, so they're read as soon as it's here, beside the rest of the pages.
+  // Given up once the list has failed: no more statuses are asked for a page that won't show them.
+  let failed = false;
   const readStatuses = async (withStatus: RawDeployment[]) =>
     mapLimit(withStatus, 8, async (d) => {
+      if (failed) return [d.id, { state: null, environmentUrl: null, logUrl: null }] as const;
       const list = await optional(
         gh.get<{ state: string; environment_url?: string; log_url?: string; target_url?: string }[]>(
           `${base}/${d.id}/statuses`,
@@ -259,20 +262,27 @@ export async function getDeployments(gh: GitHubClient, owner: string, repo: stri
     });
   let early: ReturnType<typeof readStatuses> | null = null;
   const raw = await optional(
-    gh.paginate<RawDeployment>(
-      base,
-      {},
-      {
-        maxPages: MAX_DEPLOYMENT_PAGES,
-        onFirst: (first) => {
-          early = readStatuses(first.slice(0, 30));
-          // Not waited on if the rest of the list fails: its failure then mustn't go unhandled.
-          early.catch(() => {});
+    gh
+      .paginate<RawDeployment>(
+        base,
+        {},
+        {
+          maxPages: MAX_DEPLOYMENT_PAGES,
+          onFirst: (first) => {
+            early = readStatuses(first.slice(0, 30));
+            // Not waited on if the rest of the list fails: its failure then mustn't go unhandled.
+            early.catch(() => {});
+          },
         },
-      },
-    ),
+      )
+      .catch((error: unknown) => {
+        failed = true;
+        throw error;
+      }),
     [],
   );
+  // No list (it failed, or there's none): the statuses read early, if any, aren't needed either.
+  if (!raw.length) failed = true;
   const names = [...new Set(raw.map((d) => d.environment))].slice(0, 50);
   // The statuses, how many there are in all and each environment's count, at once: none waits on
   // another. Only a full sample can hide older deployments; then GitHub is asked how many in all.
