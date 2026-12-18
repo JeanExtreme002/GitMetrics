@@ -837,6 +837,9 @@ function Checks({ pull }: { pull: PullDetail }) {
 export function Pull() {
   const { owner = '', repo = '', number = '' } = useParams();
   const query = usePull(owner, repo, number);
+  // The files its commits keep coming back to, shown below: asked beside it, not once it's here,
+  // as the server reads them on its own; not asked again once it failed (no such pull request).
+  usePullChurn(owner, repo, number, !query.isError);
   const pull = query.data;
   const state = pull ? STATE[pull.isDraft && pull.state === 'OPEN' ? 'DRAFT' : pull.state]! : null;
 

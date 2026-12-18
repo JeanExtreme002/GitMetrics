@@ -138,7 +138,7 @@ export class GitHubClient {
   async paginate<T>(
     path: string,
     query: Query = {},
-    options: { maxPages?: number; accept?: string } = {},
+    options: { maxPages?: number; accept?: string; onFirst?: (data: T[]) => void } = {},
   ): Promise<T[]> {
     return (await this.pages<T[]>(path, query, options)).flat();
   }
