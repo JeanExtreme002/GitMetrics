@@ -19,7 +19,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green.svg" alt="License: AGPL-3.0" /></a>
 </p>
 
-<img src="assets/overview.png" alt="GitMetrics showing the overview of a repository" width="880" />
+<img src="assets/hero.webp" alt="GitMetrics going through a repository's pages: its overview, pull requests, contributors, releases and issues" width="880" />
 
 </div>
 

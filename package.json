@@ -31,6 +31,7 @@
     "site:build": "vite build --config site/vite.config.ts",
     "site:preview": "vite preview --config site/vite.config.ts",
     "screenshots": "node scripts/screenshots.mjs",
+    "hero-animation": "node scripts/hero-animation.mjs",
     "test:coverage": "vitest run --coverage",
     "prepublishOnly": "npm run build"
   },
