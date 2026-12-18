@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -121,7 +121,14 @@ describe('a repository, read once for all that need it', () => {
     await send('/api/auth/token', { method: 'POST', body: JSON.stringify({ token: 'gho_ana' }) });
     expect(await (await send('/api/repos/acme/app/monitoring')).json()).toMatchObject({ canPush: true });
 
-    await send('/api/auth/token', { method: 'POST', body: JSON.stringify({ token: 'gho_bob' }) });
+    // Bob takes the sign-in over without this server's sign-in, which would have emptied its cache
+    // (another GitMetrics writing the same data folder, say): his answer is his own all the same.
+    const file = path.join(dir, 'config.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(
+      file,
+      JSON.stringify({ ...config, auth: { ...config.auth, token: 'gho_bob', login: 'bob' } }),
+    );
     expect(await (await send('/api/repos/acme/app/monitoring')).json()).toMatchObject({ canPush: false });
     expect(asked.filter((p) => p === '/repos/acme/app')).toHaveLength(2);
   });

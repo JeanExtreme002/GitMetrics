@@ -467,9 +467,10 @@ function Explore() {
 export function Overview() {
   const query = useSection<OverviewResponse>('overview');
   // Its chart and latest commits show Stars and Commits: asked beside it, not once it's here, so the
-  // page waits on the slowest of the three rather than on one after the other.
-  const stars = useSection<StarsResponse>('stars');
-  const commits = useSection<CommitsResponse>('commits');
+  // page waits on the slowest of the three rather than on one after the other. Not asked again once
+  // it failed (no such repository, or no access): its page shows only that.
+  const stars = useSection<StarsResponse>('stars', {}, !query.isError);
+  const commits = useSection<CommitsResponse>('commits', {}, !query.isError);
   // Once it's here, with the Stars and Commits it shows (or their failure), the sections cheap to
   // read, so they open at once. Contributors also gets GitHub to start working out its statistics.
   const { owner, repo } = useRepoParams();

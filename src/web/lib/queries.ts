@@ -115,12 +115,17 @@ export const sectionQuery = <T>(
  * computing statistics (`pending`, or `historyPending` when a partial answer is on screen),
  * it keeps polling every few seconds.
  */
-export function useSection<T>(section: Section, params: Record<string, string> = {}) {
+export function useSection<T>(
+  section: Section,
+  params: Record<string, string> = {},
+  /** False to hold it back, as a section that needn't be read once another failed. */
+  enabled = true,
+) {
   const { owner, repo } = useRepoParams();
 
   const query = useQuery({
     ...sectionQuery<T>(owner, repo, section, params),
-    enabled: Boolean(owner && repo),
+    enabled: enabled && Boolean(owner && repo),
     refetchInterval: (q) => {
       const data = q.state.data as { pending?: boolean; historyPending?: boolean } | undefined;
       // Nothing to show yet: poll fast. Partial data on screen: check back less often.
