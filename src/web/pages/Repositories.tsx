@@ -34,7 +34,7 @@ import { LanguageDot, PinButton, repoPath } from '../components/repo';
 import { ErrorState, PageHeader, PageSkeleton } from '../components/ui';
 import { cleanText, num, relative } from '../lib/format';
 import { languageColor } from '../lib/languages';
-import { useAccountRepos, useOwners, useRepos } from '../lib/queries';
+import { useAccountRepos, useAuth, useOwners, useRepos } from '../lib/queries';
 import '../styles/people.css';
 
 type Kind = 'sources' | 'forks' | 'archived' | 'all';
@@ -260,12 +260,41 @@ const VISIBILITY_ICON: Record<Visibility | 'all', typeof IconWorld> = {
  * organization's own Repositories page, where there's no account to pick; an `organization`'s are
  * read as its own list, every one you can see, rather than the part of your list that it owns.
  */
+/**
+ * Whether an account's repositories are outside your own list, and so read apart. An organization's
+ * own page reads its own list: yours holds only the repositories you were given access to, not its
+ * public and internal ones. A person's own page is outside it unless it's yours: your list holds only
+ * your repositories and your organizations', never another person's, so that's known at once,
+ * without waiting on your whole list. Otherwise (an account picked in the list), once your list is
+ * here (`listed`, its owners), any account not in it.
+ */
+export function outsideYourList({
+  owner,
+  fixed,
+  organization,
+  viewer,
+  listed,
+}: {
+  owner: string;
+  /** The account's own page, rather than one picked in the list. */
+  fixed: boolean;
+  organization: boolean;
+  viewer: string;
+  listed: readonly string[] | null;
+}): boolean {
+  if (owner === 'all') return false;
+  if (organization) return true;
+  if (fixed) return owner.toLowerCase() !== viewer.toLowerCase();
+  return listed !== null && !listed.some((login) => login.toLowerCase() === owner.toLowerCase());
+}
+
 export function Repositories({
   owner: fixed,
   organization = false,
 }: { owner?: string; organization?: boolean } = {}) {
   const repos = useRepos();
   const owners = useOwners();
+  const viewer = useAuth().data?.viewer?.login ?? '';
   const avatarOf = (login: string) =>
     owners.find((o) => o.login === login)?.avatarUrl ?? `https://github.com/${login}.png`;
   const [params, setParams] = useSearchParams();
@@ -283,14 +312,13 @@ export function Repositories({
   const [visibility, setVisibility] = useState<Visibility | null>(null);
   const [limit, setLimit] = useState(PAGE);
 
-  // An account outside your own list (opened from its page): its own repositories, read apart.
-  // An organization's own page reads its own list: yours holds only the repositories you were given
-  // access to, not its public and internal ones.
-  const external =
-    (organization && owner !== 'all') ||
-    (Boolean(repos.data) &&
-      owner !== 'all' &&
-      !owners.some((o) => o.login.toLowerCase() === owner.toLowerCase()));
+  const external = outsideYourList({
+    owner,
+    fixed: fixed !== undefined,
+    organization,
+    viewer,
+    listed: repos.data ? owners.map((o) => o.login) : null,
+  });
   const outside = useAccountRepos(owner, external, organization);
   const source = useMemo(
     () => (external ? (outside.data?.repos ?? []) : (repos.data?.repos ?? [])),
@@ -378,9 +406,10 @@ export function Repositories({
       .sort((a, b) => (reversed ? -compare(a, b) : compare(a, b)));
   }, [scoped, shownLanguage, search, sort, reversed]);
 
-  // An organization's own page reads its own list alone: no waiting on yours, nor failing with it.
-  if ((!organization && repos.isLoading) || (external && outside.isLoading)) return <PageSkeleton />;
-  if (!organization && !repos.data) {
+  // An account outside your list (an organization's, another person's) shows its own alone: no
+  // waiting on yours, nor failing with it.
+  if ((!external && repos.isLoading) || (external && outside.isLoading)) return <PageSkeleton />;
+  if (!external && !repos.data) {
     return <ErrorState error={repos.error} onRetry={() => repos.refetch()} />;
   }
   if (external && !outside.data) {
