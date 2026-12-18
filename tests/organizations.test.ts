@@ -113,6 +113,7 @@ describe('quality and security', () => {
     );
     expect(security.alerts).toEqual({
       readable: 3,
+      kept: 0,
       open: 10,
       repositories: [
         { fullName: 'acme/c', open: 7 },

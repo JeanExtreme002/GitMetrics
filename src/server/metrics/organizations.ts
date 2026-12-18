@@ -420,17 +420,20 @@ const noSeverity = (): SeverityCounts => ({ critical: 0, high: 0, moderate: 0, l
  */
 export function buildSecurity(repos: RawHealthRepo[], alerts: Map<string, number | null>): SecurityResponse {
   const active = repos.filter((r) => !r.isFork && !r.isArchived).length;
-  // Those whose alerts GitHub kept from this sign-in's app aren't read: not counted as none.
-  const readable = alertable(repos).filter((r) => alerts.get(r.nameWithOwner) !== null);
+  const writable = alertable(repos);
+  // Those whose alerts the organization keeps from this sign-in's app aren't read: said apart, not
+  // counted as having none, nor as ones you can't write to.
+  const readable = writable.filter((r) => alerts.get(r.nameWithOwner) !== null);
   const withAlerts = readable
     .map((r) => ({ fullName: r.nameWithOwner, open: alerts.get(r.nameWithOwner) ?? 0 }))
     .filter((r) => r.open > 0)
     .sort((a, b) => b.open - a.open || a.fullName.localeCompare(b.fullName));
   return {
     active,
-    alerts: readable.length
+    alerts: writable.length
       ? {
           readable: readable.length,
+          kept: writable.length - readable.length,
           open: withAlerts.reduce((sum, r) => sum + r.open, 0),
           repositories: withAlerts,
         }

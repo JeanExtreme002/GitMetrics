@@ -223,8 +223,16 @@ describe('an organization that lets only the apps it has approved read its repos
     });
     expect(buildSecurity(['acme/a', 'acme/b', 'acme/c'].map(writable), alerts).alerts).toEqual({
       readable: 2,
+      kept: 1,
       open: 3,
       repositories: [{ fullName: 'acme/a', open: 3 }],
+    });
+    // All of them kept: still ones you can write to, not none.
+    expect(buildSecurity([writable('acme/b')], alerts).alerts).toEqual({
+      readable: 0,
+      kept: 1,
+      open: 0,
+      repositories: [],
     });
   });
 });
