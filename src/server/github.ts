@@ -8,6 +8,8 @@ export const USER_AGENT = 'GitMetrics';
 export interface GraphQLIssue {
   type?: string;
   message: string;
+  /** Where in the answer: its top-level field first. */
+  path?: (string | number)[];
 }
 
 /**

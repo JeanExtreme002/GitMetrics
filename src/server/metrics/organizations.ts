@@ -418,9 +418,10 @@ const noSeverity = (): SeverityCounts => ({ critical: 0, high: 0, moderate: 0, l
  * Open Dependabot alerts over an organization's active repositories. `alerts` holds each one's
  * count, by full name, for those you can see them on.
  */
-export function buildSecurity(repos: RawHealthRepo[], alerts: Map<string, number>): SecurityResponse {
+export function buildSecurity(repos: RawHealthRepo[], alerts: Map<string, number | null>): SecurityResponse {
   const active = repos.filter((r) => !r.isFork && !r.isArchived).length;
-  const readable = alertable(repos);
+  // Those whose alerts GitHub kept from this sign-in's app aren't read: not counted as none.
+  const readable = alertable(repos).filter((r) => alerts.get(r.nameWithOwner) !== null);
   const withAlerts = readable
     .map((r) => ({ fullName: r.nameWithOwner, open: alerts.get(r.nameWithOwner) ?? 0 }))
     .filter((r) => r.open > 0)
@@ -440,12 +441,15 @@ export function buildSecurity(repos: RawHealthRepo[], alerts: Map<string, number
 /** Repositories asked about in one query, each under its own alias. */
 const ALERTS_AT_ONCE = 25;
 
-/** How many open alerts each repository has: a batch of repositories per query, a few at once. */
-export async function openAlerts(gh: GitHubClient, fullNames: string[]): Promise<Map<string, number>> {
+/**
+ * How many open alerts each repository has: a batch of repositories per query, a few at once. Null
+ * for those an organization keeps from this sign-in's app (see `appRestricted`).
+ */
+export async function openAlerts(gh: GitHubClient, fullNames: string[]): Promise<Map<string, number | null>> {
   const batches: string[][] = [];
   for (let i = 0; i < fullNames.length; i += ALERTS_AT_ONCE)
     batches.push(fullNames.slice(i, i + ALERTS_AT_ONCE));
-  const counts = new Map<string, number>();
+  const counts = new Map<string, number | null>();
   await mapLimit(batches, 4, async (batch) => {
     const variables: Record<string, string> = {};
     const fields = batch.map((fullName, i) => {
@@ -455,10 +459,14 @@ export async function openAlerts(gh: GitHubClient, fullNames: string[]): Promise
       return `r${i}: repository(owner: $o${i}, name: $n${i}) { vulnerabilityAlerts(states: OPEN) { totalCount } }`;
     });
     const params = batch.map((_, i) => `$o${i}: String!, $n${i}: String!`).join(', ');
-    const data = await gh.graphql<
+    const { data, errors } = await gh.graphqlWithErrors<
       Record<string, { vulnerabilityAlerts: { totalCount: number } | null } | null>
     >(`query (${params}) { ${fields.join(' ')} }`, variables);
-    batch.forEach((fullName, i) => counts.set(fullName, data[`r${i}`]?.vulnerabilityAlerts?.totalCount ?? 0));
+    const kept = new Set(errors.filter((e) => appRestricted([e])).map((e) => e.path?.[0]));
+    batch.forEach((fullName, i) => {
+      const count = data[`r${i}`]?.vulnerabilityAlerts?.totalCount;
+      counts.set(fullName, count === undefined && kept.has(`r${i}`) ? null : (count ?? 0));
+    });
   });
   return counts;
 }

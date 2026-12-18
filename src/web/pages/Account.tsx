@@ -134,8 +134,7 @@ function Owns({ account }: { account: AccountResponse }) {
     },
   ];
   const share = (value: number) => (r.total ? value / r.total : 0);
-  const bars = [
-    { name: 'Archived', value: r.archived, color: 'yellow.6', hint: 'Read-only, kept for reference' },
+  const visibility = [
     // Always shown, zero included: none of them is an answer too. Each counts those you can see.
     {
       name: 'Private',
@@ -149,6 +148,11 @@ function Owns({ account }: { account: AccountResponse }) {
       color: 'indigo.4',
       hint: 'Everyone in its enterprise sees them; counted are those you can see',
     },
+  ];
+  const bars = [
+    { name: 'Archived', value: r.archived, color: 'yellow.6', hint: 'Read-only, kept for reference' },
+    // Not where the organization keeps them from this sign-in's app: there they're unknown, not none.
+    ...(account.restricted ? [] : visibility),
   ];
   return (
     <Box>

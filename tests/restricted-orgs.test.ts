@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appRestricted, GitHubClient } from '../src/server/github';
 import { getAccount, getAccountTotals } from '../src/server/metrics/accounts';
-import { readOrgRepos } from '../src/server/metrics/organizations';
+import { buildSecurity, openAlerts, readOrgRepos } from '../src/server/metrics/organizations';
 import { getActivityRanking } from '../src/server/metrics/rankings';
 
 // What GitHub answers on GraphQL for an organization that lets only the OAuth apps it has approved
@@ -190,6 +190,41 @@ describe('an organization that lets only the apps it has approved read its repos
     await expect(getActivityRanking(gh, new Date(), 'acme')).rejects.toMatchObject({
       status: 403,
       message: expect.stringContaining('only lets apps it has approved'),
+    });
+  });
+
+  it('leaves out of Security the repositories whose alerts it keeps from the app, rather than finding none', async () => {
+    const gh = new GitHubClient('gho_test', async () =>
+      Response.json({
+        data: { r0: { vulnerabilityAlerts: { totalCount: 3 } }, r1: null, r2: { vulnerabilityAlerts: null } },
+        errors: [
+          { ...REFUSED, path: ['r1'] },
+          { type: 'FORBIDDEN', path: ['r2', 'vulnerabilityAlerts'], message: 'Resource not accessible.' },
+        ],
+      }),
+    );
+    const alerts = await openAlerts(gh, ['acme/a', 'acme/b', 'acme/c']);
+    // Kept from the app: unknown. Refused otherwise (no access to its alerts): none, as before.
+    expect([...alerts]).toEqual([
+      ['acme/a', 3],
+      ['acme/b', null],
+      ['acme/c', 0],
+    ]);
+    const writable = (name: string) => ({
+      nameWithOwner: name,
+      isFork: false,
+      isArchived: false,
+      pushedAt: null,
+      description: null,
+      viewerPermission: 'WRITE' as const,
+      hasIssuesEnabled: true,
+      licenseInfo: null,
+      repositoryTopics: { totalCount: 0 },
+    });
+    expect(buildSecurity(['acme/a', 'acme/b', 'acme/c'].map(writable), alerts).alerts).toEqual({
+      readable: 2,
+      open: 3,
+      repositories: [{ fullName: 'acme/a', open: 3 }],
     });
   });
 });
