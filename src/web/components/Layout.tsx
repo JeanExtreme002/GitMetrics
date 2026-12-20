@@ -165,7 +165,15 @@ export const REPO_SECTIONS: { group: string; items: NavItem[] }[] = [
   },
   {
     group: 'Code',
-    items: [{ to: 'code', label: 'Hotspots', icon: icon(IconCode), hint: 'The files that change the most' }],
+    items: [
+      { to: 'code', label: 'Hotspots', icon: icon(IconCode), hint: 'The files that change the most' },
+      {
+        to: 'security',
+        label: 'Security',
+        icon: icon(IconShieldCheck),
+        hint: 'Vulnerable dependencies, code scanning and leaked secrets',
+      },
+    ],
   },
   {
     group: 'Delivery',

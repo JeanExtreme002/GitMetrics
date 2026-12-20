@@ -2300,3 +2300,10 @@ input.mantine-Spotlight-search {
 .team-fold-body {
   padding: 2px 0 14px;
 }
+
+/* A repository's Security page: each kind of alert a block of its own, well apart. */
+.security-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 52px;
+}

@@ -49,12 +49,18 @@ export interface Page<T> {
   lastPage: number;
   status: number;
   etag?: string | null;
+  /** The next page's address, where the list has one: some lists go by a cursor, not a number. */
+  next?: string | null;
 }
 
 export function parseLastPage(link: string | null): number {
   if (!link) return 1;
   const match = /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link);
   return match ? Number(match[1]) : 1;
+}
+
+export function parseNext(link: string | null): string | null {
+  return (link && /<([^>]+)>;\s*rel="next"/.exec(link)?.[1]) || null;
 }
 
 export class GitHubClient {
@@ -117,7 +123,31 @@ export class GitHubClient {
       lastPage: parseLastPage(response.headers.get('link')),
       status: response.status,
       etag: response.headers.get('etag'),
+      next: parseNext(response.headers.get('link')),
     };
+  }
+
+  /**
+   * A list read a page after another, as each one's next link goes: for those paged by a cursor
+   * (Dependabot's alerts), which can't be asked for by page number. Up to `maxPages`, saying whether
+   * that was all of it. Only links back to GitHub's API are followed, so the token goes nowhere else.
+   */
+  async follow<T>(
+    path: string,
+    query: Query = {},
+    maxPages = 10,
+  ): Promise<{ items: T[]; complete: boolean }> {
+    const items: T[] = [];
+    let page = await this.request<T[]>(path, { query: { per_page: 100, ...query } });
+    for (let read = 1; ; read++) {
+      items.push(...(page.data ?? []));
+      const next = page.next;
+      if (!next) return { items, complete: true };
+      if (read >= maxPages || new URL(next).origin !== new URL(this.baseUrl).origin) {
+        return { items, complete: false };
+      }
+      page = await this.request<T[]>(next);
+    }
   }
 
   async get<T>(path: string, query?: Query, accept?: string): Promise<T> {

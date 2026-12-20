@@ -57,6 +57,7 @@ import {
   getTeams,
 } from './metrics/organizations.js';
 import { getCommits } from './metrics/commits.js';
+import { getRepoSecurity } from './metrics/security.js';
 import { getContributors } from './metrics/contributors.js';
 import { getFiles } from './metrics/files.js';
 import { getIssues, getMonthlyCounts, getPulls, windowMonths } from './metrics/pulls.js';
@@ -1015,6 +1016,7 @@ export function createApp(options: AppOptions = {}) {
     actions: { ttl: 5 * MINUTE, load: (gh, o, r) => getActions(gh, o, r) },
     releases: { ttl: 15 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
     deployments: { ttl: 10 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
+    security: { ttl: 10 * MINUTE, load: (gh, o, r) => getRepoSecurity(gh, o, r) },
     // About 650 pull requests with their reviews: read once an hour, or on Refresh. The period is
     // checked before this, so only the three valid ones are ever read and kept.
     reviewers: {

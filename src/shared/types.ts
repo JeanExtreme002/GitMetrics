@@ -272,6 +272,64 @@ export interface AlertDetailsResponse {
   } | null;
 }
 
+/**
+ * One kind of alert on a repository's Security page: read, turned off there (or never set up), or
+ * kept from you (GitHub shows it only to people with more access to the repository).
+ */
+export type AlertsRead<T> =
+  { status: 'read'; alerts: T[]; complete: boolean } | { status: 'off' } | { status: 'hidden' };
+
+/** An open Dependabot alert: a vulnerable package the repository depends on. */
+export interface DependabotAlert {
+  number: number;
+  url: string;
+  severity: Severity;
+  package: string;
+  /** As GitHub's GraphQL names it, in capitals: NPM, PIP… */
+  ecosystem: string;
+  manifest: string | null;
+  summary: string;
+  advisory: string | null;
+  /** The first version without it, when there's one. */
+  fixedIn: string | null;
+  createdAt: string;
+}
+
+/** An open code scanning alert: a problem a tool such as CodeQL found in the code. */
+export interface CodeScanningAlert {
+  number: number;
+  url: string;
+  /** How severe, for a security problem; else the rule's own level (error, warning, note). */
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'error' | 'warning' | 'note';
+  rule: string;
+  tool: string;
+  path: string | null;
+  createdAt: string;
+}
+
+/** An open secret scanning alert: a credential found in the code. Never the secret itself. */
+export interface SecretAlert {
+  number: number;
+  url: string;
+  type: string;
+  /** Whether the secret still works, where GitHub checked. */
+  validity: 'active' | 'inactive' | 'unknown';
+  /** Found outside the repository too, in public. */
+  leaked: boolean;
+  createdAt: string;
+}
+
+/** What GitHub knows about a repository's security, as far as you can see it. */
+export interface RepoSecurityResponse {
+  /** Its security policy's page, when it has one. */
+  policy: string | null;
+  dependabot: AlertsRead<DependabotAlert>;
+  /** How old the Dependabot alerts are, and in which ecosystems and packages; when all were read. */
+  dependabotDetails: AlertDetailsResponse['details'];
+  codeScanning: AlertsRead<CodeScanningAlert>;
+  secretScanning: AlertsRead<SecretAlert>;
+}
+
 /** Who an account sponsors, and who sponsors it, as GitHub shows them publicly. */
 export interface SponsorsResponse {
   sponsoring: AccountPerson[];

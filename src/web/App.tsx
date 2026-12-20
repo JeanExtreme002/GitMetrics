@@ -22,6 +22,7 @@ import { Code } from './pages/repo/Code';
 import { Commits } from './pages/repo/Commits';
 import { Contributors } from './pages/repo/Contributors';
 import { Deployments } from './pages/repo/Deployments';
+import { RepoSecurity } from './pages/repo/Security';
 import { Issues } from './pages/repo/Issues';
 import { Overview } from './pages/repo/Overview';
 import { Pull } from './pages/repo/Pull';
@@ -89,6 +90,7 @@ const router = createBrowserRouter([
               { path: 'actions', element: <Actions /> },
               { path: 'releases', element: <Releases /> },
               { path: 'deployments', element: <Deployments /> },
+              { path: 'security', element: <RepoSecurity /> },
             ],
           },
           { path: '*', element: <NotFound /> },
