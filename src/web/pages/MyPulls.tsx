@@ -151,7 +151,7 @@ function PullRow({ pull, whose }: { pull: MyPull; whose: Whose }) {
             </Text>
           )}
         </Group>
-        <Text size="xs" c="dimmed" truncate>
+        <Text size="xs" c="dimmed" truncate mt={2}>
           {pull.repo}#{pull.number}
           {pull.author ? ` by ${pull.author}` : ''} · updated {relative(pull.updatedAt)}
         </Text>
@@ -255,6 +255,7 @@ function AccountSelect({
     <Select
       size="xs"
       w={190}
+      className="my-pulls-account"
       placeholder="All accounts"
       aria-label="Account"
       clearable
@@ -544,7 +545,7 @@ export function MyPulls({ person }: { person?: PullsPerson } = {}) {
           comboboxProps={{ withinPortal: true }}
         />
         {/* On narrow screens the controls wrap onto more lines instead of running off the screen. */}
-        <Group gap="sm" wrap="wrap">
+        <Group gap="sm" wrap="wrap" className="my-pulls-controls">
           {state === 'open' && (
             <MoreFilters drafts={drafts} onDrafts={setDrafts} status={status} onStatus={setStatus} />
           )}
