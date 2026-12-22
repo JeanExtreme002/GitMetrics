@@ -20,7 +20,7 @@ const dependabot = (n: number, severity: string, created: string, ecosystem = 'n
 type Answer = { status: number; body: unknown; link?: string };
 
 /** GitHub answering each path as told, the GraphQL query with the permission given. */
-function gitHub(answers: Record<string, Answer>, permission = 'ADMIN', policy = true) {
+function gitHub(answers: Record<string, Answer>, permission: string | null = 'ADMIN', policy = true) {
   const asked: string[] = [];
   const fetchImpl = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
@@ -28,6 +28,8 @@ function gitHub(answers: Record<string, Answer>, permission = 'ADMIN', policy = 
     if (url.pathname === '/user')
       return Response.json({ login: 'ana', name: 'Ana', avatar_url: '', html_url: '' });
     if (url.pathname === '/graphql') {
+      // GraphQL's own budget spent, say.
+      if (permission === null) return Response.json({ message: 'API rate limit exceeded' }, { status: 403 });
       return Response.json({
         data: {
           repository: {
@@ -126,7 +128,7 @@ describe("a repository's security", () => {
       },
     });
     const security = await getRepoSecurity(gh, 'acme', 'app');
-    expect(security.policy).toBe('https://github.com/acme/app/security/policy');
+    expect(security.policy).toEqual({ url: 'https://github.com/acme/app/security/policy' });
     expect(security.dependabot).toMatchObject({ status: 'read', complete: true });
     const alerts = security.dependabot.status === 'read' ? security.dependabot.alerts : [];
     // Critical first; then the moderate ones (GitHub's medium), the oldest first.
@@ -190,9 +192,29 @@ describe("a repository's security", () => {
       false,
     );
     expect(await getRepoSecurity(reader.gh, 'acme', 'app')).toMatchObject({
-      policy: null,
+      policy: { url: null },
       dependabot: { status: 'hidden' },
       codeScanning: { status: 'hidden' },
+      secretScanning: { status: 'hidden' },
+    });
+  });
+
+  it('shows the alerts when only its policy and your permission could not be read', async () => {
+    const { gh } = gitHub(
+      {
+        '/repos/acme/app/dependabot/alerts': {
+          status: 200,
+          body: [dependabot(1, 'high', '2026-01-02T00:00:00Z')],
+        },
+        '/repos/acme/app/code-scanning/alerts': none,
+      },
+      null,
+    );
+    expect(await getRepoSecurity(gh, 'acme', 'app')).toMatchObject({
+      policy: null,
+      dependabot: { status: 'read', alerts: [{ number: 1 }] },
+      codeScanning: { status: 'read', alerts: [] },
+      // A 404 with no permission to go by: said as kept from you, not as turned off.
       secretScanning: { status: 'hidden' },
     });
   });

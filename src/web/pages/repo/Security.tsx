@@ -9,7 +9,6 @@ import {
 } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import {
-  SEVERITIES,
   type AlertsRead,
   type CodeScanningAlert,
   type DependabotAlert,
@@ -194,7 +193,8 @@ function Dependabot({ data }: { data: RepoSecurityResponse }) {
         {header}
         {read.status === 'hidden' ? (
           <Unread>
-            GitHub shows a repository&apos;s Dependabot alerts only to people who can write to it.
+            GitHub doesn&apos;t show you this repository&apos;s Dependabot alerts. It shows them to people who
+            can write to it, with a sign-in allowed to read them, and not on archived repositories.
           </Unread>
         ) : (
           <Unread off>Dependabot alerts are turned off for this repository.</Unread>
@@ -212,7 +212,7 @@ function Dependabot({ data }: { data: RepoSecurityResponse }) {
   }
   const severity = read.alerts.reduce<SeverityCounts>(
     (counts, a) => ({ ...counts, [a.severity]: counts[a.severity] + 1 }),
-    Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as SeverityCounts,
+    { critical: 0, high: 0, moderate: 0, low: 0 },
   );
   return (
     <Box>
@@ -257,7 +257,8 @@ function CodeScanning({ read }: { read: AlertsRead<CodeScanningAlert> }) {
       {header}
       {read.status === 'hidden' ? (
         <Unread>
-          GitHub shows a repository&apos;s code scanning alerts only to people who can write to it.
+          GitHub doesn&apos;t show you this repository&apos;s code scanning alerts. It shows them to people
+          who can write to it, with a sign-in allowed to read them.
         </Unread>
       ) : read.status === 'off' ? (
         <Unread off>
@@ -300,7 +301,8 @@ function Secrets({ read }: { read: AlertsRead<SecretAlert> }) {
       {header}
       {read.status === 'hidden' ? (
         <Unread>
-          GitHub shows a repository&apos;s secret scanning alerts only to its admins, or doesn&apos;t scan it.
+          GitHub doesn&apos;t show you this repository&apos;s secret scanning alerts. It shows them to its
+          admins, where it scans it.
         </Unread>
       ) : read.status === 'off' ? (
         <Unread off>Secret scanning is turned off for this repository.</Unread>
@@ -341,11 +343,16 @@ function Secrets({ read }: { read: AlertsRead<SecretAlert> }) {
   );
 }
 
-function Policy({ url }: { url: string | null }) {
+function Policy({ policy }: { policy: RepoSecurityResponse['policy'] }) {
+  const url = policy?.url;
   return (
     <Box>
       <SectionTitle title="Security policy" caption="How to report a vulnerability in it" />
-      {url ? (
+      {!policy ? (
+        <Text size="sm" c="dimmed">
+          Couldn&apos;t read whether it has one. Refresh the page to try again.
+        </Text>
+      ) : url ? (
         <Group gap="sm" wrap="nowrap">
           <IconShieldCheck size={22} stroke={1.6} color={cssColor('teal.5')} />
           <Text size="sm">
@@ -382,7 +389,7 @@ export function RepoSecurity() {
             <Dependabot data={data} />
             <CodeScanning read={data.codeScanning} />
             <Secrets read={data.secretScanning} />
-            <Policy url={data.policy} />
+            <Policy policy={data.policy} />
           </Box>
         )}
       </QueryView>

@@ -321,8 +321,8 @@ export interface SecretAlert {
 
 /** What GitHub knows about a repository's security, as far as you can see it. */
 export interface RepoSecurityResponse {
-  /** Its security policy's page, when it has one. */
-  policy: string | null;
+  /** Its security policy: its page, or null when it has none; null itself when it couldn't be read. */
+  policy: { url: string | null } | null;
   dependabot: AlertsRead<DependabotAlert>;
   /** How old the Dependabot alerts are, and in which ecosystems and packages; when all were read. */
   dependabotDetails: AlertDetailsResponse['details'];

@@ -53,12 +53,18 @@ interface RawSecret {
   publicly_leaked?: boolean;
 }
 
+const isSeverity = (value: string): value is Severity => SEVERITIES.some((s) => s === value);
+
 /** Dependabot's REST says medium where its GraphQL, and the rest of the app, say moderate. */
 const severityOf = (value: string | null | undefined): Severity => {
   const lower = (value ?? '').toLowerCase();
   const name = lower === 'medium' ? 'moderate' : lower;
-  return (SEVERITIES as readonly string[]).includes(name) ? (name as Severity) : 'low';
+  return isSeverity(name) ? name : 'low';
 };
+
+const CODE_LEVELS = ['critical', 'high', 'medium', 'low', 'error', 'warning', 'note'] as const;
+const isCodeLevel = (value: string): value is CodeScanningAlert['severity'] =>
+  CODE_LEVELS.some((l) => l === value);
 
 const RANK: Record<string, number> = {
   critical: 0,
@@ -105,15 +111,18 @@ export async function getRepoSecurity(
   name: string,
 ): Promise<RepoSecurityResponse> {
   const base = `/repos/${owner}/${name}`;
-  const about = gh.graphql<{
-    repository: {
-      viewerPermission: string | null;
-      isSecurityPolicyEnabled: boolean | null;
-      securityPolicyUrl: string | null;
-    } | null;
-  }>(POLICY, { owner, name });
-  // Not waited on if an alert read fails first: then its own failure is nobody's to hear.
-  about.catch(() => {});
+  // The policy, and your permission for what secret scanning won't say: a detail of the page, so its
+  // failure (GraphQL's own budget spent, say) leaves them unknown rather than failing the alerts.
+  const about = gh
+    .graphql<{
+      repository: {
+        viewerPermission: string | null;
+        isSecurityPolicyEnabled: boolean | null;
+        securityPolicyUrl: string | null;
+      } | null;
+    }>(POLICY, { owner, name })
+    .then((data) => data.repository)
+    .catch(() => null);
 
   const [dependabot, codeScanning, secrets, info] = await Promise.all([
     readKind<RawDependabot, DependabotAlert>(
@@ -144,11 +153,7 @@ export async function getRepoSecurity(
       `${base}/code-scanning/alerts`,
       (a) => {
         const level = (a.rule.security_severity_level ?? a.rule.severity ?? 'warning').toLowerCase();
-        const severity = (
-          ['critical', 'high', 'medium', 'low', 'error', 'warning', 'note'].includes(level)
-            ? level
-            : 'warning'
-        ) as CodeScanningAlert['severity'];
+        const severity = isCodeLevel(level) ? level : 'warning';
         return {
           number: a.number,
           url: a.html_url,
@@ -182,12 +187,11 @@ export async function getRepoSecurity(
       // GitHub answers 404 both when it's off and when you may not see it: shown to admins, so for an
       // admin it's off, and for anyone else unknown, which is said as kept from them.
       () => null,
-    ).catch(async (error) => {
+    ).catch(async (error): Promise<AlertsRead<SecretAlert>> => {
       if (!(error instanceof GitHubError) || (error.status !== 404 && error.status !== 403)) throw error;
-      const permission = (await about).repository?.viewerPermission;
-      return {
-        status: error.status === 404 && permission === 'ADMIN' ? 'off' : 'hidden',
-      } as AlertsRead<SecretAlert>;
+      // Your permission unknown, it's said as kept from you, the safer of the two.
+      const permission = (await about)?.viewerPermission;
+      return { status: error.status === 404 && permission === 'ADMIN' ? 'off' : 'hidden' };
     }),
     about,
   ]);
@@ -196,9 +200,9 @@ export async function getRepoSecurity(
   if (codeScanning.status === 'read') codeScanning.alerts.sort(bySeverity);
   if (secrets.status === 'read') secrets.alerts.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
-  const repo = info.repository;
+  const repo = info;
   return {
-    policy: repo?.isSecurityPolicyEnabled ? repo.securityPolicyUrl : null,
+    policy: repo ? { url: repo.isSecurityPolicyEnabled ? repo.securityPolicyUrl : null } : null,
     dependabot,
     dependabotDetails:
       dependabot.status === 'read' && dependabot.complete && dependabot.alerts.length
