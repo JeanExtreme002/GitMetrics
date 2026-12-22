@@ -153,21 +153,17 @@ function Row({
   description,
   children,
   id,
-  held,
 }: {
   title: string;
   description: ReactNode;
   children: ReactNode;
   /** Where a link can take you to it. */
   id?: string;
-  /**
-   * What's on the left stays where it is when the control grows (it gives its folded height): the
-   * row grows downwards instead.
-   */
-  held?: boolean;
 }) {
   return (
-    <div className={held ? 'setting-row held' : 'setting-row'} id={id}>
+    // Its title at the top, beside its control's top edge: a control that grows (Notifications,
+    // opened) grows the row downwards, and the title stays where it is.
+    <div className="setting-row" id={id}>
       <Box>
         <Text fw={600} size="md">
           {title}
@@ -304,7 +300,6 @@ export function Settings() {
 
         <Row
           id="notifications"
-          held
           title="Notifications"
           description="What the bell tells you about, checked every minute while GitMetrics runs."
         >

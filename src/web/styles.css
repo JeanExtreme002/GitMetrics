@@ -893,28 +893,11 @@ a.bar-link:hover {
   rotate: 180deg;
 }
 
-/* Its words centred on the control's folded height, so opening it moves them nowhere. */
-.setting-row.held {
-  align-items: start;
-}
-
-.setting-row.held > :first-child {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  min-height: var(--folded, auto);
-}
-
 @media (max-width: 48em) {
   .setting-row {
     grid-template-columns: 1fr;
     gap: 16px;
     padding: 24px 0;
-  }
-
-  /* One above the other: nothing beside it to be centred on. */
-  .setting-row.held > :first-child {
-    min-height: 0;
   }
 }
 
@@ -2377,6 +2360,12 @@ input.mantine-Spotlight-search {
  */
 .repos-list {
   border-top: 1px solid var(--mantine-color-default-border);
+}
+
+/* Its last row closed by a hairline too, as the app's other lists are: no box to close it now. */
+.repos-list .repos-table tbody tr:last-of-type,
+.repos-list .people-repo-row:last-child {
+  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 .repos-table thead th {

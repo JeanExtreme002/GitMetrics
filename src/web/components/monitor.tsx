@@ -558,25 +558,6 @@ export function NotificationSettings() {
   const [draft, setDraft] = useState<MineSettings | null>(null);
   const mine = draft ?? data?.mine;
   const [open, setOpen] = useState(false);
-  // Its height folded, given to the row it's in: what's beside it stays centred on that, so opening
-  // the list grows the row downwards and moves nothing else.
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = root.current;
-    const row = el?.closest<HTMLElement>('.setting-row');
-    if (!el || !row) return;
-    // From its top to the foot of the last part's title: what it shows folded, open or not.
-    const hold = () => {
-      const title = el.querySelector<HTMLElement>('.notify-fold:last-child .notify-fold-head p');
-      if (!title) return;
-      const folded = title.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
-      row.style.setProperty('--folded', `${Math.round(folded)}px`);
-    };
-    hold();
-    const watch = new ResizeObserver(hold);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
   // Only the latest change, once saved, hands back to the server's: an earlier one answering first
   // would undo a later click on screen.
   const latest = useRef(0);
@@ -598,7 +579,7 @@ export function NotificationSettings() {
     .filter(Boolean)
     .join(', ');
   return (
-    <Box className="notify-settings" ref={root}>
+    <Box className="notify-settings">
       {/* Your pull requests: a few choices, shown at once. */}
       <Box className="notify-fold">
         <Text size="sm" fw={600} className="notify-fold-head">
