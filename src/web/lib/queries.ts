@@ -83,6 +83,7 @@ export type Section =
   | 'releases'
   | 'deployments'
   | 'security'
+  | 'discussions'
   | 'reviewers';
 
 /**

@@ -8,10 +8,11 @@ import { useRepoParams, useRepos } from '../lib/queries';
 import { rangeOptions, type RangeValue } from '../lib/ranges';
 import { NoData, SectionHeader } from './ui';
 
-type Month = { month: string; opened: number; merged?: number; closed: number };
+/** A month and its counts, by series: opened, merged, closed, answered… */
+type Month = { month: string; [series: string]: string | number | undefined };
 
 /**
- * Pull requests or issues per month, with the same time windows as the other history charts.
+ * Pull requests, issues or discussions per month, with the same time windows as the other history charts.
  * The last 12 months come with the page; longer or shorter windows are counted by GitHub search
  * the first time they are picked, then cached.
  */
@@ -22,10 +23,11 @@ export function MonthlyChart({
   initial,
   series,
 }: {
-  kind: 'pr' | 'issue';
+  kind: 'pr' | 'issue' | 'discussion';
   title: string;
   caption: ReactNode;
-  initial: Month[];
+  /** The last 12 months, as the page came with them; null where search couldn't count them. */
+  initial: Month[] | null;
   series: BarChartSeries[];
 }) {
   const { owner, repo, fullName } = useRepoParams();
@@ -68,7 +70,7 @@ export function MonthlyChart({
           yAxisProps={{ allowDecimals: false }}
           barProps={{ radius: [3, 3, 0, 0], maxBarSize: 22 }}
         />
-      ) : remote.isError ? (
+      ) : remote.isError || (range === '12' && !initial) ? (
         <NoData>GitHub search could not count this period right now. Try again in a minute.</NoData>
       ) : (
         <Skeleton h={320} radius="md" />

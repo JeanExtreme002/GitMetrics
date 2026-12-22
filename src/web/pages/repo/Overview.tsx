@@ -42,7 +42,7 @@ import { RepoMonitorButton } from '../../components/monitor';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { CommitsResponse, OverviewResponse, StarsResponse } from '../../../shared/types';
-import { REPO_SECTIONS } from '../../components/Layout';
+import { repoSections } from '../../components/Layout';
 import { Counter, NoData, QueryView } from '../../components/ui';
 import {
   cleanText,
@@ -430,9 +430,10 @@ const QUESTIONS: Record<string, string> = {
  */
 function Explore() {
   const { owner, repo } = useRepoParams();
-  const groups = REPO_SECTIONS.map((g) => ({ ...g, items: g.items.filter((item) => item.to) })).filter(
-    (g) => g.items.length,
-  );
+  const { data } = useSection<OverviewResponse>('overview');
+  const groups = repoSections(data?.repo)
+    .map((g) => ({ ...g, items: g.items.filter((item) => item.to) }))
+    .filter((g) => g.items.length);
   return (
     <Box component="section" className="explore" aria-label="Explore this repository">
       <Text fw={600} size="sm">

@@ -463,6 +463,8 @@ export interface RepoDetails extends RepoSummary {
   homepage: string | null;
   sizeKb: number;
   subscribers: number;
+  /** Whether it has Discussions turned on: its page is offered only then. */
+  hasDiscussions: boolean;
 }
 
 export interface OverviewResponse {
@@ -622,6 +624,53 @@ export interface IssuesResponse {
   openOldest: IssueItem[];
   /** Open issues with the most comments. */
   mostDiscussed: IssueItem[];
+}
+
+/** A discussion as the lists show it. */
+export interface DiscussionItem {
+  number: number;
+  title: string;
+  url: string;
+  author: string | null;
+  avatarUrl: string | null;
+  category: string;
+  createdAt: string;
+  comments: number;
+  upvotes: number;
+  answered: boolean;
+}
+
+/** A repository's discussions: how many, how many questions get an answer, and how fast. */
+export interface DiscussionsResponse {
+  /** Whether it has Discussions turned on: off, the rest is empty. */
+  enabled: boolean;
+  /** Every discussion, counted by GitHub. */
+  total: number;
+  /**
+   * Questions (in categories that take an answer) answered and not, closed ones too, counted by
+   * GitHub: what the share answered is of.
+   */
+  answered: number;
+  unanswered: number;
+  /** Open questions with no answer, waiting still; null when search failed. */
+  waiting: number | null;
+  /** Opened each of the last 12 months, and how many of those were answered; null when search failed. */
+  monthly: { month: string; opened: number; answered: number }[] | null;
+  /** The latest discussions read in full, which what follows is measured over. */
+  sampleSize: number;
+  categories: { name: string; answerable: boolean; count: number }[];
+  /** Median hours until someone other than its author first replies, over the `replied` that got one. */
+  medianFirstReplyHours: number | null;
+  replied: number;
+  /** Median hours until an answer was chosen, over the `answeredInSample` that have one. */
+  medianAnswerHours: number | null;
+  answeredInSample: number;
+  /** Whose replies were chosen as answers the most: accounts with a page (people, apps). */
+  topAnswerers: PersonCount[];
+  /** Across all of them: the open questions waiting the longest; null when search failed. */
+  unansweredOldest: DiscussionItem[] | null;
+  /** Across all of them: the open ones upvoted most; null when search failed. */
+  mostUpvoted: DiscussionItem[] | null;
 }
 
 export interface Contributor {
