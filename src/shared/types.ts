@@ -463,6 +463,8 @@ export interface RepoDetails extends RepoSummary {
   homepage: string | null;
   sizeKb: number;
   subscribers: number;
+  /** Whether it has Discussions turned on: its page is offered only then. */
+  hasDiscussions: boolean;
 }
 
 export interface OverviewResponse {
@@ -622,6 +624,45 @@ export interface IssuesResponse {
   openOldest: IssueItem[];
   /** Open issues with the most comments. */
   mostDiscussed: IssueItem[];
+}
+
+/** A discussion as the lists show it. */
+export interface DiscussionItem {
+  number: number;
+  title: string;
+  url: string;
+  author: string | null;
+  avatarUrl: string | null;
+  category: string;
+  createdAt: string;
+  comments: number;
+  upvotes: number;
+  answered: boolean;
+}
+
+/** A repository's discussions: how many, how many questions get an answer, and how fast. */
+export interface DiscussionsResponse {
+  /** Whether it has Discussions turned on: off, the rest is empty. */
+  enabled: boolean;
+  /** Every discussion, counted by GitHub. */
+  total: number;
+  /** Questions (in categories that take an answer) answered and not, counted by GitHub. */
+  answered: number;
+  unanswered: number;
+  /** Opened each of the last 12 months, and how many of those were answered; null when search failed. */
+  monthly: { month: string; opened: number; answered: number }[] | null;
+  /** The latest discussions read in full, which what follows is measured over. */
+  sampleSize: number;
+  categories: { name: string; answerable: boolean; count: number }[];
+  /** Median hours until someone other than its author first replies, and until an answer is chosen. */
+  medianFirstReplyHours: number | null;
+  medianAnswerHours: number | null;
+  /** Whose replies were chosen as answers the most. */
+  topAnswerers: PersonCount[];
+  /** Questions with no answer yet, waiting the longest first. */
+  unansweredOldest: DiscussionItem[];
+  /** Those with the most upvotes. */
+  mostUpvoted: DiscussionItem[];
 }
 
 export interface Contributor {

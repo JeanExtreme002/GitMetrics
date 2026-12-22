@@ -58,9 +58,10 @@ import {
 } from './metrics/organizations.js';
 import { getCommits } from './metrics/commits.js';
 import { getRepoSecurity } from './metrics/security.js';
+import { getDiscussions, getMonthlyDiscussionCounts } from './metrics/discussions.js';
 import { getContributors } from './metrics/contributors.js';
 import { getFiles } from './metrics/files.js';
-import { getIssues, getMonthlyCounts, getPulls, windowMonths } from './metrics/pulls.js';
+import { getIssues, getMonthlyCounts, getPulls, type MonthlyCounts, windowMonths } from './metrics/pulls.js';
 import { getDeployments, getReleases } from './metrics/releases.js';
 import { getActivityRanking, getTrafficRanking } from './metrics/rankings.js';
 import {
@@ -1017,6 +1018,7 @@ export function createApp(options: AppOptions = {}) {
     releases: { ttl: 15 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
     deployments: { ttl: 10 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
     security: { ttl: 10 * MINUTE, load: (gh, o, r) => getRepoSecurity(gh, o, r) },
+    discussions: { ttl: 10 * MINUTE, load: (gh, o, r) => getDiscussions(gh, o, r) },
     // About 650 pull requests with their reviews: read once an hour, or on Refresh. The period is
     // checked before this, so only the three valid ones are ever read and kept.
     reviewers: {
@@ -1033,7 +1035,9 @@ export function createApp(options: AppOptions = {}) {
     if (!NAME.test(owner) || !NAME.test(repo)) {
       return c.json({ error: 'Invalid repository name.', status: 400 }, 400);
     }
-    if (kind !== 'pr' && kind !== 'issue') return c.json({ error: 'Unknown kind.', status: 404 }, 404);
+    if (kind !== 'pr' && kind !== 'issue' && kind !== 'discussion') {
+      return c.json({ error: 'Unknown kind.', status: 404 }, 404);
+    }
     const range = c.req.query('range') ?? '12';
     if (!/^(all|\d{1,3})$/.test(range)) return c.json({ error: 'Unknown range.', status: 400 }, 400);
     const gh = github()!;
@@ -1044,10 +1048,15 @@ export function createApp(options: AppOptions = {}) {
     } catch {
       return c.json({ error: 'Unknown range.', status: 400 }, 400);
     }
+    // Pull requests' and issues' months, or discussions', which count opened and answered.
+    const count = (): Promise<MonthlyCounts | Awaited<ReturnType<typeof getMonthlyDiscussionCounts>>> =>
+      kind === 'discussion'
+        ? getMonthlyDiscussionCounts(gh, `${owner}/${repo}`, months)
+        : getMonthlyCounts(gh, `${owner}/${repo}`, kind, months);
     const counts = await memory.wrap(
       `${config.auth!.login}:${owner}/${repo}:monthly:${kind}:${range}`,
       30 * MINUTE,
-      () => getMonthlyCounts(gh, `${owner}/${repo}`, kind, months),
+      count,
     );
     return c.json({ months: counts });
   });

@@ -29,6 +29,7 @@ export interface RawRepo {
   /** Yours, on it: only when signed in. */
   permissions?: { admin?: boolean; maintain?: boolean; push?: boolean; triage?: boolean; pull?: boolean };
   has_issues?: boolean;
+  has_discussions?: boolean;
 }
 
 /**
@@ -89,6 +90,7 @@ export const toDetails = (repo: RawRepo): RepoDetails => ({
   homepage: repo.homepage || null,
   sizeKb: repo.size,
   subscribers: repo.subscribers_count ?? 0,
+  hasDiscussions: repo.has_discussions ?? false,
 });
 
 /** Repositories read from one list: ten pages of a hundred. */

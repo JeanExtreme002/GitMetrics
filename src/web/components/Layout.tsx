@@ -42,6 +42,7 @@ import {
   IconMoon,
   IconPlayerPlay,
   IconRadar,
+  IconMessages,
   IconRocket,
   IconSearch,
   IconSettings,
@@ -105,6 +106,8 @@ interface NavItem {
   icon: ReactNode;
   /** What the page shows, in a few plain words: on hover in the sidebar, and in the search. */
   hint?: string;
+  /** Offered only where the repository has it turned on. */
+  only?: 'discussions';
 }
 
 const icon = (Component: typeof IconStar) => <Component size={18} stroke={1.6} />;
@@ -161,6 +164,13 @@ export const REPO_SECTIONS: { group: string; items: NavItem[] }[] = [
         icon: icon(IconUsers),
         hint: 'The people behind the code',
       },
+      {
+        to: 'discussions',
+        label: 'Discussions',
+        icon: icon(IconMessages),
+        hint: 'Questions and ideas, and how fast they get answered',
+        only: 'discussions',
+      },
     ],
   },
   {
@@ -199,6 +209,16 @@ export const REPO_SECTIONS: { group: string; items: NavItem[] }[] = [
     ],
   },
 ];
+
+/**
+ * A repository's pages, as its sidebar groups them: those it may not have (Discussions) only once
+ * it's known to have them, so none leads to an empty page.
+ */
+export const repoSections = (repo: { hasDiscussions: boolean } | null | undefined) =>
+  REPO_SECTIONS.map((g) => ({
+    ...g,
+    items: g.items.filter((item) => item.only !== 'discussions' || repo?.hasDiscussions === true),
+  }));
 
 /** The app's own pages, as the sidebar and the search list them. */
 const MAIN_HINTS = {
@@ -337,7 +357,7 @@ function RepoNavigation({
         </NavLink>
         <PinButton fullName={`${owner}/${repo}`} />
       </Group>
-      {REPO_SECTIONS.map(({ group, items }) => (
+      {repoSections(overview.data?.repo).map(({ group, items }) => (
         <Box key={group || 'main'}>
           {group && <GroupLabel>{group}</GroupLabel>}
           {items.map((item) => (
@@ -951,14 +971,20 @@ const stars = (count: number) => (
   </Group>
 );
 
-/** A repository's pages, as its sidebar lists them, for the search scoped to it. */
-const REPO_PAGES = REPO_SECTIONS.flatMap((section) => section.items);
-
 function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear: () => void }) {
   const { data } = useRepos();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  const scoped = useScopedActions(scope, query, navigate, stars, REPO_PAGES);
+  // The repository's pages, as its sidebar lists them: what it has known from its overview, if read
+  // already, never asked for here.
+  const client = useQueryClient();
+  const scopedRepo =
+    scope?.kind === 'repo'
+      ? client.getQueryData<OverviewResponse>(sectionQuery(scope.owner, scope.name, 'overview').queryKey)
+          ?.repo
+      : null;
+  const repoPages = repoSections(scopedRepo).flatMap((section) => section.items);
+  const scoped = useScopedActions(scope, query, navigate, stars, repoPages);
   // The chip's width, so the typed text starts after it; on a phone, a shorter chip and a word.
   const { ref: chipRef, width: chipWidth } = useElementSize();
   const narrow = useMatches({ base: true, sm: false });
@@ -1227,6 +1253,9 @@ const ACCOUNT_PAGE_LABELS: Record<string, string> = {
   security: 'Security',
   sponsors: 'Sponsors',
 };
+
+/** Every page a repository may have, to name the one an address opens. */
+const REPO_PAGES = REPO_SECTIONS.flatMap((section) => section.items);
 
 /** A repository's page, by the part of its address after owner/name. */
 function repoPageLabel(rest: string): string {
