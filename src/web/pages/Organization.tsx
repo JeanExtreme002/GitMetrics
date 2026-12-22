@@ -22,7 +22,7 @@ import {
   IconChevronDown,
   IconCrown,
   IconEye,
-  IconKey,
+  IconFilter,
   IconListCheck,
   IconPencil,
   IconTool,
@@ -376,7 +376,7 @@ const isAccess = (value: string | null): value is TeamPermission | 'all' =>
   value === 'all' || PERMISSIONS.some((p) => p === value);
 
 /** What a team may do on a repository, as a short tag, the strongest in the warmest color. */
-const PERMISSION: Record<TeamPermission, { label: string; color: string; icon: typeof IconKey }> = {
+const PERMISSION: Record<TeamPermission, { label: string; color: string; icon: typeof IconFilter }> = {
   admin: { label: 'Admin', color: 'red', icon: IconCrown },
   maintain: { label: 'Maintain', color: 'orange', icon: IconTool },
   write: { label: 'Write', color: 'blue', icon: IconPencil },
@@ -421,29 +421,45 @@ function TeamPanel({ login, team }: { login: string; team: Team }) {
           ]}
         />
         {view === 'repositories' && kinds.length > 1 && (
-          // As the repositories page's filters: the access picked marked in the field, each one's
-          // count beside it in the menu, and cleared back to all.
+          // A filter that says so: a funnel while it shows all, the access picked once it narrows them,
+          // in the accent color then, so the grid reads as filtered; "All access" is a choice of its
+          // own, in plain text, not a faded placeholder. Each kind's mark and count in the menu, as on
+          // the repositories page.
           <Select
             size="xs"
             radius="md"
-            aria-label={`Repositories of ${team.name} by what it may do on them`}
-            placeholder={`All access · ${compact(repositories.data?.repositories.length ?? 0)}`}
-            value={shownAccess === 'all' ? null : shownAccess}
+            aria-label={`Filter the repositories of ${team.name} by access`}
+            value={shownAccess}
             onChange={(value) => setAccess(isAccess(value) ? value : 'all')}
-            clearable
-            data={kinds.map((k) => ({ value: k.permission, label: PERMISSION[k.permission].label }))}
+            allowDeselect={false}
+            styles={
+              shownAccess === 'all'
+                ? undefined
+                : {
+                    input: {
+                      borderColor: 'var(--mantine-primary-color-filled)',
+                      color: 'var(--mantine-primary-color-filled)',
+                      fontWeight: 600,
+                    },
+                    section: { color: 'var(--mantine-primary-color-filled)' },
+                  }
+            }
+            data={[
+              { value: 'all', label: 'All access' },
+              ...kinds.map((k) => ({ value: k.permission, label: PERMISSION[k.permission].label })),
+            ]}
             leftSection={(() => {
-              const Mark = shownAccess === 'all' ? IconKey : PERMISSION[shownAccess].icon;
-              return <Mark size={14} stroke={1.7} />;
+              const Mark = shownAccess === 'all' ? IconFilter : PERMISSION[shownAccess].icon;
+              return <Mark size={14} stroke={1.8} />;
             })()}
             renderOption={({ option }) => {
               const kind = kinds.find((k) => k.permission === option.value);
-              const Mark = kind ? PERMISSION[kind.permission].icon : IconKey;
+              const Mark = kind ? PERMISSION[kind.permission].icon : IconFilter;
               return (
                 <OptionRow
                   mark={<Mark size={16} stroke={1.6} color="var(--mantine-color-dimmed)" />}
                   label={option.label}
-                  count={kind?.count ?? 0}
+                  count={kind?.count ?? repositories.data?.repositories.length ?? 0}
                 />
               );
             }}
