@@ -975,14 +975,17 @@ function RepoSpotlight({ scope, onClear }: { scope: SearchScope | null; onClear:
   const { data } = useRepos();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  // The repository's pages, as its sidebar lists them: what it has known from its overview, if read
-  // already, never asked for here.
-  const client = useQueryClient();
-  const scopedRepo =
-    scope?.kind === 'repo'
-      ? client.getQueryData<OverviewResponse>(sectionQuery(scope.owner, scope.name, 'overview').queryKey)
-          ?.repo
-      : null;
+  // The repository's pages, as its sidebar lists them: what it has, known from its overview. Watched,
+  // so they show once it's read, but never asked for here (off: it only follows what's cached).
+  const scopedOverview = useQuery({
+    ...sectionQuery<OverviewResponse>(
+      scope?.kind === 'repo' ? scope.owner : '',
+      scope?.kind === 'repo' ? scope.name : '',
+      'overview',
+    ),
+    enabled: false,
+  });
+  const scopedRepo = scope?.kind === 'repo' ? scopedOverview.data?.repo : null;
   const repoPages = repoSections(scopedRepo).flatMap((section) => section.items);
   const scoped = useScopedActions(scope, query, navigate, stars, repoPages);
   // The chip's width, so the typed text starts after it; on a phone, a shorter chip and a word.

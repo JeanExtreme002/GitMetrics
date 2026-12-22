@@ -58,7 +58,7 @@ import {
 } from './metrics/organizations.js';
 import { getCommits } from './metrics/commits.js';
 import { getRepoSecurity } from './metrics/security.js';
-import { getDiscussions, getMonthlyDiscussionCounts } from './metrics/discussions.js';
+import { discussionsWorth, getDiscussions, getMonthlyDiscussionCounts } from './metrics/discussions.js';
 import { getContributors } from './metrics/contributors.js';
 import { getFiles } from './metrics/files.js';
 import { getIssues, getMonthlyCounts, getPulls, type MonthlyCounts, windowMonths } from './metrics/pulls.js';
@@ -1018,7 +1018,13 @@ export function createApp(options: AppOptions = {}) {
     releases: { ttl: 15 * MINUTE, load: (gh, o, r) => getReleases(gh, o, r) },
     deployments: { ttl: 10 * MINUTE, load: (gh, o, r) => getDeployments(gh, o, r) },
     security: { ttl: 10 * MINUTE, load: (gh, o, r) => getRepoSecurity(gh, o, r) },
-    discussions: { ttl: 10 * MINUTE, load: (gh, o, r) => getDiscussions(gh, o, r) },
+    // Asked of GitHub only where the repository says it has Discussions on (its details, read
+    // already for its overview); whole only with what search gives.
+    discussions: {
+      ttl: 10 * MINUTE,
+      load: async (gh, o, r) => getDiscussions(gh, o, r, (await rawRepo(gh, o, r)).has_discussions ?? false),
+      worth: discussionsWorth,
+    },
     // About 650 pull requests with their reviews: read once an hour, or on Refresh. The period is
     // checked before this, so only the three valid ones are ever read and kept.
     reviewers: {

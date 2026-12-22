@@ -42,6 +42,8 @@ const answeredShare = (data: DiscussionsResponse) => {
 
 function DiscussionStats({ data }: { data: DiscussionsResponse }) {
   const scope = sampleScope(data.sampleSize, data.total, 'discussions');
+  // Each median is over those that got a reply or an answer: said, as the rest have none to count.
+  const over = (n: number, what: string) => `over the ${num(n)} ${what} ${scope}`;
   return (
     <Counters>
       <Counter icon={IconMessages} value={num(data.total)} label="Discussions" hint="Every discussion" />
@@ -49,25 +51,29 @@ function DiscussionStats({ data }: { data: DiscussionsResponse }) {
         icon={IconCircleCheck}
         value={percent(answeredShare(data))}
         label="Answered"
-        hint="Share of the questions, in categories that take an answer, with one chosen"
+        hint="Share of the questions, in categories that take an answer, with one chosen, closed ones too"
       />
       <Counter
         icon={IconMessageQuestion}
-        value={num(data.unanswered)}
+        value={data.waiting === null ? '—' : num(data.waiting)}
         label="Unanswered"
-        hint="Questions with no answer chosen yet"
+        hint={
+          data.waiting === null
+            ? "GitHub search couldn't count them right now"
+            : 'Open questions with no answer chosen yet'
+        }
       />
       <Counter
         icon={IconMessage}
         value={hours(data.medianFirstReplyHours)}
         label="First reply"
-        hint={`Median time until someone other than its author replies, ${scope}`}
+        hint={`Median time until someone other than its author replies, ${over(data.replied, 'replied to')}`}
       />
       <Counter
         icon={IconClockHour4}
         value={hours(data.medianAnswerHours)}
         label="Time to answer"
-        hint={`Median time until an answer is chosen, ${scope}`}
+        hint={`Median time until an answer is chosen, ${over(data.answeredInSample, 'answered')}`}
       />
     </Counters>
   );
@@ -226,12 +232,12 @@ function WorthALook({ data }: { data: DiscussionsResponse }) {
   const [view, setView] = useState<'unanswered' | 'upvoted'>('unanswered');
   // The same caption for both, so the header is as wide whichever is shown, and the switch never
   // moves; each list's order shows in it (when each was opened, its upvotes).
-  const scope = sampleScope(data.sampleSize, data.total, 'discussions');
+  const items = view === 'unanswered' ? data.unansweredOldest : data.mostUpvoted;
   return (
     <>
       <SectionHeader
         title={view === 'unanswered' ? 'Unanswered questions' : 'Most upvoted'}
-        caption={scope.charAt(0).toUpperCase() + scope.slice(1)}
+        caption="Open ones, across all of its discussions"
         right={
           <ViewSwitch
             label="List"
@@ -244,15 +250,17 @@ function WorthALook({ data }: { data: DiscussionsResponse }) {
           />
         }
       />
-      {view === 'unanswered' ? (
+      {items === null ? (
+        <NoData>GitHub search couldn&apos;t list them right now. Try again in a minute.</NoData>
+      ) : view === 'unanswered' ? (
         <DiscussionList
           key="unanswered"
-          items={data.unansweredOldest}
+          items={items}
           empty="Every question has an answer."
           count="comments"
         />
       ) : (
-        <DiscussionList key="upvoted" items={data.mostUpvoted} empty="None upvoted yet." count="upvotes" />
+        <DiscussionList key="upvoted" items={items} empty="None upvoted yet." count="upvotes" />
       )}
     </>
   );
@@ -293,7 +301,6 @@ export function Discussions() {
           // Only the latest are read in full; say so when that isn't all of them.
           const limited = data.sampleSize < data.total;
           const scope = sampleScope(data.sampleSize, data.total, 'discussions');
-          const answeredInSample = data.topAnswerers.reduce((sum, p) => sum + p.count, 0);
           return (
             <>
               <MonthlyChart
@@ -319,8 +326,9 @@ export function Discussions() {
                 <Group gap={8} wrap="nowrap" mt={36} c="dimmed" align="flex-start">
                   <IconInfoCircle size={16} stroke={1.7} style={{ flex: 'none', marginTop: 2 }} />
                   <Text size="sm">
-                    This repository has {num(data.total)} discussions. To keep things fast, the sections below
-                    look at the {num(data.sampleSize)} most recent ones; the numbers above cover all of them.
+                    This repository has {num(data.total)} discussions. To keep things fast, its categories,
+                    who answers and how fast look at the {num(data.sampleSize)} most recent ones; the rest
+                    covers all of them.
                   </Text>
                 </Group>
               )}
@@ -334,7 +342,7 @@ export function Discussions() {
                       title="Who answers"
                       caption={`Whose replies were chosen as the answer, ${scope}`}
                     />
-                    <Answerers people={data.topAnswerers} answered={answeredInSample} />
+                    <Answerers people={data.topAnswerers} answered={data.answeredInSample} />
                   </Box>
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, lg: 6 }}>
