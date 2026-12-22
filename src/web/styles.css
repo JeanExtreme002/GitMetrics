@@ -2307,3 +2307,16 @@ input.mantine-Spotlight-search {
   flex-direction: column;
   gap: 52px;
 }
+
+/* A repository's mark in a team's grid of them: where a person's picture goes, in its language's color. */
+.repo-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  /* A shade apart from the tile's own on hover, so the mark keeps its edge. */
+  background: var(--mantine-color-default-border);
+}

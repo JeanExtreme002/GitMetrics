@@ -53,6 +53,7 @@ import {
   getMemberTeams,
   getPeople,
   getTeamMembers,
+  getTeamRepositories,
   getSponsors,
   getTeams,
 } from './metrics/organizations.js';
@@ -673,6 +674,21 @@ export function createApp(options: AppOptions = {}) {
       `${config.auth!.login}:team-members:${login.toLowerCase()}:${slug.toLowerCase()}`,
       10 * MINUTE,
       () => getTeamMembers(github()!, login, slug),
+    );
+    if (!result) return c.json({ error: 'No such team that you can see.', status: 404 }, 404);
+    return c.json(result);
+  });
+
+  // The repositories one of its teams can reach, read when asked for on its fold.
+  app.get('/api/accounts/:login/teams/:slug/repositories', async (c) => {
+    const { login, slug } = c.req.param();
+    if (!ACCOUNT.test(login) || !TEAM_SLUG.test(slug)) {
+      return c.json({ error: 'Invalid team.', status: 400 }, 400);
+    }
+    const result = await memory.wrap(
+      `${config.auth!.login}:team-repositories:${login.toLowerCase()}:${slug.toLowerCase()}`,
+      10 * MINUTE,
+      () => getTeamRepositories(github()!, login, slug),
     );
     if (!result) return c.json({ error: 'No such team that you can see.', status: 404 }, 404);
     return c.json(result);

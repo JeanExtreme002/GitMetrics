@@ -20,6 +20,12 @@ import {
   IconBook2,
   IconBuilding,
   IconChevronDown,
+  IconCrown,
+  IconEye,
+  IconKey,
+  IconListCheck,
+  IconPencil,
+  IconTool,
   IconChecklist,
   IconCircleDot,
   IconFileDescription,
@@ -44,11 +50,22 @@ import {
   type SecurityResponse,
   type QualityMeasure,
   type SeverityCounts,
+  type TeamMembersResponse,
+  type TeamPermission,
+  type TeamRepositoriesResponse,
   type TeamsResponse,
 } from '../../shared/types';
 import { LanguagesDonut, SectionTitle } from '../components/overview';
-import { Counter, Counters, EmptyState, ErrorState, PageHeader, PageSkeleton } from '../components/ui';
-import { compact, num, percent } from '../lib/format';
+import {
+  Counter,
+  Counters,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  PageSkeleton,
+  ViewSwitch,
+} from '../components/ui';
+import { compact, num, percent, relative } from '../lib/format';
 import {
   useAccount,
   useAlertDetails,
@@ -58,6 +75,7 @@ import {
   useSecurity,
   useSponsors,
   useTeamMembers,
+  useTeamRepositories,
   useTeams,
 } from '../lib/queries';
 import { repoPath } from '../components/repo';
@@ -70,7 +88,7 @@ import {
   SeverityBreakdown,
 } from '../components/security';
 import { languageColor } from '../lib/languages';
-import { Repositories } from './Repositories';
+import { OptionRow, Repositories } from './Repositories';
 import '../styles/people.css';
 
 /*
@@ -350,8 +368,236 @@ export function People() {
 const TEAM_PAGE = 24;
 
 /** The people in an opened team, maintainers first, and the team on GitHub. */
-function TeamMembers({ login, team }: { login: string; team: TeamsResponse['teams'][number] }) {
-  const query = useTeamMembers(login, team.slug, true);
+type Team = TeamsResponse['teams'][number];
+
+/** What a team may do on a repository, from the most to the least. */
+const PERMISSIONS: TeamPermission[] = ['admin', 'maintain', 'write', 'triage', 'read'];
+const isAccess = (value: string | null): value is TeamPermission | 'all' =>
+  value === 'all' || PERMISSIONS.some((p) => p === value);
+
+/** What a team may do on a repository, as a short tag, the strongest in the warmest color. */
+const PERMISSION: Record<TeamPermission, { label: string; color: string; icon: typeof IconKey }> = {
+  admin: { label: 'Admin', color: 'red', icon: IconCrown },
+  maintain: { label: 'Maintain', color: 'orange', icon: IconTool },
+  write: { label: 'Write', color: 'blue', icon: IconPencil },
+  triage: { label: 'Triage', color: 'grape', icon: IconListCheck },
+  read: { label: 'Read', color: 'gray', icon: IconEye },
+};
+
+/**
+ * An opened team: its people or the repositories it can reach, one at a time, each read the first
+ * time it's shown; and the team on GitHub, once what's shown is here.
+ */
+function TeamPanel({ login, team }: { login: string; team: Team }) {
+  const [view, setView] = useState<'people' | 'repositories'>('people');
+  const people = useTeamMembers(login, team.slug, view === 'people');
+  const repositories = useTeamRepositories(login, team.slug, view === 'repositories');
+  const shown = view === 'people' ? people : repositories;
+  // Its repositories by what it may do on them: only the kinds it has, each with its count, and none
+  // to pick from where it has but one. Filtered here, as all of them were read.
+  const [access, setAccess] = useState<TeamPermission | 'all'>('all');
+  const kinds = useMemo(() => {
+    const counts = new Map<TeamPermission, number>();
+    for (const r of repositories.data?.repositories ?? [])
+      counts.set(r.permission, (counts.get(r.permission) ?? 0) + 1);
+    return PERMISSIONS.filter((p) => counts.has(p)).map((p) => ({
+      permission: p,
+      count: counts.get(p) ?? 0,
+    }));
+  }, [repositories.data]);
+  // The access picked, while the team still has repositories with it: read again later, it may have
+  // none (or but one kind, and no menu to clear it with), and then all of them show.
+  const shownAccess = access !== 'all' && kinds.some((k) => k.permission === access) ? access : 'all';
+  return (
+    <Box className="team-fold-body">
+      <Group justify="space-between" gap="sm" px={12} pt={6} pb={10}>
+        <ViewSwitch
+          label={`What to show of ${team.name}`}
+          value={view}
+          onChange={setView}
+          data={[
+            { value: 'people', label: `People · ${compact(team.members)}` },
+            { value: 'repositories', label: `Repositories · ${compact(team.repositories)}` },
+          ]}
+        />
+        {view === 'repositories' && kinds.length > 1 && (
+          // As the repositories page's filters: the access picked marked in the field, each one's
+          // count beside it in the menu, and cleared back to all.
+          <Select
+            size="xs"
+            radius="md"
+            aria-label={`Repositories of ${team.name} by what it may do on them`}
+            placeholder={`All access · ${compact(repositories.data?.repositories.length ?? 0)}`}
+            value={shownAccess === 'all' ? null : shownAccess}
+            onChange={(value) => setAccess(isAccess(value) ? value : 'all')}
+            clearable
+            data={kinds.map((k) => ({ value: k.permission, label: PERMISSION[k.permission].label }))}
+            leftSection={(() => {
+              const Mark = shownAccess === 'all' ? IconKey : PERMISSION[shownAccess].icon;
+              return <Mark size={14} stroke={1.7} />;
+            })()}
+            renderOption={({ option }) => {
+              const kind = kinds.find((k) => k.permission === option.value);
+              const Mark = kind ? PERMISSION[kind.permission].icon : IconKey;
+              return (
+                <OptionRow
+                  mark={<Mark size={16} stroke={1.6} color="var(--mantine-color-dimmed)" />}
+                  label={option.label}
+                  count={kind?.count ?? 0}
+                />
+              );
+            }}
+            w={190}
+            comboboxProps={{ width: 220, position: 'bottom-end' }}
+          />
+        )}
+      </Group>
+      {view === 'people' ? (
+        <TeamMembers team={team} query={people} />
+      ) : (
+        // Its first rows again on another filter.
+        <TeamRepositories
+          key={shownAccess}
+          login={login}
+          team={team}
+          query={repositories}
+          access={shownAccess}
+        />
+      )}
+      {/* Once what's shown is here, or couldn't be read (the team on GitHub is then the way to it):
+          not under a placeholder still loading. */}
+      {!shown.isLoading && (
+        <Anchor
+          href={team.url}
+          target="_blank"
+          rel="noreferrer"
+          size="sm"
+          display="inline-block"
+          px={12}
+          pt={8}
+        >
+          Open {team.name} on GitHub
+        </Anchor>
+      )}
+    </Box>
+  );
+}
+
+/** A failure to read an opened team's people or repositories, and a way to try again. */
+function TeamFailure({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <Group gap="sm" px={12} py={10}>
+      <Text size="sm" c="red">
+        Couldn&apos;t read {what}.
+      </Text>
+      <Button size="compact-sm" variant="default" onClick={onRetry}>
+        Try again
+      </Button>
+    </Group>
+  );
+}
+
+/** The repositories an opened team can reach, pushed to most recently first, as tiles like its people. */
+function TeamRepositories({
+  login,
+  team,
+  query,
+  access,
+}: {
+  login: string;
+  team: Team;
+  query: UseQueryResult<TeamRepositoriesResponse>;
+  /** Only those it may do this on; all of them otherwise. */
+  access: TeamPermission | 'all';
+}) {
+  const [limit, setLimit] = useState(TEAM_PAGE);
+  const data = query.data;
+  const repositories =
+    access === 'all'
+      ? (data?.repositories ?? [])
+      : (data?.repositories ?? []).filter((r) => r.permission === access);
+  if (query.isLoading) {
+    return (
+      <Stack gap={14} px={12} py={10}>
+        {Array.from({ length: Math.min(Math.max(team.repositories, 1), 4) }, (_, i) => (
+          <Skeleton key={i} height={14} width={`${70 - i * 10}%`} />
+        ))}
+      </Stack>
+    );
+  }
+  if (!data) return <TeamFailure what={`the repositories of ${team.name}`} onRetry={() => query.refetch()} />;
+  if (!data.repositories.length) {
+    return (
+      <Text size="sm" c="dimmed" px={12} py={10}>
+        {team.name} can reach no repository that you can see.
+      </Text>
+    );
+  }
+  return (
+    <>
+      {/* As its people show: a grid of tiles, each opening the repository's page. */}
+      <SimpleGrid
+        cols={{ base: 1, xs: 2, md: 3, xl: 4 }}
+        spacing={4}
+        verticalSpacing={4}
+        className="team-repos"
+      >
+        {repositories.slice(0, limit).map((r) => (
+          <Anchor
+            key={r.fullName}
+            component={Link}
+            to={repoPath(r)}
+            underline="never"
+            c="inherit"
+            className="person-tile"
+            title={[r.description, r.pushedAt ? `Pushed ${relative(r.pushedAt)}` : 'Never pushed']
+              .filter(Boolean)
+              .join('\n')}
+          >
+            <span
+              className="repo-mark"
+              style={{ color: r.language ? languageColor(r.language) : 'var(--mantine-color-dimmed)' }}
+            >
+              <IconBook2 size={20} stroke={1.7} />
+            </span>
+            <Box miw={0}>
+              <Text size="sm" fw={500} truncate>
+                {
+                  // Its own as the organization names them; any other's (a fork's parent, say) in full.
+                  r.owner.toLowerCase() === login.toLowerCase() ? r.name : r.fullName
+                }
+              </Text>
+              <Group gap={6} wrap="nowrap" miw={0}>
+                <Text size="xs" c="dimmed" truncate>
+                  {r.archived ? 'Archived' : (r.language ?? 'No language')}
+                </Text>
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color={PERMISSION[r.permission].color}
+                  radius="sm"
+                  tt="none"
+                  style={{ flex: 'none' }}
+                  title={`${team.name} has ${PERMISSION[r.permission].label.toLowerCase()} access here`}
+                >
+                  {PERMISSION[r.permission].label}
+                </Badge>
+              </Group>
+            </Box>
+          </Anchor>
+        ))}
+      </SimpleGrid>
+      <ShowMore left={repositories.length - limit} onClick={() => setLimit((l) => l + TEAM_PAGE)} />
+      {!data.complete && (
+        <Text size="xs" c="dimmed" px={12} pt={4}>
+          Showing the first {num(data.repositories.length)} of its {num(data.total)} repositories.
+        </Text>
+      )}
+    </>
+  );
+}
+
+function TeamMembers({ team, query }: { team: Team; query: UseQueryResult<TeamMembersResponse> }) {
   const data = query.data;
   // A big team opens with its first few rows of people, not hundreds of them.
   const [limit, setLimit] = useState(TEAM_PAGE);
@@ -360,7 +606,7 @@ function TeamMembers({ login, team }: { login: string; team: TeamsResponse['team
     [data],
   );
   return (
-    <Box className="team-fold-body">
+    <>
       {query.isLoading ? (
         <SimpleGrid cols={{ base: 1, xs: 2, md: 3, xl: 4 }} spacing={4} verticalSpacing={4}>
           {Array.from({ length: Math.min(Math.max(team.members, 1), 4) }, (_, i) => (
@@ -371,14 +617,7 @@ function TeamMembers({ login, team }: { login: string; team: TeamsResponse['team
           ))}
         </SimpleGrid>
       ) : !data ? (
-        <Group gap="sm" px={12} py={10}>
-          <Text size="sm" c="red">
-            Couldn&apos;t read who is in {team.name}.
-          </Text>
-          <Button size="compact-sm" variant="default" onClick={() => query.refetch()}>
-            Try again
-          </Button>
-        </Group>
+        <TeamFailure what={`who is in ${team.name}`} onRetry={() => query.refetch()} />
       ) : data.members.length === 0 ? (
         <Text size="sm" c="dimmed" px={12} py={10}>
           No one in {team.name} that you can see.
@@ -397,22 +636,7 @@ function TeamMembers({ login, team }: { login: string; team: TeamsResponse['team
           )}
         </>
       )}
-      {/* Once its people are here, or couldn't be read (the team on GitHub is then the way to it):
-          not under a placeholder still loading. */}
-      {!query.isLoading && (
-        <Anchor
-          href={team.url}
-          target="_blank"
-          rel="noreferrer"
-          size="sm"
-          display="inline-block"
-          px={12}
-          pt={8}
-        >
-          Open {team.name} on GitHub
-        </Anchor>
-      )}
-    </Box>
+    </>
   );
 }
 
@@ -609,7 +833,7 @@ export function Teams() {
                       </Group>
                     </UnstyledButton>
                     <Collapse expanded={open === t.slug} transitionDuration={180}>
-                      {open === t.slug && <TeamMembers login={login} team={t} />}
+                      {open === t.slug && <TeamPanel login={login} team={t} />}
                     </Collapse>
                   </Box>
                 ))}
