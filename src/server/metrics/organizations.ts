@@ -8,6 +8,8 @@ import type {
   SeverityCounts,
   SponsorsResponse,
   TeamMembersResponse,
+  TeamPermission,
+  TeamRepositoriesResponse,
   TeamsResponse,
 } from '../../shared/types.js';
 import { SEVERITIES } from '../../shared/types.js';
@@ -326,6 +328,90 @@ export async function getTeamMembers(
         (a.name ?? a.login).localeCompare(b.name ?? b.login, undefined, { sensitivity: 'base' }),
     );
   return { members, total: read.total, complete: read.complete };
+}
+
+const TEAM_REPOSITORIES = `
+query ($login: String!, $slug: String!, $after: String) {
+  organization(login: $login) {
+    team(slug: $slug) {
+      repositories(first: 100, after: $after, orderBy: { field: PUSHED_AT, direction: DESC }) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        edges {
+          permission
+          node {
+            nameWithOwner name owner { login } description isPrivate isArchived isFork stargazerCount
+            pushedAt primaryLanguage { name }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+interface RawTeamRepository {
+  permission: 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'TRIAGE' | 'READ';
+  node: {
+    nameWithOwner: string;
+    name: string;
+    owner: { login: string };
+    description: string | null;
+    isPrivate: boolean;
+    isArchived: boolean;
+    isFork: boolean;
+    stargazerCount: number;
+    pushedAt: string | null;
+    primaryLanguage: { name: string } | null;
+  } | null;
+}
+
+const TEAM_PERMISSION: Record<RawTeamRepository['permission'], TeamPermission> = {
+  ADMIN: 'admin',
+  MAINTAIN: 'maintain',
+  WRITE: 'write',
+  TRIAGE: 'triage',
+  READ: 'read',
+};
+
+/**
+ * The repositories one of an organization's teams can reach, read when asked for on its fold:
+ * pushed to most recently first, with what the team may do on each, up to a thousand. Null when you
+ * can see no such team.
+ */
+export async function getTeamRepositories(
+  gh: GitHubClient,
+  login: string,
+  slug: string,
+): Promise<TeamRepositoriesResponse | null> {
+  const read = await readPages<RawTeamRepository>(
+    gh,
+    TEAM_REPOSITORIES,
+    { login, slug },
+    (data) =>
+      (data as { organization: { team: { repositories: Page<RawTeamRepository> } | null } | null })
+        .organization?.team?.repositories,
+  );
+  if (!read.found) return null;
+  const repositories = read.items.flatMap(({ permission, node }) =>
+    node
+      ? [
+          {
+            fullName: node.nameWithOwner,
+            owner: node.owner.login,
+            name: node.name,
+            description: node.description?.trim() || null,
+            private: node.isPrivate,
+            archived: node.isArchived,
+            fork: node.isFork,
+            stars: node.stargazerCount,
+            language: node.primaryLanguage?.name ?? null,
+            pushedAt: node.pushedAt,
+            permission: TEAM_PERMISSION[permission],
+          },
+        ]
+      : [],
+  );
+  return { repositories, total: read.total, complete: read.complete };
 }
 
 const MEMBER_TEAMS = `

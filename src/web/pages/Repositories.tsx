@@ -212,7 +212,7 @@ function Marks({ repo }: { repo: RepoSummary }) {
 }
 
 /** An option of the filters: its mark, its name, and how many repositories it holds on the right. */
-function OptionRow({ mark, label, count }: { mark: ReactNode; label: string; count: number }) {
+export function OptionRow({ mark, label, count }: { mark: ReactNode; label: string; count: number }) {
   return (
     <Group gap={10} wrap="nowrap" justify="space-between" w="100%">
       <Group gap={10} wrap="nowrap" miw={0}>

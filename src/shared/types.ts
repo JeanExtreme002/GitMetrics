@@ -190,6 +190,30 @@ export interface TeamMembersResponse {
   complete: boolean;
 }
 
+/** What a team may do on a repository, as GitHub names it, from the most to the least. */
+export type TeamPermission = 'admin' | 'maintain' | 'write' | 'triage' | 'read';
+
+/** The repositories one of an organization's teams can reach, with what it may do on each. */
+export interface TeamRepositoriesResponse {
+  /** Pushed to most recently first, as GitHub orders them. */
+  repositories: {
+    fullName: string;
+    owner: string;
+    name: string;
+    description: string | null;
+    private: boolean;
+    archived: boolean;
+    fork: boolean;
+    stars: number;
+    language: string | null;
+    pushedAt: string | null;
+    permission: TeamPermission;
+  }[];
+  total: number;
+  /** Whether all of them were read: the first thousand are. */
+  complete: boolean;
+}
+
 /** One measure of how well kept an account's repositories are. */
 export interface QualityMeasure {
   key: 'license' | 'description' | 'topics' | 'issues';

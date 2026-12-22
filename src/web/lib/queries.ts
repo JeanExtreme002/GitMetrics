@@ -22,6 +22,7 @@ import type {
   PeopleResponse,
   SponsorsResponse,
   TeamMembersResponse,
+  TeamRepositoriesResponse,
   TeamsResponse,
   MyPullsResponse,
   PullChurn,
@@ -414,6 +415,15 @@ export const useTeamMembers = (login: string, slug: string, enabled: boolean) =>
   useQuery({
     queryKey: ['team-members', login.toLowerCase(), slug.toLowerCase()],
     queryFn: () => api<TeamMembersResponse>(`/accounts/${login}/teams/${slug}/members`),
+    enabled,
+    staleTime: 10 * 60_000,
+  });
+
+/** The repositories one of an organization's teams can reach, asked once they're picked on its fold. */
+export const useTeamRepositories = (login: string, slug: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['team-repositories', login.toLowerCase(), slug.toLowerCase()],
+    queryFn: () => api<TeamRepositoriesResponse>(`/accounts/${login}/teams/${slug}/repositories`),
     enabled,
     staleTime: 10 * 60_000,
   });
