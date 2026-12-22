@@ -72,7 +72,7 @@ function RepoTable({
   const navigate = useNavigate();
   return (
     <Table.ScrollContainer minWidth={680}>
-      <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="lg">
+      <Table className="repos-table" highlightOnHover verticalSpacing="sm" horizontalSpacing="lg">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Repository</Table.Th>
@@ -193,17 +193,17 @@ function Marks({ repo }: { repo: RepoSummary }) {
   return (
     <>
       {repo.visibility !== 'public' && (
-        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
+        <Badge size="xs" variant="light" color="gray" fw={500} style={{ flex: 'none' }}>
           {repo.visibility === 'internal' ? 'Internal' : 'Private'}
         </Badge>
       )}
       {repo.fork && (
-        <Badge size="xs" variant="outline" color="gray" style={{ flex: 'none' }}>
+        <Badge size="xs" variant="light" color="gray" fw={500} style={{ flex: 'none' }}>
           Fork
         </Badge>
       )}
       {repo.archived && (
-        <Badge size="xs" variant="outline" color="yellow" style={{ flex: 'none' }}>
+        <Badge size="xs" variant="light" color="yellow" fw={500} style={{ flex: 'none' }}>
           Archived
         </Badge>
       )}
@@ -570,7 +570,7 @@ export function Repositories({
       </Group>
 
       {/* The kind, the result count and the order of the list sit together, right above the table. */}
-      <Group justify="space-between" align="center" mb="xs" gap="sm">
+      <Group justify="space-between" align="center" mb="md" gap="sm">
         <Group gap="md" wrap="wrap" style={{ rowGap: 8 }}>
           <Box className="filter-scroll">
             <SegmentedControl
@@ -636,7 +636,7 @@ export function Repositories({
           </Tooltip>
         </Group>
       </Group>
-      <Paper p={0} style={{ overflow: 'hidden' }}>
+      <Paper p={0} withBorder={false} radius={0} bg="transparent" className="repos-list">
         {filtered.length ? (
           <>
             <Box visibleFrom="sm">
@@ -647,12 +647,12 @@ export function Repositories({
                 showAvatar={!fixed}
               />
             </Box>
-            <Box hiddenFrom="sm" px="sm">
+            <Box hiddenFrom="sm">
               <RepoRows repos={filtered.slice(0, limit)} showOwner={owner === 'all'} showAvatar={!fixed} />
             </Box>
           </>
         ) : (
-          <Stack align="center" gap="xs" p="xl">
+          <Stack align="center" gap="sm" py={56} px="xl">
             <Text c="dimmed" ta="center" size="sm">
               {source.length ? 'No repository matches these filters.' : 'No repositories to show yet.'}
             </Text>

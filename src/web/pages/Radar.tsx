@@ -1670,7 +1670,7 @@ export function Radar() {
           range={range}
         />
       )}
-      <Group gap="md" align="flex-start" wrap="wrap" mb={36}>
+      <Group gap="md" align="flex-start" wrap="wrap" mb={36} className="radar-pickers">
         <PersonPicker value={user} where={where} onPick={(login) => set({ user: login })} />
         <ScopePicker value={where} onPick={(scope) => set({ in: scope })} />
         <PeriodPicker

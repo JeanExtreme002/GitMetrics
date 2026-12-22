@@ -169,10 +169,10 @@ function Row({
   return (
     <div className={held ? 'setting-row held' : 'setting-row'} id={id}>
       <Box>
-        <Text fw={600} size="sm">
+        <Text fw={600} size="md">
           {title}
         </Text>
-        <Text size="sm" c="dimmed" mt={2}>
+        <Text size="sm" c="dimmed" mt={4} maw={400}>
           {description}
         </Text>
       </Box>
