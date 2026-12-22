@@ -4,7 +4,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
 import { GitHubClient } from '../src/server/github';
-import { getTeamMembers, getTeamRepositories } from '../src/server/metrics/organizations';
+import {
+  buildTeamMembers,
+  buildTeamRepositories,
+  getTeamMembers,
+  getTeamRepositories,
+} from '../src/server/metrics/organizations';
 
 const person = (login: string, name: string | null, role: 'MAINTAINER' | 'MEMBER') => ({
   role,
@@ -125,7 +130,11 @@ describe("a team's members, asked of the app", () => {
   });
 });
 
-const repository = (name: string, permission: string, owner = 'acme') => ({
+const repository = (
+  name: string,
+  permission: 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'TRIAGE' | 'READ',
+  owner = 'acme',
+) => ({
   permission,
   node: {
     nameWithOwner: `${owner}/${name}`,
@@ -223,5 +232,65 @@ describe("a team's repositories, asked of the app", () => {
     expect(asked.filter((a) => a.slug === 'platform')).toHaveLength(2);
     expect((await send('/api/accounts/acme/teams/secret-team/repositories')).status).toBe(404);
     expect((await send('/api/accounts/acme/teams/-odd/repositories')).status).toBe(400);
+  });
+});
+
+describe("a team's people and repositories, from what GitHub said", () => {
+  it('are named and ordered without asking anything', () => {
+    expect(
+      buildTeamMembers(
+        [person('zoe', 'Zoe', 'MEMBER'), { role: 'MEMBER', node: null }, person('bo', null, 'MAINTAINER')],
+        3,
+        true,
+      ),
+    ).toEqual({
+      members: [
+        { login: 'bo', name: null, avatarUrl: 'https://avatars.example/bo', maintainer: true },
+        { login: 'zoe', name: 'Zoe', avatarUrl: 'https://avatars.example/zoe', maintainer: false },
+      ],
+      total: 3,
+      complete: true,
+    });
+    type RawRepository = Parameters<typeof buildTeamRepositories>[0][number];
+    const raw: RawRepository[] = [
+      repository('api', 'MAINTAIN'),
+      { permission: 'TRIAGE', node: null },
+      repository('lib', 'TRIAGE', 'elsewhere'),
+    ];
+    expect(buildTeamRepositories(raw, 3, false)).toMatchObject({
+      repositories: [
+        { fullName: 'acme/api', permission: 'maintain', description: 'The api' },
+        { fullName: 'elsewhere/lib', owner: 'elsewhere', permission: 'triage' },
+      ],
+      total: 3,
+      complete: false,
+    });
+  });
+});
+
+describe("a team's list GitHub stops giving after its first page", () => {
+  it('keeps what was read, said to be part of it, rather than no such team', async () => {
+    const gh = new GitHubClient('gho_test', async (_input, init) => {
+      const { variables } = JSON.parse(String(init?.body)) as { variables: { after: string | null } };
+      if (variables.after) return Response.json({ data: { organization: { team: null } } });
+      return Response.json({
+        data: {
+          organization: {
+            team: {
+              repositories: {
+                totalCount: 150,
+                pageInfo: { hasNextPage: true, endCursor: 'c1' },
+                edges: [repository('api', 'ADMIN'), repository('web', 'WRITE')],
+              },
+            },
+          },
+        },
+      });
+    });
+    expect(await getTeamRepositories(gh, 'acme', 'platform')).toMatchObject({
+      repositories: [{ name: 'api' }, { name: 'web' }],
+      total: 150,
+      complete: false,
+    });
   });
 });

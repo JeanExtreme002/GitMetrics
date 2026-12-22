@@ -55,8 +55,11 @@ async function readPages<T>(
     const { data, errors } = await gh.graphqlWithErrors<unknown>(query, { ...variables, after });
     const connection = pick(data);
     if (!connection) {
+      // A page past the first not given (single sign-on, a partial answer): what was read is still
+      // there, just not all of it, rather than none of that name.
+      if (after) return { items, total, complete: false, found: true };
       // Not none: an organization keeping it from this sign-in's app.
-      const restricted = !after && appRestricted(errors) ? ({ restricted: true } as const) : {};
+      const restricted = appRestricted(errors) ? ({ restricted: true } as const) : {};
       return { items, total, complete: false, found: false, ...restricted };
     }
     total = connection.totalCount;
@@ -313,8 +316,16 @@ export async function getTeamMembers(
       (data as { organization: { team: { members: Page<RawTeamMember> } | null } | null }).organization?.team
         ?.members,
   );
-  if (!read.found) return null;
-  const members = read.items
+  return read.found ? buildTeamMembers(read.items, read.total, read.complete) : null;
+}
+
+/** A team's people from GitHub's answer: its maintainers first, then by name. */
+export function buildTeamMembers(
+  items: RawTeamMember[],
+  total: number,
+  complete: boolean,
+): TeamMembersResponse {
+  const members = items
     .filter((m): m is RawTeamMember & { node: NonNullable<RawTeamMember['node']> } => m.node !== null)
     .map((m) => ({
       login: m.node.login,
@@ -327,7 +338,7 @@ export async function getTeamMembers(
         Number(b.maintainer) - Number(a.maintainer) ||
         (a.name ?? a.login).localeCompare(b.name ?? b.login, undefined, { sensitivity: 'base' }),
     );
-  return { members, total: read.total, complete: read.complete };
+  return { members, total, complete };
 }
 
 const TEAM_REPOSITORIES = `
@@ -373,26 +384,13 @@ const TEAM_PERMISSION: Record<RawTeamRepository['permission'], TeamPermission> =
   READ: 'read',
 };
 
-/**
- * The repositories one of an organization's teams can reach, read when asked for on its fold:
- * pushed to most recently first, with what the team may do on each, up to a thousand. Null when you
- * can see no such team.
- */
-export async function getTeamRepositories(
-  gh: GitHubClient,
-  login: string,
-  slug: string,
-): Promise<TeamRepositoriesResponse | null> {
-  const read = await readPages<RawTeamRepository>(
-    gh,
-    TEAM_REPOSITORIES,
-    { login, slug },
-    (data) =>
-      (data as { organization: { team: { repositories: Page<RawTeamRepository> } | null } | null })
-        .organization?.team?.repositories,
-  );
-  if (!read.found) return null;
-  const repositories = read.items.flatMap(({ permission, node }) =>
+/** A team's repositories from GitHub's answer: what it may do on each, those it couldn't give left out. */
+export function buildTeamRepositories(
+  items: RawTeamRepository[],
+  total: number,
+  complete: boolean,
+): TeamRepositoriesResponse {
+  const repositories = items.flatMap(({ permission, node }) =>
     node
       ? [
           {
@@ -411,7 +409,28 @@ export async function getTeamRepositories(
         ]
       : [],
   );
-  return { repositories, total: read.total, complete: read.complete };
+  return { repositories, total, complete };
+}
+
+/**
+ * The repositories one of an organization's teams can reach, read when asked for on its fold:
+ * pushed to most recently first, with what the team may do on each, up to a thousand. Null when you
+ * can see no such team.
+ */
+export async function getTeamRepositories(
+  gh: GitHubClient,
+  login: string,
+  slug: string,
+): Promise<TeamRepositoriesResponse | null> {
+  const read = await readPages<RawTeamRepository>(
+    gh,
+    TEAM_REPOSITORIES,
+    { login, slug },
+    (data) =>
+      (data as { organization: { team: { repositories: Page<RawTeamRepository> } | null } | null })
+        .organization?.team?.repositories,
+  );
+  return read.found ? buildTeamRepositories(read.items, read.total, read.complete) : null;
 }
 
 const MEMBER_TEAMS = `

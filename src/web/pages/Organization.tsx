@@ -405,6 +405,9 @@ function TeamPanel({ login, team }: { login: string; team: Team }) {
       count: counts.get(p) ?? 0,
     }));
   }, [repositories.data]);
+  // The access picked, while the team still has repositories with it: read again later, it may have
+  // none (or but one kind, and no menu to clear it with), and then all of them show.
+  const shownAccess = access !== 'all' && kinds.some((k) => k.permission === access) ? access : 'all';
   return (
     <Box className="team-fold-body">
       <Group justify="space-between" gap="sm" px={12} pt={6} pb={10}>
@@ -425,12 +428,12 @@ function TeamPanel({ login, team }: { login: string; team: Team }) {
             radius="md"
             aria-label={`Repositories of ${team.name} by what it may do on them`}
             placeholder={`All access · ${compact(repositories.data?.repositories.length ?? 0)}`}
-            value={access === 'all' ? null : access}
+            value={shownAccess === 'all' ? null : shownAccess}
             onChange={(value) => setAccess(isAccess(value) ? value : 'all')}
             clearable
             data={kinds.map((k) => ({ value: k.permission, label: PERMISSION[k.permission].label }))}
             leftSection={(() => {
-              const Mark = access === 'all' ? IconKey : PERMISSION[access].icon;
+              const Mark = shownAccess === 'all' ? IconKey : PERMISSION[shownAccess].icon;
               return <Mark size={14} stroke={1.7} />;
             })()}
             renderOption={({ option }) => {
@@ -453,7 +456,13 @@ function TeamPanel({ login, team }: { login: string; team: Team }) {
         <TeamMembers team={team} query={people} />
       ) : (
         // Its first rows again on another filter.
-        <TeamRepositories key={access} login={login} team={team} query={repositories} access={access} />
+        <TeamRepositories
+          key={shownAccess}
+          login={login}
+          team={team}
+          query={repositories}
+          access={shownAccess}
+        />
       )}
       {/* Once what's shown is here, or couldn't be read (the team on GitHub is then the way to it):
           not under a placeholder still loading. */}
@@ -541,7 +550,7 @@ function TeamRepositories({
             underline="never"
             c="inherit"
             className="person-tile"
-            title={[r.description, r.pushedAt ? `Pushed to ${relative(r.pushedAt)}` : 'Never pushed']
+            title={[r.description, r.pushedAt ? `Pushed ${relative(r.pushedAt)}` : 'Never pushed']
               .filter(Boolean)
               .join('\n')}
           >
@@ -569,7 +578,7 @@ function TeamRepositories({
                   radius="sm"
                   tt="none"
                   style={{ flex: 'none' }}
-                  title={`${team.name} may ${PERMISSION[r.permission].label.toLowerCase()} here`}
+                  title={`${team.name} has ${PERMISSION[r.permission].label.toLowerCase()} access here`}
                 >
                   {PERMISSION[r.permission].label}
                 </Badge>
