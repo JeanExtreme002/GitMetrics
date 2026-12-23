@@ -1352,6 +1352,10 @@ export function Layout() {
   const homeChoices = useHomeChoices();
   const [homeSearch] = useHomeSearchScope();
   const [homeScoped, setHomeScoped] = useState(true);
+  // Turned on in Settings: on at once, even where its chip was cleared.
+  useEffect(() => {
+    if (homeSearch) setHomeScoped(true);
+  }, [homeSearch]);
   const homeScope = homeSearch && homeScoped && !repoMatch && !accountMatch ? homeOrg : null;
 
   // The search scoped to the repository or account being looked at, until its chip is cleared;
