@@ -1,3 +1,4 @@
+import { useLocalStorage } from '@mantine/hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { AuthStatus } from '../../shared/types';
@@ -106,4 +107,17 @@ export function useHomeFocus(): string | null {
     choices.ready &&
     !choices.accounts.some((a) => a.login.toLowerCase() === chosen!.toLowerCase());
   return missing ? null : chosen;
+}
+
+/**
+ * Whether the search starts within the organization the home page is about, on the pages that
+ * aren't a repository's or an account's own. On unless turned off in Settings; kept on this
+ * computer, like the theme.
+ */
+export function useHomeSearchScope() {
+  return useLocalStorage<boolean>({
+    key: 'gitmetrics:home-search-scope',
+    defaultValue: true,
+    getInitialValueInEffect: false,
+  });
 }
