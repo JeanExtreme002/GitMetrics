@@ -86,6 +86,7 @@ import {
 } from '../lib/queries';
 import { parseAccountQuery } from '../lib/accounts';
 import { parsePullQuery } from '../lib/pulls';
+import { useHomeChoices, useHomeFocus, useHomeSearchScope } from '../lib/home';
 import type { OverviewResponse, SearchResponse, SecurityResponse, UpdateInfo } from '../../shared/types';
 import {
   ACCOUNT_HINTS,
@@ -1344,13 +1345,24 @@ export function Layout() {
   const ownedByOrganization = repoOwner.data?.kind === 'organization';
   const location = useLocation();
 
+  // With the home page about an organization, the search is about it too on every page that isn't
+  // a repository's or an account's own, which scope it themselves: from the app's opening, until
+  // its chip is cleared; then on all of them as it is without, until the app is opened again.
+  const homeOrg = useHomeFocus();
+  const homeChoices = useHomeChoices();
+  const [homeSearch] = useHomeSearchScope();
+  const [homeScoped, setHomeScoped] = useState(true);
+  const homeScope = homeSearch && homeScoped && !repoMatch && !accountMatch ? homeOrg : null;
+
   // The search scoped to the repository or account being looked at, until its chip is cleared;
   // the next repository or account scopes it again, as on GitHub.
   const scopeKey = repoMatch
     ? `r:${repoMatch.params.owner}/${repoMatch.params.repo}`.toLowerCase()
     : accountMatch
       ? `a:${accountMatch.params.login}`.toLowerCase()
-      : null;
+      : homeScope
+        ? `h:${homeScope}`.toLowerCase()
+        : null;
   const [unscoped, setUnscoped] = useState<string | null>(null);
   useEffect(() => setUnscoped(null), [scopeKey]);
   const avatar = (who: string, url?: string) => url ?? `https://github.com/${who}.png?size=40`;
@@ -1364,13 +1376,30 @@ export function Layout() {
             name: repoMatch.params.repo ?? '',
             avatarUrl: avatar(repoMatch.params.owner ?? '', repoOwner.data?.avatarUrl),
           }
-        : {
-            kind: 'account',
-            login: account.data?.login ?? accountMatch?.params.login ?? '',
-            organization: kind === 'organization',
-            avatarUrl: avatar(accountMatch?.params.login ?? '', account.data?.avatarUrl),
-          };
-  const clearScope = () => setUnscoped(scopeKey);
+        : accountMatch
+          ? {
+              kind: 'account',
+              login: account.data?.login ?? accountMatch.params.login ?? '',
+              organization: kind === 'organization',
+              avatarUrl: avatar(accountMatch.params.login ?? '', account.data?.avatarUrl),
+            }
+          : homeScope
+            ? {
+                kind: 'account',
+                login: homeScope,
+                organization: true,
+                avatarUrl: avatar(
+                  homeScope,
+                  homeChoices.accounts.find((a) => a.login.toLowerCase() === homeScope.toLowerCase())
+                    ?.avatarUrl,
+                ),
+              }
+            : null;
+  const clearScope = () => {
+    // The home organization's scope let go of: gone from every page it was on.
+    if (scopeKey?.startsWith('h:')) setHomeScoped(false);
+    else setUnscoped(scopeKey);
+  };
 
   useEffect(() => {
     window.scrollTo({ top: 0 });

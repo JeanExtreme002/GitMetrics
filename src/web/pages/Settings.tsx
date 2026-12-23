@@ -11,6 +11,7 @@ import {
   SegmentedControl,
   Select,
   Skeleton,
+  Stack,
   Switch,
   Text,
   useMantineColorScheme,
@@ -28,7 +29,14 @@ import { useAuth, useDesktopNotifications, useRateLimit, useSetDesktopNotificati
 import { systemTimeZone, timeZones, useTimeZone, zoneLabel } from '../lib/timezone';
 import { LaunchSetting, QuitSetting } from '../components/launch';
 import { NotificationSettings } from '../components/monitor';
-import { forgetHomeForNow, type HomeChoice, useHomeChoices, useHomeFocus, useSetHome } from '../lib/home';
+import {
+  forgetHomeForNow,
+  type HomeChoice,
+  useHomeChoices,
+  useHomeFocus,
+  useHomeSearchScope,
+  useSetHome,
+} from '../lib/home';
 
 const SOURCES = { device: 'GitHub sign-in', token: 'a personal access token', gh: 'the GitHub CLI session' };
 
@@ -78,7 +86,7 @@ function HomeSetting() {
   const label = (a: HomeChoice) => (a.you ? `${a.login} (you)` : a.login);
   return (
     <Select
-      aria-label="Home page"
+      aria-label="Workspace"
       data={choices.accounts.map((a) => ({ value: a.login, label: label(a) }))}
       value={picked?.login ?? null}
       // Against what's saved, not what's shown. The one saved: this visit's stand-in forgotten (an
@@ -107,6 +115,28 @@ function HomeSetting() {
       comboboxProps={{ withinPortal: true }}
       error={choose.error?.message}
     />
+  );
+}
+
+/**
+ * Whether the search starts within the home page's organization, on pages with no scope of their own:
+ * only with an organization chosen.
+ */
+function HomeSearchSetting() {
+  const [scoped, setScoped] = useHomeSearchScope();
+  const focus = useHomeFocus();
+  if (!focus) return null;
+  return (
+    <Box>
+      <Switch
+        checked={scoped}
+        onChange={(e) => setScoped(e.currentTarget.checked)}
+        label="Search within its organization"
+      />
+      <Text size="xs" c="dimmed" mt={6} maw={420}>
+        The search starts within it on pages that aren't a repository's or an account's.
+      </Text>
+    </Box>
   );
 }
 
@@ -279,10 +309,13 @@ export function Settings() {
         {/* Only with something to choose: an organization of yours. */}
         {homeChoosable && (
           <Row
-            title="Home page"
-            description="Whose work your home page is about: your own, or one of your organizations'."
+            title="Workspace"
+            description="The account GitMetrics opens on: yours, or one of your organizations."
           >
-            <HomeSetting />
+            <Stack gap="md">
+              <HomeSetting />
+              <HomeSearchSetting />
+            </Stack>
           </Row>
         )}
 
