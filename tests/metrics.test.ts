@@ -319,6 +319,30 @@ describe('actions', () => {
     expect(result.sampleSize).toBe(4);
   });
 
+  it('retains the order and statistics of interleaved runs in a full sample', () => {
+    const runs = Array.from({ length: 1000 }, (_, i) =>
+      run({
+        id: 1000 - i,
+        workflow_id: i % 5 === 0 ? 8 : 7,
+        conclusion: i % 5 === 0 ? 'failure' : 'success',
+        html_url: `https://example.invalid/${1000 - i}`,
+      }),
+    );
+    const result = buildActions([], runs, 30, now);
+    expect(result.workflows.map(({ id, runs, successRate }) => [id, runs, successRate])).toEqual([
+      [7, 800, 1],
+      [8, 200, 0],
+    ]);
+    expect(result.workflows[0]?.recent.map((r) => r.url)).toEqual(
+      runs
+        .filter((r) => r.workflow_id === 7)
+        .slice(0, 10)
+        .map((r) => r.html_url),
+    );
+    expect(result.workflows[1]?.lastRun?.url).toBe(runs[0]?.html_url);
+    expect(result.totalRuns).toBe(1000);
+  });
+
   it('uses the exact total and only charts fully covered days when runs were cut short', () => {
     const result = buildActions(
       [],

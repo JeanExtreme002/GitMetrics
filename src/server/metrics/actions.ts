@@ -114,7 +114,9 @@ export function buildActions(
 
   const byWorkflow = new Map<number, RawRun[]>();
   for (const run of runs) {
-    byWorkflow.set(run.workflow_id, [...(byWorkflow.get(run.workflow_id) ?? []), run]);
+    const list = byWorkflow.get(run.workflow_id);
+    if (list) list.push(run);
+    else byWorkflow.set(run.workflow_id, [run]);
   }
 
   const known = new Map(workflows.map((w) => [w.id, w]));
